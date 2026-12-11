@@ -95,9 +95,6 @@ The limit is three revision cycles, not a target.
 No progress, disagreement, changed scope or design, new ambiguity, the cap, or an irreversible next step stops the loop and escalates.
 The ledger records the stop reason.
 
-Until the human promotes unattended operation, the human must authorize every revision dispatch after the Orchestrator records its evidence gate.
-This shadow mode qualifies the otherwise unattended correction-loop procedure.
-
 A passing review accepted by the Orchestrator establishes acceptance, not integration into the shipping tree.
 The human must authorize integration separately, or explicitly pre-authorize its exact scope in the recorded `auto` mode; otherwise approval remains `pending`.
 After acceptance, an assigned different worker performs merge-back as the package's closing step, never as a new acceptance package.

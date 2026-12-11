@@ -148,7 +148,6 @@ Verdict (PASS/FAIL + what the verdict does/doesn't cover) · header and snapshot
 - Reviewer and coder never talk directly or form a standing pair. Reviewer authority is Review, step 6 above; every cycle is a normal Orchestrator dispatch and is audited like any other.
 - **Escalate to the human, and loop no further**, when: the cap is reached; the same blocking finding survives a cycle (no progress); coder and reviewer disagree on a finding; the fix needs a design or scope change; newly exposed ambiguity appears; or the next step is irreversible (merge, ledger, live action).
 - **Record the stop reason** for every loop exit — `completed | max_cycles | no_progress | disagreement | scope_change | escalated` — in the ledger, so a stall is visible rather than averaged away.
-- **Rollout posture (shadow first).** Until the human promotes it, the loop runs in **shadow mode**: the Orchestrator performs the evidence gate and proposes each revision cycle with its recorded reproduction, but a human authorizes the dispatch. Every gate decision — accepted or rejected, with its artifact — is recorded in the ledger. Promotion to unattended operation is a human call made on that record, not on a schedule.
 
 Repeated failure, a design/scope change, or newly exposed ambiguity escalates to the Orchestrator and, when needed, planner rework or the human.
 
