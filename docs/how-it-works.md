@@ -70,9 +70,9 @@ A package is the smallest independently useful, testable, reviewable slice of se
 A known first consumer belongs with its helper when scope, authorization, dependencies, and reviewability permit.
 Different permissions, ownership, security boundaries, objectives, or unresolved decisions can require a split.
 
-A Planner is required for multiple acceptance packages, cross-component work, or high consequences or coordination, including high risk.
-Otherwise, the Orchestrator may write direct task and review briefs for simple, quick, clear, bounded work.
-Small effort never overrides a Planner trigger.
+A Planner is required only when the work must be split into multiple acceptance packages.
+Otherwise, the Orchestrator writes direct task and review briefs, and may still call a Planner when a brief is hard to get right.
+Small effort never overrides the Planner trigger.
 Both paths use [the brief checklist](../framework/skills/deliver-task/templates/brief-rules.md).
 The Orchestrator checks Planner-authored briefs without rewriting them; direct drafts receive its pre-dispatch self-check.
 A direct brief found deficient after that check goes to Planner rework, not an in-place patch or correction cycle.

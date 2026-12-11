@@ -64,11 +64,7 @@ Use lightweight states such as `PLANNING` (when Planner work is needed; see Clas
 
 **Delivery weight.** Settled work comes in two weights, chosen by risk (see Risk), not by habit. *Light* (the default): bounded, clear, offline-testable work with no HIGH trigger. One worker does it directly, and the proof is tests plus the repository checks, with no planner, no separate reviewer and no review file. *Full*: HIGH-risk work, work that must be split into several packages, or work the human asks to have reviewed independently. Full work follows `deliver-task` end to end. Each part of Full is an assumption about what one worker cannot do alone, so it is used where that assumption holds and left out where it does not; if a Light task turns out riskier than it looked, move it to Full rather than carrying on.
 
-First classify whether requirements and decisions are settled: unsettled product or architecture questions go to decision work; settled work goes to task execution. The Orchestrator judges each task. A **Planner is required** when any of these holds:
-
-1. Settled specification must be partitioned into multiple acceptance packages.
-2. The work crosses components.
-3. Consequences or coordination are high (high-consequence / HIGH-risk work, per Risk below).
+First classify whether requirements and decisions are settled: unsettled product or architecture questions go to decision work; settled work goes to task execution. The Orchestrator judges each task. A **Planner is required** only when the settled specification must be partitioned into multiple acceptance packages. Otherwise the Orchestrator writes a direct brief, and may still call a Planner when a brief is hard to get right. Crossing components or high risk change the evidence and review the work needs (Delivery weight), not who writes the brief.
 
 Unresolved architecture or design is never a Planner trigger — it is a decision for decision work. Brief authorship, including the residual direct-brief option, is defined with task execution (Briefs). Capability or evidence gaps may route to the human-gated research lane before triage (decision work, Research lane); research is advisory, never decides, and unresolved architecture or design still goes to decision work.
 

@@ -51,7 +51,7 @@ Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.p
 
 | Node / edge | Source |
 |---|---|
-| Brief-path selector: Planner triggers outrank short duration or small effort | ORCH, Classification and planning owns the three triggers: multiple acceptance packages, cross-component work, high consequences or coordination (including HIGH risk). EXEC, Briefs owns the residual option and trigger precedence. Unresolved design goes to the decision workflow, not planning. |
+| Brief-path selector: Planner triggers outrank short duration or small effort | ORCH, Classification and planning owns the one trigger: multiple acceptance packages. EXEC, Briefs owns the residual option and trigger precedence. Unresolved design goes to the decision workflow, not planning. |
 | Planner branch: advisory, partitions settled spec, authors task and review briefs when required | ORCH, Classification and planning; EXEC, Planner (conditional) and Briefs; ORCH, Role independence. |
 | Residual branch: Orchestrator MAY author direct task and review briefs; no mandatory Planner | EXEC, Briefs, Authorship. This branch is optional only after the triggers are excluded; it is not a shortcut for short work with a trigger. |
 | Both branches: one `brief-rules` checklist; Planner-authored gate or pre-dispatch direct self-check | EXEC, Briefs, Gate; `.planning/orch/skills/deliver-task/templates/brief-rules.md`. The self-check is not acceptance; independent review remains unchanged. A failed draft self-check returns to Orchestrator drafting; unclear or unbounded work returns to the Planner trigger rule (EXEC, Briefs, Defective direct briefs). |
