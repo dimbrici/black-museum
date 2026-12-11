@@ -88,7 +88,7 @@ The Orchestrator can make one replacement review assignment within an existing r
 
 A correctable same-scope failure may enter a bounded correction loop.
 First, the Orchestrator records a concrete reproduction of every blocking finding; an unsupported finding cannot start a cycle.
-A cycle uses a fresh implementation assignment, then fresh independent review, limited to recorded blocking findings and direct consequences.
+A cycle uses a fresh implementation assignment, limited to recorded blocking findings and direct consequences, then re-runs each recorded reproduction. A fresh independent review follows only for HIGH risk or findings that could not be reproduced mechanically.
 The [correction template](../framework/skills/deliver-task/templates/fix-brief.md) links existing briefs, findings, and reproductions; it adds no instructions or scope.
 Tests and invariants must not be weakened to obtain a passing result.
 The limit is three revision cycles, not a target.

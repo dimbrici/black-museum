@@ -76,7 +76,7 @@ Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.p
 | 3 Human authorizes scope; HIGH consequence by default | REF:38-40 |
 | 4 Capture baseline (commit, git status, battery, golden output) | REF:41-42 |
 | 5 Behavior-preserving slices; `refactor-code` per slice | REF:43-45 |
-| 6-7 Fresh reviewer per slice; full battery green at slice end | REF:46-54 |
+| 6-7 One fresh reviewer at the end (per slice only for HIGH risk); full battery green at each slice | REF:46-54 |
 | 8 PASS completes slice; merge-back is an authorized Git action, never an Orchestrator action | REF:55-56; ORCH:11 |
 
 ## Roles, independence, relay, states

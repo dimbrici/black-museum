@@ -141,7 +141,7 @@ Verdict (PASS/FAIL + what the verdict does/doesn't cover) · header and snapshot
 - **Evidence gate, not an assurance.** Before any cycle the Orchestrator records a reproduction of each blocking finding: the exact command and its output, the failing test, a hash or diff, or the concrete `path:line` relationship. A finding with no recorded reproduction is not actionable and triggers no revision. The gate leaves an artifact, not a claim — this is the primary control against acting on a false positive.
 - **Only objective findings may start a cycle:** a failing test, a violated invariant, a scope or authorization violation, a missing required evidence item, or a step-7 complexity finding that already meets the evidence bar. Taste, style preference, and "I would have written it differently" are recorded as NON-BLOCKING and never trigger a cycle.
 - **Deterministic evidence first.** Machine-checkable proof (test result, hash, diff, scope check) is required wherever it exists. LLM judgment is used only for genuinely subjective calls, which default to non-blocking.
-- One cycle = one fresh implementation assignment fixing only the recorded blocking findings, dispatched via `.planning/orch/skills/deliver-task/templates/fix-brief.md` (Orchestrator-filled, links only), followed by a fresh independent review dispatched per Review above.
+- One cycle = one fresh implementation assignment fixing only the recorded blocking findings, dispatched via `.planning/orch/skills/deliver-task/templates/fix-brief.md` (Orchestrator-filled, links only), followed by a re-run of each recorded reproduction. A fresh independent review per Review above follows only when the risk is HIGH or a finding could not be reproduced mechanically; otherwise the passing reproductions plus the repository checks are the final check.
 - **No test weakening.** A revision may never delete, skip, or relax a test, assertion, or invariant to make a failure disappear. Changing a test is itself a blocking review concern and is recorded.
 - The loop is capped at **three revision cycles per package**. The cap is a safety bound, not a target.
 - A revision addresses only the recorded blocking findings and their direct consequences; it never widens scope. NON-BLOCKING findings are recorded, not fixed in the loop.
@@ -256,8 +256,9 @@ is introduced.
 5. **Split into coherent slices.** Break the plan into small, independently reviewable, behavior-preserving
    slices that each leave the tree green. Per slice, `refactor-code` runs small change → format/lint →
    compile/type-check → targeted tests.
-6. **Review each slice for behavior preservation.** A fresh Independent Reviewer verifies: the named
-   invariants hold; no behavior change slipped in; the claimed simplification actually happened (structure
+6. **Check behavior preservation once, at the end.** Each slice is proved by step 7's battery as it
+   lands. One fresh Independent Reviewer then checks the whole refactor, or each slice when the risk is
+   HIGH, and verifies: the named invariants hold; no behavior change slipped in; the claimed simplification actually happened (structure
    changed, not merely moved); no unrelated cleanup or scope creep; and no unjustified new abstraction,
    indirection, or configuration. This variant specifies the behavior-preservation checks.
 7. **Full battery at slice end.** Each accepted slice leaves the full validation battery green from a clean
