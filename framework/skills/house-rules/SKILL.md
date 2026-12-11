@@ -19,7 +19,7 @@ These rules are shared by every role. Roles are named by id (`orchestrator`, `pl
 
 ## Role independence
 
-**Role independence.** No agent recursively delegates, approves its own work, or silently resolves product/architecture ambiguity. Planning is advisory — it never changes decisions or controls workers. The family-separation invariant applies only to the executor/reviewer pair. Decision-side pairs separate by fresh context, never by family: the Orchestrator's dispatch check for those routes verifies a fresh agent, not a different family. Role and scope authority are model-independent: never dependent on which provider or model is routed. The Orchestrator accepts, blocks, or escalates; it does not turn a worker into its own reviewer.
+**Role independence.** No agent recursively delegates, approves its own work, or silently resolves product/architecture ambiguity. Planning is advisory — it never changes decisions or controls workers. A different model family between executor and reviewer is required for HIGH-risk work only, and only for that pair; for other work a fresh context is enough, and the same model may review. Decision-side pairs separate by fresh context, never by family: the Orchestrator's dispatch check for those routes verifies a fresh agent, not a different family. Role and scope authority are model-independent: never dependent on which provider or model is routed. The Orchestrator accepts, blocks, or escalates; it does not turn a worker into its own reviewer.
 
 ## Risk
 

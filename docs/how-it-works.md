@@ -15,7 +15,7 @@ The [Executor](../framework/roles/executor.md), named `implementation` in routin
 It works in its own branch and worktree, commits only owned paths, and never merges its own work or pushes.
 The [Independent Reviewer](../framework/roles/reviewer.md) checks one committed package read-only and writes its external review report.
 It never repairs the work; disposable copies are permitted for authorized probes.
-The reviewer uses a fresh context and a different model family from the Executor, never the same exact model.
+The reviewer uses a fresh context. For HIGH-risk work it is also a different model family from the Executor, never the same exact model.
 The Orchestrator checks that separation at dispatch; it is not a worker's refusal decision.
 
 The [Architect](../framework/roles/architect.md) owns specifications, decisions, and maintainability assessment, but does not edit code or dispatch agents.
@@ -144,7 +144,7 @@ The routing [assignment file](../framework/roles/models.yaml) selects replaceabl
 The [shared model lookup](../framework/helpers/routing_lookup.py) and [skill resolver](../framework/helpers/resolve_skills.py) supply model assignments and role-bound `--skill` paths to both launch paths (`start-agent.sh` and `orch_dispatch`).
 The [dispatch extension](../pi-extensions/orch-dispatch.ts) checks service availability, validates `<task>_<role>` and `<task> - <description>` names, passes explicit `--model` and `--skill` flags, and reads the actual session model back.
 Invalid or unavailable assignments stop dispatch rather than silently selecting a fallback.
-Policy separately requires the Executor and reviewer family-separation check.
+Policy separately requires the Executor and reviewer family-separation check for HIGH-risk work.
 
 `orch_dispatch` starts work and arms a watch-only relay; `orch_status` reads live state, session model, and the last turn each worker ended.
 `orch_stop` requests retirement, checks disappearance before closing an unlabelled pane, and closes the tab once its last pane is gone.
