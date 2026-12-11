@@ -62,6 +62,8 @@ Use lightweight states such as `PLANNING` (when Planner work is needed; see Clas
 
 **Workflows (exact).** Unresolved product or architecture decisions follow the decision chain; settled work follows task execution; a large one-time refactor that is not triggered by a feature follows the refactor variant of task execution, which reuses the execution roles, review contract, ledger, and bounded correction loop. The decision log is canonical only through the approved chain; reports and implementation artifacts cannot amend it. Brief construction — including mandatory explicit review-skill ids — is defined once with task execution (Briefs); briefs name skills by id and never assume auto-discovery.
 
+**Delivery weight.** Settled work comes in two weights, chosen by risk (see Risk), not by habit. *Light* (the default): bounded, clear, offline-testable work with no HIGH trigger. One worker does it directly, and the proof is tests plus the repository checks, with no planner, no separate reviewer and no review file. *Full*: HIGH-risk work, work that must be split into several packages, or work the human asks to have reviewed independently. Full work follows `deliver-task` end to end. Each part of Full is an assumption about what one worker cannot do alone, so it is used where that assumption holds and left out where it does not; if a Light task turns out riskier than it looked, move it to Full rather than carrying on.
+
 First classify whether requirements and decisions are settled: unsettled product or architecture questions go to decision work; settled work goes to task execution. The Orchestrator judges each task. A **Planner is required** when any of these holds:
 
 1. Settled specification must be partitioned into multiple acceptance packages.

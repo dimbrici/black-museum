@@ -13,6 +13,8 @@ This skill defines the Architect's work with the Planner and execution packages.
 Standalone, non-feature refactors — large one-time structural changes not triggered by a feature — follow the Refactor variant below, which reuses this lifecycle's roles, review contract,
 ledger, and correction loop.
 
+This lifecycle is the Full delivery weight (`house-rules`, Classify and route, Delivery weight). Light work skips it: one worker does the task and tests plus the repository checks are the proof.
+
 ## Plan
 
 The Planner is required under `house-rules`, Classify and route. Authorship and defective-direct-brief rework follow Briefs below. The Orchestrator supplies intent and evidence pointers; the checklist is `.planning/orch/skills/deliver-task/templates/brief-rules.md`.
