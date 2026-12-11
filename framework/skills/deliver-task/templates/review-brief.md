@@ -25,7 +25,7 @@ Short, package-specific. The reviewer's standing rules — output criteria, find
 
 ## R5 — Pointers
 
-- `deliver-task`, Review (Reviewer standing rules): standing review rules, RC1–RC12, report sections.
+- `deliver-task`, Review (Reviewer standing rules): standing review rules, the standard review, and RC1–RC12 with the report sections for HIGH-risk reviews.
 - Review skill: `review-structure`, diff mode.
 - Refactoring reviews additionally name the specific skill ids and modes (`brief-rules.md`).
 

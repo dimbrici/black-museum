@@ -109,9 +109,13 @@ For structural findings, give this chain in order: (1) observation — the concr
 
 No fixed finding quota. A clean change is a valid outcome — do not manufacture findings to appear thorough.
 
-#### Review-output acceptance criteria (RC1–RC12)
+#### Standard review (the default)
 
-The review file must satisfy every criterion below. The Orchestrator checks these from the review file alone, without redoing the review.
+A short review file is enough when the work is not HIGH risk: the reviewed commit and base, one line per contract item with PASS, FAIL or NOT-VERIFIED and how it was checked, any BLOCKING findings with a reproduction, what was not inspected, and the end marker. The duties above still apply; the long criteria below do not. Use them when the risk is HIGH or the brief asks for them.
+
+#### Review-output acceptance criteria (RC1–RC12) — HIGH risk, or when the brief asks
+
+For these reviews the review file must satisfy every criterion below. The Orchestrator checks them from the review file alone, without redoing the review.
 
 - **RC1 — Header and scope:** name the reviewed commit (from your own `git rev-parse` capture) and base, diff range, contract path, and declared file set, separating owned from protected files. All fields are present.
 - **RC2 — Contract rows:** include the complete contract-item inventory (identifiers and concise item text) and its count, with one row per item and status exactly PASS, FAIL, or NOT-VERIFIED. The row count equals the inventory count.
@@ -126,7 +130,7 @@ The review file must satisfy every criterion below. The Orchestrator checks thes
 - **RC11 — Simplicity and maintainability:** assess per the bar above and the review skill's Mode A, ordered by risk. "None found" is valid. Every simplicity/maintainability finding cites code.
 - **RC12 — Insufficient review:** if a row cannot be filled because of a real reviewer limit — a capability gap shown by the work itself, or provider outage — name the missing item and reason and end with `REVIEW_INSUFFICIENT`, not a thin PASS or FAIL. Never use it as a refusal on routing, model, provider, or family grounds. Do not use it for work that is not ready for review; that goes to the Orchestrator.
 
-#### Report (mandatory sections)
+#### Report sections (full reviews)
 
 Verdict (PASS/FAIL + what the verdict does/doesn't cover) · header and snapshot identity · contract-item rows · command battery with results · findings by required class · integrity line · **coverage gaps: what you did NOT inspect and why** (partial coverage + empty findings is NOT a clean review) · risks · blocked-check (no credentials/network/cluster/Git actions). Attribute old bugs found in touched code as `pre_existing`, not as the change's fault.
 
