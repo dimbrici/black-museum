@@ -55,7 +55,7 @@ node wf_dec.pool "QUESTION POOL: / open questions enter"  style: plain
 node wf_dec.research "Research lane (human decides / per item): read-only / Researcher, one evidence brief"  style: plain  below wf_dec.pool
 node wf_dec.triage "Architect triages each item: / major or minor (human may / pull any item to major)"  style: plain  below wf_dec.research
 node wf_dec.major "MAJOR: fresh Interlocutor / discusses with the human"  style: plain  below wf_dec.triage
-node wf_dec.minor "MINOR: Decision Maker + / one fresh Critic, one pass"  style: plain  right of wf_dec.major  level with wf_dec.major
+node wf_dec.minor "MINOR: one fresh / Decision Maker"  style: plain  right of wf_dec.major  level with wf_dec.major
 node wf_dec.conf "Architect conformance check: / (a) consistent with specs / (b) correctly laned / (c) complete enough to integrate"  style: plain  below wf_dec.major and wf_dec.minor
 node wf_dec.batch "Batch: human approves, denies / or amends each minor item"  style: plain  below wf_dec.conf
 node wf_dec.out "Architect integrates (sole / writer): .planning/specs + / .planning/decisions"  style: plain  below wf_dec.batch
@@ -111,7 +111,7 @@ node roles.exe.r "reviewer: fresh Independent / Reviewer, read-only"  style: neu
 node roles.dec "Decision side"  style: plain  right of roles.exe  top level with roles.exe  contents: (widths: match, align: left)
 node roles.dec.a "architect: triage, conformance, / sole writer of specs + log"  style: neutral
 node roles.dec.i "interlocutor: discusses major / items with the human"  style: neutral  gap: tight
-node roles.dec.d "deliberation: Decision Maker + / Critic, one shared assignment"  style: neutral  gap: tight
+node roles.dec.d "deliberation: one / Decision Maker per item"  style: neutral  gap: tight
 node roles.dec.s "research: read-only Researcher, / one evidence brief per item"  style: neutral  gap: tight
 
 node indep "INDEPENDENCE RULES"  style: rev  right of roles  top level with roles  contents: (widths: match, align: left)

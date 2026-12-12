@@ -20,7 +20,7 @@ The Orchestrator checks that separation at dispatch; it is not a worker's refusa
 
 The [Architect](../framework/roles/architect.md) owns specifications, decisions, and maintainability assessment, but does not edit code or dispatch agents.
 The [Interlocutor](../framework/roles/interlocutor.md) discusses a major decision with the human.
-The [Decision Maker and Critic](../framework/roles/deliberation.md) handle minor decisions: the Decision Maker proposes a minor decision, and one fresh Critic appends a critique rather than rewriting the proposal.
+The [Decision Maker](../framework/roles/deliberation.md) handles minor decisions: it proposes one decision per item, and the Architect's conformance check is the single check on it.
 Those two roles share the `deliberation` assignment and have no human contact or canonical-write authority.
 The [Researcher](../framework/roles/researcher.md) supplies one read-only evidence brief per requested item; it does not decide.
 Decision-side pairs require fresh contexts, not different model families.
@@ -51,7 +51,7 @@ The Architect checks every major and minor artifact for specification consistenc
 Claims that rely on research must trace to documented facts, reproducible output, or authorized external sources, not unlabelled model recall.
 Architect dissent is recorded; the human prevails on a confirmed major decision.
 
-The minor lane permits one proposal and one critique, not an open-ended debate.
+The minor lane permits one proposal per item, not an open-ended debate.
 Architectural conflict promotes to major; the Architect rules on non-architectural conflict with recorded reasons.
 Minor items share one return budget across conformance conflict and batch denial; a denied item never receives a second return.
 After that budget is consumed, architectural conflict promotes; a denied non-architectural item is terminal unless the human promotes it.
@@ -157,7 +157,7 @@ Markers are recognizable outcome strings, such as `IMPLEMENTATION_READY_FOR_REVI
 `IMPLEMENTATION_BLOCKED` records inability to finish; `BRIEF_REJECTED` identifies a contradictory or impossible brief.
 `TASK_CONTRACT_READY` identifies a Planner handoff; `REVIEW_COMPLETE` and `REVIEW_INSUFFICIENT` identify review outcomes.
 `REFACTOR_BASELINE_CAPTURED` identifies the recorded refactoring baseline; `HANDOFF_FAILED` is reserved for terminal inability to meet acceptance safely.
-A generic report ending might read `IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>`; actual assignments supply their identifier and report location. Decision handoffs use `DECISION_ARTIFACT_READY`, `CRITIQUE_APPENDED`, `CONFORMANCE_COMPLETE`, `BATCH_PRESENTED`, and `EVIDENCE_BRIEF_READY` for decisions, critique, conformance, batch presentation, and research respectively.
+A generic report ending might read `IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>`; actual assignments supply their identifier and report location. Decision handoffs use `DECISION_ARTIFACT_READY`, `CONFORMANCE_COMPLETE`, `BATCH_PRESENTED`, and `EVIDENCE_BRIEF_READY` for decisions, conformance, batch presentation, and research respectively.
 
 Planning, implementation, and independent review use the Orchestrator-owned relay, with no worker callback required.
 Decision-side handoffs instead actively prompt the registered Orchestrator with the appropriate marker, without waiting for its response.

@@ -42,7 +42,7 @@ Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.p
 | Research lane: human decides per item; read-only Researcher; one evidence brief | DEC:17; ORCH:31 |
 | Architect triages major or minor; human may pull any item to major | DEC:9 |
 | MAJOR: fresh Interlocutor discusses with the human | DEC:9; DEC:21 |
-| MINOR: Decision Maker + one fresh Critic, one pass | DEC:9; DEC:25 |
+| MINOR: one fresh Decision Maker | DEC:9; DEC:25 |
 | Architect conformance check (a) consistent with specs (b) correctly laned (c) complete enough | DEC:29 |
 | Batch: human approves / denies / amends per item | DEC:37 |
 | Architect integrates, sole writer of specs and decisions | DEC:41; DEC:37 |
@@ -84,7 +84,7 @@ Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.p
 | Diagram element | Source |
 |---|---|
 | Roles: planning, implementation, reviewer (execution side); architect, interlocutor, deliberation, research (decision side) | ORCH:31; ROUTE (role keys) |
-| Deliberation = Decision Maker + Critic on one shared assignment | ORCH:31; DEC:25 |
+| Deliberation = one Decision Maker per minor item | ORCH:31; DEC:25 |
 | Research is read-only, one bounded brief per item | ORCH:31; DEC:17 |
 | Model assignments are replaceable data in the routing file | ORCH:29; ROUTE:1-4. The diagram deliberately does not print model names. |
 | Reviewer is a fresh agent from a different model family than the executor, never its exact model; verified at every dispatch | ORCH:15; ORCH:32 |

@@ -75,7 +75,7 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | Execution | [`reviewer.md`](framework/roles/reviewer.md) | `reviewer` | Fresh, read-only review on a different model family from the Executor; verdicts `PASS`, `FAIL`, or `REVIEW_INSUFFICIENT`. |
 | Decision | [`architect.md`](framework/roles/architect.md) | `architect` | Triages questions, checks conformance, stewards maintainability debt; sole writer of `.planning/specs/` and `.planning/decisions/`. |
 | Decision | [`interlocutor.md`](framework/roles/interlocutor.md) | `interlocutor` | Holds Major-lane decision dialogues and pre-pool feature explorations directly with the human. |
-| Decision | [`deliberation.md`](framework/roles/deliberation.md) | `deliberation` | Shared assignment for the Minor-lane Decision Maker + single-pass Critic pair (read-only, no human contact). |
+| Decision | [`deliberation.md`](framework/roles/deliberation.md) | `deliberation` | Minor-lane Decision Maker (read-only, no human contact). |
 | Decision | [`researcher.md`](framework/roles/researcher.md) | `research` | Read-only, offline-by-default investigation producing one bounded evidence brief per question. |
 
 ## Requirements
