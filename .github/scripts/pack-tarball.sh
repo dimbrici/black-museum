@@ -13,7 +13,7 @@
 set -euo pipefail
 
 STABLE_NAME=bm.tgz
-REQUIRED_FILES=(dist/bm.js .bm-framework.json package.json LICENSE)
+REQUIRED_FILES=(dist/bm.js .bm-framework.json package.json LICENSE THIRD_PARTY_NOTICES.md)
 
 pack_json="$(mktemp)"
 trap 'rm -f "$pack_json"' EXIT

@@ -42,7 +42,7 @@ jobs:
         uses: $/.github/actions/run-hooks
 
   # Says whether a pull request touches what the bm suite tests: the CLI's own
-  # folder, the package manifest and lockfile, the LICENSE the package ships, the
+  # folder, the package manifest and lockfile, the LICENSE and notices the package ships, the
   # actions its job calls, and this file, whose node matrix a bm test reads. Pushes
   # to main always run the suite, and the release workflow runs it again before
   # every release.
@@ -66,6 +66,7 @@ jobs:
               - 'package.json'
               - 'package-lock.json'
               - 'LICENSE'
+              - 'THIRD_PARTY_NOTICES.md'
               - '.github/workflows/checks.yml'
               - '.github/actions/setup-node-deps/**'
 

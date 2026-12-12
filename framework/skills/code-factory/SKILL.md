@@ -156,7 +156,7 @@ Every time you are asked to make a change follow:
 * Each commit says why, what changed, and how you proved it.
 * Push to the main line at the end.
 
-<!-- Local addition below; not upstream. See PROVENANCE.md. -->
+<!-- Local addition below; not upstream. -->
 
 # In this repository
 

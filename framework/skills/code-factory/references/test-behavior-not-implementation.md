@@ -1,5 +1,3 @@
-<!-- Adapted from https://github.com/cursor/plugins/blob/main/pstack/skills/principle-test-behavior-not-implementation/SKILL.md; formerly the `principle-test-behavior-not-implementation` skill. -->
-
 # Test Behavior, Not Implementation
 
 A test that asserts what the code does today is a transcript, not a check. A test asserts what callers rely on.

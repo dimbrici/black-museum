@@ -1,5 +1,3 @@
-<!-- Adapted from https://github.com/cursor/plugins/blob/main/pstack/skills/principle-subtract-before-you-add/SKILL.md; formerly the `principle-subtract-before-you-add` skill. -->
-
 # Subtract Before You Add
 
 Removal is the cheapest form of improvement and the easiest to verify. Make it the first move, not the cleanup

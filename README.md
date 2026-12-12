@@ -113,4 +113,4 @@ Commit messages and branch names follow Conventional Commits (`<type>/<lowercase
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Bundled third-party skills retain their own MIT license files (for example [`framework/skills/code-factory/LICENSE`](framework/skills/code-factory/LICENSE) and [`framework/skills/review-structure/LICENSE`](framework/skills/review-structure/LICENSE)), which ship with the package.
+MIT — see [LICENSE](LICENSE). Third-party notices for the bundled skills are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which ships with the package.

@@ -1,5 +1,3 @@
-<!-- Adapted in our own words from @firstpick/pi-skill-code-quality 0.2.0 (MIT); see PROVENANCE.md. -->
-
 # Migrations
 
 Read when a change moves callers, data or an interface from one form to another and cannot land

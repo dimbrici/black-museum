@@ -27,8 +27,6 @@ All three run from the project root, cover Clojure, Java, Go, TypeScript, Rust a
 | `dryer` | structural duplication: Jaccard similarity of normalised fingerprints, 1.0 = same shape | `.metrics/dry.edn` | `--threshold N` (default 0.82), `--min-lines`, `--min-nodes`, `--format text\|edn` |
 | `mutator` | mutants killed, survived, and uncovered per function | `.metrics/mutate/<namespace>.edn` | `--scan` (list sites, run nothing), `--use-existing-coverage`, `--test-command CMD`, `--max-workers N` |
 
-Sources: <https://github.com/unclebob/crapper>, <https://github.com/unclebob/dryer>, <https://github.com/unclebob/mutator>.
-
 ## Thresholds
 
 | measure | target | from |

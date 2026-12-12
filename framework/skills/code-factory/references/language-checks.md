@@ -1,5 +1,3 @@
-<!-- Adapted in our own words from @firstpick/pi-skill-code-quality 0.2.0 (MIT); see PROVENANCE.md. -->
-
 # Language Checks
 
 Extra points for `read-your-diff.md`, by language. The project's own configuration and commands

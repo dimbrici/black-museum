@@ -1,5 +1,3 @@
-<!-- Adapted from https://github.com/cursor/plugins/blob/main/pstack/skills/principle-redesign-from-first-principles/SKILL.md; formerly the `principle-redesign-from-first-principles` skill. -->
-
 # Redesign from First Principles
 
 A change bolted onto an old shape leaves two explanations in the repository. The new requirement is the

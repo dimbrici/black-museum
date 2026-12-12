@@ -1,5 +1,3 @@
-<!-- Adapted in our own words from @firstpick/pi-skill-code-quality 0.2.0 (MIT); see PROVENANCE.md. -->
-
 # Read Your Own Diff
 
 The metric gates (CRAP, duplication, mutation) find what a tool can count. This checklist finds
