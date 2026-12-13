@@ -13,6 +13,10 @@
 #   package-id: required for the reviewer role. A HIGH-risk package needs a reviewer family
 #   that differs from the executor family (check_family.py); run from the repo root.
 #
+# This only starts the agent. Implementation and reviewer briefs are built from the package
+# file by build_brief.py (orch_dispatch does both steps); prompt the agent with that file.
+# build_brief.py also applies a package's narrower skills list, which this launcher does not.
+#
 # Refuses (exit 2) on: unknown role, unknown pane, or a provider that is not ready. There is no
 # silent fallback and no default model -- an unavailable route is an error, not a substitution.
 

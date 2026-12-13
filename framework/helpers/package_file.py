@@ -9,7 +9,8 @@ owned_paths, contract (list of {id, claim, evidence}, ids unique, ^[A-Z]+[0-9]+$
 checks, report, and exactly one of specs or specs_none.
 specs: non-empty list of "<path>.md" or "<path>.md#<heading>" (repo-relative).
 specs_none: a reason string, when the package implements no spec section.
-Optional: route, worktree, protected_paths, executor, skills, tests_may_change
+Optional: route, worktree, protected_paths, executor, skills (narrows the executor
+card's skill list; build_brief refuses others), tests_may_change
 (list of globs, owns semantics: test files exempt from the tests-kept check).
 A contract item may also carry regression_test: a shell command that must fail
 on the base tree and pass on the branch head.

@@ -35,6 +35,7 @@
     "framework/helpers/merge_package.py",
     "framework/helpers/check_family.py",
     "framework/helpers/review_snapshot.py",
+    "framework/helpers/build_brief.py",
     "framework/helpers/relay-lib.sh",
     "framework/helpers/relay-template.sh",
     "framework/skills/",
