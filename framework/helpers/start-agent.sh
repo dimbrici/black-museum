@@ -8,8 +8,10 @@
 # reviewer-must-differ-from-executor invariant. The routing file is the single source of truth, so
 # dispatch reads it instead of relying on memory.
 #
-# Usage: start-agent.sh <role> <agent-name> <pane-id>
+# Usage: start-agent.sh <role> <agent-name> <pane-id> [<package-id>]
 #   role: planning | implementation | reviewer | architect | interlocutor | deliberation | research
+#   package-id: required for the reviewer role. A HIGH-risk package needs a reviewer family
+#   that differs from the executor family (check_family.py); run from the repo root.
 #
 # Refuses (exit 2) on: unknown role, unknown pane, or a provider that is not ready. There is no
 # silent fallback and no default model -- an unavailable route is an error, not a substitution.
@@ -19,6 +21,7 @@ set -euo pipefail
 ROLE="${1:-}"
 NAME="${2:-}"
 PANE="${3:-}"
+PKG="${4:-}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROUTING="$HERE/models.yaml"
 LOOKUP="$HERE/routing_lookup.py"
@@ -28,7 +31,10 @@ SKILLS_DIR="$HERE/../skills"
 die() { printf 'start-agent: %s\n' "$*" >&2; exit 2; }
 
 [ -n "$ROLE" ] && [ -n "$NAME" ] && [ -n "$PANE" ] \
-  || die "usage: start-agent.sh <role> <agent-name> <pane-id>"
+  || die "usage: start-agent.sh <role> <agent-name> <pane-id> [<package-id>]"
+if [ "$ROLE" = "reviewer" ] && [ -z "$PKG" ]; then
+  die "usage: start-agent.sh reviewer <agent-name> <pane-id> <package-id> (the reviewer needs the package id)"
+fi
 [ -f "$ROUTING" ] || die "routing file not found: $ROUTING"
 [ -f "$LOOKUP" ] || die "routing lookup not found: $LOOKUP"
 [ -f "$SKILL_RESOLVER" ] || die "skill resolver not found: $SKILL_RESOLVER"
@@ -39,6 +45,13 @@ read -r PROVIDER MODEL THINKING <<<"$(python3 "$LOOKUP" "$ROUTING" "$ROLE")" \
   || die "could not resolve role '$ROLE'"
 SKILL_LIST="$(python3 "$SKILL_RESOLVER" "$HERE" "$SKILLS_DIR" "$ROLE")" \
   || die "could not resolve skills for role '$ROLE'"
+
+if [ "$ROLE" = "reviewer" ]; then
+  FAMILY_CHECK="$HERE/check_family.py"
+  [ -f "$FAMILY_CHECK" ] || die "family check not found: $FAMILY_CHECK"
+  FAMILY_OUT="$(python3 "$FAMILY_CHECK" "$ROUTING" "$PWD" "$PKG" 2>&1)" \
+    || die "${FAMILY_OUT:-family check failed}"
+fi
 
 command -v herdr >/dev/null || die "herdr not on PATH"
 # The target must be an existing PANE. It will not have an agent yet -- 'agent get'

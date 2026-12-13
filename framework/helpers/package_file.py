@@ -9,7 +9,10 @@ owned_paths, contract (list of {id, claim, evidence}, ids unique, ^[A-Z]+[0-9]+$
 checks, report, and exactly one of specs or specs_none.
 specs: non-empty list of "<path>.md" or "<path>.md#<heading>" (repo-relative).
 specs_none: a reason string, when the package implements no spec section.
-Optional: route, worktree, protected_paths, executor, skills.
+Optional: route, worktree, protected_paths, executor, skills, tests_may_change
+(list of globs, owns semantics: test files exempt from the tests-kept check).
+A contract item may also carry regression_test: a shell command that must fail
+on the base tree and pass on the branch head.
 Unknown top-level keys are an error.
 
 owns(owned_paths, relpath): an entry ending in "/" is a directory prefix; an
@@ -31,7 +34,7 @@ CONTRACT_ID_RE = re.compile(r"^[A-Z]+[0-9]+$")
 RISKS = ("LOW", "MEDIUM", "HIGH")
 REQUIRED = ("id", "objective", "risk", "base", "branch", "owned_paths", "contract", "checks", "report")
 SPEC_KEYS = ("specs", "specs_none")
-OPTIONAL = ("route", "worktree", "protected_paths", "executor", "skills")
+OPTIONAL = ("route", "worktree", "protected_paths", "executor", "skills", "tests_may_change")
 SUFFIX = ".package.yaml"
 
 
@@ -126,7 +129,7 @@ def load(path):
     for key in ("owned_paths", "checks"):
         if data.get(key) not in (None, "", []) and not _str_list(data[key]):
             probs.append(f"{key} must be a list of non-empty strings")
-    for key in ("protected_paths", "skills"):
+    for key in ("protected_paths", "skills", "tests_may_change"):
         if key in data and not (data[key] == [] or _str_list(data[key])):
             probs.append(f"{key} must be a list of strings")
 
@@ -150,7 +153,9 @@ def load(path):
                 for field in ("claim", "evidence"):
                     if not _str(item.get(field)):
                         probs.append(f"contract item {i}: missing {field}")
-                extra = set(item) - {"id", "claim", "evidence"}
+                if "regression_test" in item and not _str(item["regression_test"]):
+                    probs.append(f"contract item {i}: regression_test must be a non-empty string")
+                extra = set(item) - {"id", "claim", "evidence", "regression_test"}
                 if extra:
                     probs.append(f"contract item {i}: unknown key {min(extra)}")
     if probs:

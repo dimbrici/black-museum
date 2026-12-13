@@ -33,7 +33,7 @@ def head(sha):
     return f"IMPLEMENTATION_READY_FOR_REVIEW: T1\n\nHead: {sha}\n\nC1 holds.\n\n"
 
 
-class CheckReport(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         t = self.tmp.name
@@ -72,6 +72,8 @@ class CheckReport(unittest.TestCase):
         self.assertIn("not ready (1 failed)", res.stdout)
         return res
 
+
+class CheckReport(Base):
     def test_all_pass(self):
         self.write_pkg("executor: t1-exec\n")
         res = self.run_check()
@@ -354,6 +356,125 @@ class CheckReport(unittest.TestCase):
         os.remove(self.report)
         res = self.run_check()
         self.assertIn("FAIL specs: no report", res.stdout)
+
+
+class TestsKept(Base):
+    """tests-kept and regression checks; main carries tests the branch may touch."""
+
+    def setUp(self):
+        super().setUp()
+        t = self.repo
+        write(os.path.join(t, "tests", "test_a.py"), "def test_a():\n    assert 1\n    assert 2\n")
+        write(os.path.join(t, "tests", "old.test.js"), "it('x', () => { expect(1).toBe(1) })\n")
+        commit_all(t, "tests")
+        git(t, "checkout", "-q", "pkg/T1")
+        git(t, "rebase", "-q", "main")
+        sha = git(t, "rev-parse", "HEAD").stdout.strip()
+        git(t, "checkout", "-q", "main")
+        self.write_report(GOOD_REPORT.format(sha=sha))
+
+    def on_branch(self, files=(), delete=()):
+        git(self.repo, "checkout", "-q", "pkg/T1")
+        for path, text in files:
+            write(os.path.join(self.repo, path), text)
+        for path in delete:
+            os.remove(os.path.join(self.repo, path))
+        sha = commit_all(self.repo, "more")
+        git(self.repo, "checkout", "-q", "main")
+        self.write_report(GOOD_REPORT.format(sha=sha))
+
+    def test_untouched_passes(self):
+        res = self.run_check()
+        self.assertEqual(res.returncode, 0, res.stdout)
+        self.assertIn("ok tests-kept:", res.stdout)
+        self.assertNotIn("regression", res.stdout)
+
+    def test_deleted_test_file(self):
+        self.on_branch(delete=["tests/test_a.py"])
+        res = self.assert_fail("tests-kept")
+        self.assertIn("tests/test_a.py (deleted test)", res.stdout)
+
+    def test_deleted_non_test_file_ok(self):
+        self.on_branch(delete=["src/a.py"])
+        self.assertEqual(self.run_check().returncode, 0)
+
+    def test_deleted_test_exempt(self):
+        self.write_pkg('tests_may_change: ["tests/test_a.py", "tests/old.*"]\n')
+        self.on_branch(delete=["tests/test_a.py"])
+        res = self.run_check()
+        self.assertEqual(res.returncode, 0, res.stdout)
+
+    def test_skip_marker_added(self):
+        self.on_branch(files=[("src/a.py", "x = 1\n" + "@pytest.mark.skip\n")])
+        res = self.assert_fail("tests-kept")
+        self.assertIn("src/a.py:2 (skip marker)", res.stdout)
+
+    def test_each_skip_marker(self):
+        for marker in ("@pytest.mark.xfail", "pytest.skip(", "@unittest.skip", "self.skipTest(", "it.skip(",
+                       "test.skip(", "describe.skip(", "xit(", "xdescribe(", "t.skip(", "@Disabled",
+                       "#[ignore]", "x.only("):
+            with self.subTest(marker=marker):
+                self.on_branch(files=[("src/a.py", f"y\n{marker}\n")])
+                self.assert_fail("tests-kept")
+
+    def test_skip_lookalikes_ok(self):
+        self.on_branch(files=[("src/a.py", "exit(1)\ngit.skip(1)\nskip = 1\n")])
+        self.assertEqual(self.run_check().returncode, 0)
+
+    def test_assertions_removed(self):
+        self.on_branch(files=[("tests/test_a.py", "def test_a():\n    assert 1\n")])
+        res = self.assert_fail("tests-kept")
+        self.assertIn("tests/test_a.py (assertions removed: 1, added: 0)", res.stdout)
+
+    def test_assertions_moved_ok(self):
+        self.on_branch(files=[("tests/test_a.py", "def test_a():\n    assert 1\n    assert 3\n    assert 4\n")])
+        self.assertEqual(self.run_check().returncode, 0)
+
+    def test_assertions_removed_in_non_test_file_ignored(self):
+        self.on_branch(files=[("src/a.py", "assert x\n")])
+        self.on_branch(files=[("src/a.py", "x = 2\n")])
+        self.assertEqual(self.run_check().returncode, 0)
+
+    def test_assertions_removed_exempt(self):
+        self.write_pkg('tests_may_change: ["tests/**"]\n')
+        self.on_branch(files=[("tests/test_a.py", "def test_a():\n    pass\n")])
+        self.assertEqual(self.run_check().returncode, 0)
+
+    def reg(self, cmd):
+        text = BASE_PKG.format(id="T1", report=self.report).replace(
+            'evidence: "make test"}', f'evidence: "make test", regression_test: {cmd!r}}}'
+        )
+        self.write_pkg(text=text)
+
+    def test_regression_pass(self):
+        self.reg("grep -q fixed src/a.py && grep -q good tests/new.txt")
+        self.on_branch(files=[("src/a.py", "fixed\n"), ("tests/new.txt", "good\n")])
+        res = self.run_check()
+        self.assertEqual(res.returncode, 0, res.stdout)
+        self.assertIn("ok regression: C1: fails on base, passes on head", res.stdout)
+
+    def test_regression_passes_on_base(self):
+        self.reg("true")
+        res = self.assert_fail("regression")
+        self.assertIn("C1: passes on base", res.stdout)
+
+    def test_regression_fails_on_head(self):
+        self.reg("false")
+        res = self.assert_fail("regression")
+        self.assertIn("C1: fails on head", res.stdout)
+
+    def test_regression_uses_branch_tests_on_base(self):
+        self.reg("grep -q good tests/new.txt")
+        self.on_branch(files=[("tests/new.txt", "good\n")])
+        res = self.assert_fail("regression")
+        self.assertIn("passes on base", res.stdout)
+
+    def test_regression_cleans_temp_dirs(self):
+        import glob
+        before = set(glob.glob(os.path.join(tempfile.gettempdir(), "regression-*")))
+        self.reg("false")
+        self.run_check()
+        self.assertEqual(set(glob.glob(os.path.join(tempfile.gettempdir(), "regression-*"))), before)
 
 
 if __name__ == "__main__":

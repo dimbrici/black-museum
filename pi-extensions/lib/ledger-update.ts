@@ -14,6 +14,11 @@
  * the same file. The new section then opens with a `Supersedes: <heading>` line, and the
  * earlier section stays as it was. The heading must match a whole `## ` line in the file.
  *
+ * Fix loop: a section headed `Fix cycle ...` records one correction cycle, and at most three
+ * may be live (not superseded). A section headed `Loop stopped ...` carries a `reason: <r>`
+ * line. A closing state section (ACCEPTED and the like) is refused while a live fix cycle
+ * has no `Loop stopped` after it.
+ *
  * Context-guard markers are refused. A context-guard trim replaces old tool output with a
  * placeholder that names a retrieval id; a model that copied such a placeholder into a
  * write once overwrote real files. A refusal writes nothing and says what to do instead.
@@ -86,6 +91,79 @@ function singleLine(field: string, value: string): string {
   return value.trim();
 }
 
+const MAX_FIX_CYCLES = 3;
+const STOP_REASONS = ["completed", "max_cycles", "no_progress", "disagreement", "scope_change", "escalated"];
+// State sections that close or hand off the work; each needs the fix loop explained first.
+const CLOSING_STATES = ["ACCEPTED", "AWAITING_INTEGRATION", "INTEGRATED", "BLOCKED", "ESCALATED"];
+
+interface Section {
+  heading: string;
+  body: string[];
+}
+
+function parseSections(text: string): Section[] {
+  const sections: Section[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^## (.*)$/.exec(line);
+    if (match) sections.push({ heading: match[1].trimEnd(), body: [] });
+    else if (sections.length > 0) sections[sections.length - 1].body.push(line);
+  }
+  return sections;
+}
+
+/** The heading a section supersedes: its first non-empty body line, `Supersedes: <heading>`. */
+function supersededHeading(section: Section): string | undefined {
+  const first = section.body.find((line) => line.trim() !== "");
+  const match = first === undefined ? undefined : /^Supersedes: (.*)$/.exec(first.trimEnd());
+  return match?.[1];
+}
+
+/** Sections that no later section supersedes, in file order. */
+function liveSections(sections: Section[]): Section[] {
+  return sections.filter((section, i) =>
+    !sections.slice(i + 1).some((later) => supersededHeading(later) === section.heading),
+  );
+}
+
+const isFixCycle = (heading: string) => heading.startsWith("Fix cycle");
+const isLoopStopped = (heading: string) => heading.startsWith("Loop stopped");
+const isState = (heading: string, words: string[]) =>
+  words.some((word) => heading === word || heading.startsWith(`${word} `));
+
+function checkFixLoop(current: string, title: string, replaced: string | undefined, body: string): void {
+  if (isLoopStopped(title)) {
+    const reason = /^\s*reason:\s*(\S+)\s*$/m.exec(body)?.[1];
+    if (reason === undefined || !STOP_REASONS.includes(reason)) {
+      throw new LedgerRefusal(
+        `a 'Loop stopped' section needs a line "reason: <r>" in its body, with r one of ${STOP_REASONS.join(", ")}.`,
+      );
+    }
+    return;
+  }
+  const live = liveSections(parseSections(current));
+  if (isFixCycle(title)) {
+    // A section that replaces a fix cycle swaps one for another and adds none.
+    const swaps = replaced !== undefined && isFixCycle(replaced);
+    if (!swaps && live.filter((s) => isFixCycle(s.heading)).length >= MAX_FIX_CYCLES) {
+      throw new LedgerRefusal(
+        `the loop is capped at three fix cycles; append a 'Loop stopped' section with reason: max_cycles and escalate to the human.`,
+      );
+    }
+    return;
+  }
+  if (isState(title, CLOSING_STATES)) {
+    let lastFix = -1;
+    live.forEach((s, i) => {
+      if (isFixCycle(s.heading)) lastFix = i;
+    });
+    if (lastFix >= 0 && !live.slice(lastFix + 1).some((s) => isLoopStopped(s.heading))) {
+      throw new LedgerRefusal(
+        `record why the fix loop stopped first: append a 'Loop stopped' section with reason: <${STOP_REASONS.join(" | ")}>.`,
+      );
+    }
+  }
+}
+
 export function ledgerUpdate({ cwd, operation, file, heading, supersedes, body }: LedgerRequest): LedgerResult {
   if (operation !== "create" && operation !== "append") {
     throw new LedgerRefusal(`unknown operation "${String(operation)}". Use "create" or "append"; nothing else writes the ledger.`);
@@ -140,6 +218,7 @@ export function ledgerUpdate({ cwd, operation, file, heading, supersedes, body }
         `${file} has no section headed "## ${replaced}". supersedes must name an existing section heading exactly, without the ##.`,
       );
     }
+    checkFixLoop(current, title, replaced, body);
     const note = replaced === undefined ? "" : `Supersedes: ${replaced}\n\n`;
     const separator = current === "" || current.endsWith("\n\n") ? "" : current.endsWith("\n") ? "\n" : "\n\n";
     appendFileSync(path, `${separator}## ${title}\n\n${note}${body.trimEnd()}\n`);

@@ -82,6 +82,8 @@ const SKILLS_RELATIVE = ".planning/orch/skills";
 const SKILL_RESOLVER_RELATIVE = ".planning/orch/roles/resolve_skills.py";
 const HANDOFF_CHECK_RELATIVE = ".planning/orch/roles/check_report.py";
 const MERGE_BACK_RELATIVE = ".planning/orch/roles/merge_package.py";
+const FAMILY_CHECK_RELATIVE = ".planning/orch/roles/check_family.py";
+const REVIEW_SNAPSHOT_RELATIVE = ".planning/orch/roles/review_snapshot.py";
 /** The merge runs the package's check battery twice, so it gets a long bound. */
 const MERGE_BACK_MS = 30 * 60_000;
 const RELAY_LIB_RELATIVE = ".planning/orch/relay-lib.sh";
@@ -472,6 +474,12 @@ export default function (pi: ExtensionAPI) {
         }),
       ),
       tskId: Type.Optional(Type.String({ description: "Board task id for the RELAY_EVENT" })),
+      package: Type.Optional(
+        Type.String({
+          description:
+            "Package id (.planning/ledger/<id>.package.yaml). Required for the reviewer role: dispatch checks the model families for HIGH risk and records the tree before the review.",
+        }),
+      ),
       pane: Type.Optional(Type.String({ description: "Existing shell pane; omit to create a tab" })),
       tabLabel: Type.Optional(Type.String({ description: "Tab label when creating a tab" })),
       tabCwd: Type.Optional(Type.String({ description: "Working directory for the new tab (default session cwd)" })),
@@ -494,6 +502,20 @@ export default function (pi: ExtensionAPI) {
       const route = await routeFor(pi, cwd, params.role);
       const skills = await skillsFor(pi, cwd, params.role);
       await assertProviderReady(pi, route.provider, route.model);
+
+      // A review is tied to a package: its risk decides the family rule, and the tree is
+      // recorded now so orch_check_review can prove the reviewer changed nothing.
+      let snapshotPath: string | undefined;
+      if (params.role === "reviewer") {
+        const pkg = params.package?.trim();
+        if (!pkg) throw new Error("refused: a reviewer dispatch needs package (the package id under review)");
+        const family = await runHelper(ctx, FAMILY_CHECK_RELATIVE, [pkg], undefined, [join(cwd, ROUTING_RELATIVE)]);
+        if (family.code !== 0) throw new Error(`refused: ${(family.stderr || family.stdout).trim()}`);
+        mkdirSync(relayDir(cwd), { recursive: true });
+        snapshotPath = join(relayDir(cwd), `${params.relayTask}.snapshot.json`);
+        const taken = await runHelper(ctx, REVIEW_SNAPSHOT_RELATIVE, [pkg, "take", snapshotPath]);
+        if (taken.code !== 0) throw new Error(`refused: could not record the tree before review: ${(taken.stderr || taken.stdout).trim()}`);
+      }
 
       const briefPath = absolute(cwd, params.briefPath);
       if (!existsSync(briefPath)) throw new Error(`brief not found: ${briefPath}`);
@@ -1011,10 +1033,10 @@ export default function (pi: ExtensionAPI) {
   // The two package checks below run helpers that read the package file
   // (.planning/ledger/<ID>.package.yaml). The tools only pass the id and relay the
   // helper's own lines, so the rules have one home: the helpers and their tests.
-  async function runHelper(ctx: ExtensionContext, relative: string, args: string[], timeout?: number) {
+  async function runHelper(ctx: ExtensionContext, relative: string, args: string[], timeout?: number, before: string[] = []) {
     const script = join(ctx.cwd, relative);
     if (!existsSync(script)) throw new Error(`helper not found: ${script}`);
-    return sh(pi, "python3", [script, ctx.cwd, ...args], timeout);
+    return sh(pi, "python3", [script, ...before, ctx.cwd, ...args], timeout);
   }
 
   pi.registerTool({
@@ -1068,6 +1090,34 @@ export default function (pi: ExtensionAPI) {
       const text = (result.stdout + result.stderr).trim() || `merge helper exited ${result.code}`;
       if (result.code !== 0) throw new Error(text);
       return { content: [{ type: "text", text }], details: { code: result.code } };
+    },
+  });
+
+  pi.registerTool({
+    name: "orch_check_review",
+    label: "Check review",
+    description:
+      "After a reviewer finishes, compare the tree with the record orch_dispatch took before the review: HEAD, status, and the " +
+      "hashes of the package's owned files (every file for HIGH risk). Answers unchanged, or lists what moved.",
+    promptSnippet: "Prove a reviewer left the tree as it found it",
+    promptGuidelines: [
+      "Run orch_check_review when a review completes, before acting on its verdict; a changed tree voids the review.",
+    ],
+    parameters: Type.Object({
+      id: Type.String({ description: "Package id the review was dispatched with" }),
+      relayTask: Type.String({ description: "The relayTask of the review dispatch" }),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
+      const refusal = await orchestratorOnly(pi);
+      if (refusal) throw new Error(refusal);
+      const snapshot = join(relayDir(ctx.cwd), `${params.relayTask}.snapshot.json`);
+      if (!existsSync(snapshot)) throw new Error(`no record from before the review: ${snapshot}`);
+      const result = await runHelper(ctx, REVIEW_SNAPSHOT_RELATIVE, [params.id, "compare", snapshot]);
+      if (result.code === 2) throw new Error((result.stderr || result.stdout).trim() || "review check refused");
+      return {
+        content: [{ type: "text", text: (result.stdout + result.stderr).trim() }],
+        details: { unchanged: result.code === 0, code: result.code },
+      };
     },
   });
 }

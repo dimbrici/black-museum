@@ -147,7 +147,7 @@ The routing [assignment file](../framework/roles/models.yaml) selects replaceabl
 The [shared model lookup](../framework/helpers/routing_lookup.py) and [skill resolver](../framework/helpers/resolve_skills.py) supply model assignments and role-bound `--skill` paths to both launch paths (`start-agent.sh` and `orch_dispatch`).
 The [dispatch extension](../pi-extensions/orch-dispatch.ts) checks service availability, validates `<task>_<role>` and `<task> - <description>` names, passes explicit `--model` and `--skill` flags, and reads the actual session model back.
 Invalid or unavailable assignments stop dispatch rather than silently selecting a fallback.
-Policy separately requires the Executor and reviewer family-separation check for HIGH-risk work.
+For HIGH-risk work, dispatch refuses a reviewer whose route has the Executor's model family (`family` in `models.yaml`), and it records the tree before every review so a later check can prove the reviewer changed nothing.
 
 `orch_dispatch` starts work and arms a watch-only relay; `orch_status` reads live state, session model, and the last turn each worker ended.
 `orch_stop` requests retirement, checks disappearance before closing an unlabelled pane, and closes the tab once its last pane is gone.

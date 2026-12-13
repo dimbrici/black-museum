@@ -284,3 +284,53 @@ describe("supersedes", () => {
     });
   }
 });
+
+describe("fix loop", () => {
+  const append = (heading, body = "b", supersedes) =>
+    write({ operation: "append", file: "T30.md", heading, body, supersedes });
+  const cycles = (n) => {
+    for (let i = 1; i <= n; i++) append(`Fix cycle ${i}`, `round ${i}`);
+  };
+  beforeEach(() => seed("T30.md", "# T30\n\nstart\n"));
+
+  test("allows three fix cycles and refuses the fourth", () => {
+    cycles(3);
+    const before = snapshot();
+    assert.throws(() => append("Fix cycle 4"), (e) => e.name === "LedgerRefusal" && /capped at three fix cycles/.test(e.message));
+    assert.deepEqual(snapshot(), before);
+  });
+
+  test("a superseded fix cycle does not count, and a replacement adds none", () => {
+    cycles(3);
+    append("Fix cycle 3 (corrected)", "again", "Fix cycle 3");
+    refused(() => append("Fix cycle 4"));
+    append("Fix cycle 2 (corrected)", "again", "Fix cycle 2");
+  });
+
+  test("refuses Loop stopped without a valid reason, and lists the reasons", () => {
+    refused(() => append("Loop stopped", "no reason here"));
+    assert.throws(() => append("Loop stopped", "reason: tired"), /max_cycles/);
+    append("Loop stopped", "reason: max_cycles");
+  });
+
+  test("refuses a closing state after a fix cycle until the loop stop is recorded", () => {
+    cycles(1);
+    for (const state of ["ACCEPTED", "AWAITING_INTEGRATION", "INTEGRATED", "BLOCKED", "ESCALATED", "ACCEPTED with notes"]) {
+      assert.throws(() => append(state), (e) => /record why the fix loop stopped first/.test(e.message));
+    }
+    append("REVIEWING");
+    append("Loop stopped", "reason: completed");
+    append("ACCEPTED");
+  });
+
+  test("a fix cycle after a Loop stopped needs a new Loop stopped before closing", () => {
+    cycles(1);
+    append("Loop stopped", "reason: no_progress");
+    append("Fix cycle 2");
+    refused(() => append("BLOCKED"));
+  });
+
+  test("closing states are free when there is no fix cycle", () => {
+    append("ACCEPTED");
+  });
+});
