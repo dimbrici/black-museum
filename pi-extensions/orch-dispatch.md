@@ -113,7 +113,7 @@ session's cwd.
 | --- | --- | --- | --- |
 | `role` | ✅ | — | `planning` \| `implementation` \| `reviewer` \| `architect` \| `interlocutor` \| `deliberation` \| `research`. Selects the model. No default. |
 | `agent` | ✅ | — | Unique agent name, `[a-z][a-z0-9_-]{0,31}`. |
-| `package` | implementation, reviewer | — | Package id (`.planning/ledger/<id>.package.yaml`). The brief is built from it by `build_brief.py`, beside the report (`<report>.brief.md`, or `<report>.fix<N>.brief.md`), and the build picks the skills to attach. For a review it also checks model families for HIGH risk and records the tree for `orch_check_review`. |
+| `package` | implementation, reviewer | — | Package id (`.planning/ledger/<id>.package.yaml`). The brief is built from it by `build_brief.py`, beside the report (`<report>.brief.md`, or `<report>.fix<N>.brief.md`), and the build picks the skills to attach and the delivery route (low, medium or high risk), which the output reports. A reviewer dispatch for a low-risk package is refused. For a review it also checks model families for HIGH risk and records the tree for `orch_check_review`. |
 | `fixCycle` | — | — | Implementation only: fix cycle 1–3. Needs `findings`. |
 | `findings` | — | — | Recorded findings path, for a fix cycle or a re-review. |
 | `briefPath` | other roles | — | Path to the brief file whose **contents** are submitted. Refused for implementation and reviewer, whose brief is built. |
