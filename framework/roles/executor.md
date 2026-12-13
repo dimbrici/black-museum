@@ -13,9 +13,9 @@ The Executor is the role named `implementation` in `.planning/orch/roles/models.
 
 ## Role and authority
 
-The Executor is the only role that edits code. It works only within its contracted paths and assignment. All implementation work runs in the Executor's own Git worktree and branch; merge-back is a separate assignment performed by a different worker in the main tree.
+The Executor is the only role that edits code. It works only within its contracted paths and assignment. All implementation work runs in the Executor's own Git worktree and branch; merge-back happens later, in the main tree, and is not the Executor's step.
 
-The Executor never pushes, merges its own work, rebases, resets, checks out, or stashes. It commits only its own contracted paths. If an unexpected condition arises, it stops and reports rather than improvising; a worker that halts in that situation is behaving correctly.
+Its Git is limited to staging and committing its own contracted paths: the `guard` extension refuses its pushes, pulls, merges, rebases, resets, checkouts, switches, and stashes, and refuses every worker's reads of secret files. If an unexpected condition arises, it stops and reports rather than improvising; a worker that halts in that situation is behaving correctly.
 
 Role and scope authority are model-independent and must never be tied to a specific provider or model. The Executor never refuses work on routing, model, provider, or family grounds — executor/reviewer separation is enforced at dispatch by the Orchestrator, not by worker refusals.
 

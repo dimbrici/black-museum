@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Load and check a package record: .planning/ledger/<ID>.package.yaml.
+
+    package_file.py <path>     print "package_file: ok <id>" (exit 0), or each
+                               problem on stderr (exit 2)
+
+Required: id, objective, risk (LOW|MEDIUM|HIGH), base, branch (not base),
+owned_paths, contract (list of {id, claim, evidence}, ids unique, ^[A-Z]+[0-9]+$),
+checks, report, and exactly one of specs or specs_none.
+specs: non-empty list of "<path>.md" or "<path>.md#<heading>" (repo-relative).
+specs_none: a reason string, when the package implements no spec section.
+Optional: route, worktree, protected_paths, executor, skills.
+Unknown top-level keys are an error.
+
+owns(owned_paths, relpath): an entry ending in "/" is a directory prefix; an
+entry with "**" matches across directories; otherwise a glob on the whole path
+where "*" and "?" never cross "/".
+
+spec_refs(pkg): list of (path, heading or None) from specs; [] for specs_none.
+"""
+
+import os
+import re
+import sys
+
+import yaml
+
+USAGE = "usage: package_file.py <path>"
+ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*$")
+CONTRACT_ID_RE = re.compile(r"^[A-Z]+[0-9]+$")
+RISKS = ("LOW", "MEDIUM", "HIGH")
+REQUIRED = ("id", "objective", "risk", "base", "branch", "owned_paths", "contract", "checks", "report")
+SPEC_KEYS = ("specs", "specs_none")
+OPTIONAL = ("route", "worktree", "protected_paths", "executor", "skills")
+SUFFIX = ".package.yaml"
+
+
+class PackageError(Exception):
+    def __init__(self, problems):
+        self.problems = list(problems)
+        super().__init__("; ".join(self.problems))
+
+
+def _str(value):
+    return isinstance(value, str) and value.strip() != ""
+
+
+def _str_list(value):
+    return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
+
+
+def split_spec(ref):
+    path, sep, heading = ref.partition("#")
+    return path, (heading.strip() if sep else None)
+
+
+def _spec_ref_problem(ref):
+    if not isinstance(ref, str) or not ref.strip():
+        return f"specs entry {ref!r} must be a non-empty string"
+    path, heading = split_spec(ref)
+    if path.startswith("/") or ".." in path.split("/"):
+        return f"specs entry {ref!r}: path must be relative, with no '..'"
+    if not path.endswith(".md") or path == ".md":
+        return f"specs entry {ref!r}: path must end in .md"
+    if heading == "":
+        return f"specs entry {ref!r}: heading is empty after '#'"
+    return None
+
+
+def _spec_problems(data):
+    has, has_none = "specs" in data, "specs_none" in data
+    if has == has_none:
+        return ["name the spec sections in specs, or give specs_none with a reason (exactly one)"]
+    if has_none:
+        return [] if _str(data["specs_none"]) else ["specs_none must be a non-empty string"]
+    specs = data["specs"]
+    if not isinstance(specs, list) or not specs:
+        return ["specs must be a non-empty list of strings"]
+    return [p for p in map(_spec_ref_problem, specs) if p]
+
+
+def spec_refs(pkg):
+    return [split_spec(ref) for ref in pkg.get("specs") or []]
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = yaml.safe_load(fh)
+    except OSError as exc:
+        raise PackageError([f"cannot read {path}: {exc.strerror}"])
+    except yaml.YAMLError as exc:
+        raise PackageError([f"invalid YAML in {path}: {str(exc).splitlines()[0]}"])
+    if not isinstance(data, dict):
+        raise PackageError(["package file must be a mapping of fields"])
+
+    probs = []
+    for key in data:
+        if key not in REQUIRED and key not in OPTIONAL and key not in SPEC_KEYS:
+            probs.append(f"unknown key: {key}")
+    for key in REQUIRED:
+        if key not in data or data[key] in (None, "", []):
+            probs.append(f"missing required field: {key}")
+
+    probs += _spec_problems(data)
+
+    pkg_id = data.get("id")
+    if pkg_id is not None and pkg_id != "":
+        if not isinstance(pkg_id, str) or not ID_RE.match(pkg_id):
+            probs.append(f"id {pkg_id!r} must match {ID_RE.pattern}")
+        else:
+            name = os.path.basename(path)
+            stem = name[: -len(SUFFIX)] if name.endswith(SUFFIX) else None
+            if stem != pkg_id:
+                probs.append(f"id {pkg_id!r} does not match the file name {name!r}")
+    for key in ("objective", "base", "branch", "report"):
+        if data.get(key) not in (None, "") and not _str(data[key]):
+            probs.append(f"{key} must be a non-empty string")
+    if "risk" in data and data["risk"] not in (None, "") and data["risk"] not in RISKS:
+        probs.append(f"risk must be one of {'|'.join(RISKS)}, got {data['risk']!r}")
+    if _str(data.get("branch")) and data.get("branch") == data.get("base"):
+        probs.append("branch must differ from base")
+    for key in ("route", "worktree", "executor"):
+        if key in data and not _str(data[key]):
+            probs.append(f"{key} must be a non-empty string")
+    for key in ("owned_paths", "checks"):
+        if data.get(key) not in (None, "", []) and not _str_list(data[key]):
+            probs.append(f"{key} must be a list of non-empty strings")
+    for key in ("protected_paths", "skills"):
+        if key in data and not (data[key] == [] or _str_list(data[key])):
+            probs.append(f"{key} must be a list of strings")
+
+    contract = data.get("contract")
+    if contract not in (None, "", []):
+        if not isinstance(contract, list):
+            probs.append("contract must be a list")
+        else:
+            seen = set()
+            for i, item in enumerate(contract, 1):
+                if not isinstance(item, dict):
+                    probs.append(f"contract item {i} must be a mapping")
+                    continue
+                cid = item.get("id")
+                if not isinstance(cid, str) or not CONTRACT_ID_RE.match(cid):
+                    probs.append(f"contract item {i}: id {cid!r} must match {CONTRACT_ID_RE.pattern}")
+                elif cid in seen:
+                    probs.append(f"contract: duplicate id {cid}")
+                else:
+                    seen.add(cid)
+                for field in ("claim", "evidence"):
+                    if not _str(item.get(field)):
+                        probs.append(f"contract item {i}: missing {field}")
+                extra = set(item) - {"id", "claim", "evidence"}
+                if extra:
+                    probs.append(f"contract item {i}: unknown key {min(extra)}")
+    if probs:
+        raise PackageError(probs)
+    return data
+
+
+def find(repo, pkg_id):
+    path = os.path.join(repo, ".planning", "ledger", f"{pkg_id}{SUFFIX}")
+    if not os.path.isfile(path):
+        raise PackageError([f"no package file for {pkg_id}: {path}"])
+    return path
+
+
+def _glob_regex(pattern):
+    out = []
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+            continue
+        c = pattern[i]
+        out.append("[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c))
+        i += 1
+    return re.compile("".join(out) + r"\Z", re.DOTALL)
+
+
+# Ledger and package files sit under .planning/ and may be uncommitted; they never make
+# a tree count as dirty.
+STATUS_PATHSPEC = ("--", ".", ":(exclude).planning")
+
+def owns(owned_paths, relpath):
+    for entry in owned_paths:
+        if entry.endswith("/"):
+            if relpath.startswith(entry):
+                return True
+        elif _glob_regex(entry).match(relpath):
+            return True
+    return False
+
+
+def main(argv):
+    if len(argv) != 1:
+        sys.stderr.write(USAGE + "\n")
+        return 2
+    try:
+        pkg = load(argv[0])
+    except PackageError as exc:
+        for p in exc.problems:
+            sys.stderr.write(f"package_file: {p}\n")
+        return 2
+    print(f"package_file: ok {pkg['id']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

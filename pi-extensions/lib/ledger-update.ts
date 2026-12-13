@@ -3,7 +3,9 @@
  * Node does. The tool entry (../ledger-update.ts) only registers the tool and calls this.
  *
  * Two operations, and no others:
- *   create  a new file with the given body; refused if the file already exists.
+ *   create  a new file with the given body; refused if the file already exists. Besides
+ *           .md files, a plain `<ID>.package.yaml` package record may be created; it is
+ *           never appended to.
  *   append  a `## <heading>` section and body at the end of an existing file; refused if
  *           the file does not exist. Existing bytes are never touched.
  * There is no rewrite, edit or delete, so a ledger file can only grow.
@@ -55,14 +57,14 @@ const CONTROL = /[\x00-\x1f\x7f]/;
 
 function checkFileName(file: string): void {
   const plain =
-    file.endsWith(".md") &&
+    (file.endsWith(".md") || file.endsWith(".package.yaml")) &&
     !file.startsWith(".") &&
     !/[/\\]/.test(file) &&
     !CONTROL.test(file) &&
     !file.includes("..");
   if (!plain) {
     throw new LedgerRefusal(
-      `"${JSON.stringify(file).slice(1, -1)}" is not a plain .md file name. Use a name such as T280-decision.md: no path separators, no "..", no leading dot, no control characters.`,
+      `"${JSON.stringify(file).slice(1, -1)}" is not a plain .md or .package.yaml file name. Use a name such as T280-decision.md or T280.package.yaml: no path separators, no "..", no leading dot, no control characters.`,
     );
   }
 }
@@ -89,6 +91,11 @@ export function ledgerUpdate({ cwd, operation, file, heading, supersedes, body }
     throw new LedgerRefusal(`unknown operation "${String(operation)}". Use "create" or "append"; nothing else writes the ledger.`);
   }
   checkFileName(file);
+  if (operation === "append" && file.endsWith(".package.yaml")) {
+    throw new LedgerRefusal(
+      `${file} is a package file, which is written once with create. A correction is a new package id with its own file.`,
+    );
+  }
   if (body.trim() === "") throw new LedgerRefusal("the body is empty or only whitespace.");
   checkNoMarker("body", body);
 

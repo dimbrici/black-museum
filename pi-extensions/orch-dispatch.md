@@ -1,14 +1,15 @@
 # `orch-dispatch.ts` — Orchestrator dispatch tools
 
-One extension, four tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`), for starting
-a worker on the model and skills its **role** is assigned, watching it, retiring it, and keeping
-the workspace clean.
+One extension, six tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
+`orch_check_handoff`, `orch_merge_back`), for starting a worker on the model and skills its **role**
+is assigned, watching it, retiring it, keeping the workspace clean, and checking and merging a
+package.
 
 Files that make up this extension:
 
 ```mermaid
 graph TD
-  E["orch-dispatch.ts<br/><i>the four tools + the guards</i>"]
+  E["orch-dispatch.ts<br/><i>the six tools + the guards</i>"]
   E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
   E --> HY["lib/orch-hygiene.mjs<br/>naming, protected panes<br/>+ four-level sweep planner"]
   RS -.->|"the relay runs it each check"| ST["lib/session-turn.mjs<br/>turn end + final message<br/>from the worker's pi session"]
@@ -397,6 +398,32 @@ leaving labelled human layout panes untouched:
 2. **Empty tabs:** closes empty tabs in the current workspace, excluding the Orchestrator's own tab and any tab containing a labelled layout pane.
 3. **Untracked worktree files:** lists untracked files (such as stranded evidence reports) in linked worktrees so the Orchestrator can collect them explicitly before disposal; never deletes them.
 4. **Prunable worktrees:** runs `git worktree prune` when linked worktree directories are already gone.
+
+## Tools 5 and 6 — `orch_check_handoff` and `orch_merge_back`
+
+> Run the package checks that used to be prose in `deliver-task`.
+
+Both take a package `id` and read `.planning/ledger/<id>.package.yaml`, which the Orchestrator
+creates once with `ledger_update`. They run the helpers installed beside `start-agent.sh`
+(`check_report.py`, `merge_package.py`) and relay their lines; the rules and their tests live
+with the helpers.
+
+| Tool | Parameter | Default | Description |
+| --- | --- | --- | --- |
+| `orch_check_handoff` | `reReview` | `false` | Also require an "Addressed findings" heading (a correction cycle). |
+| `orch_merge_back` | `dryRun` | `false` | Check every precondition and say what would happen; change nothing. |
+
+`orch_check_handoff` answers ready or not ready, one line per check: marker, head commit named in
+the report, clean worktree, executor idle or gone, a claim per contract row, every cited spec
+section existing and named in the report's Spec coverage section, only owned paths changed, no
+secrets added.
+
+`orch_merge_back` replaces the merge worker. It refuses unless the ledger's last state is
+`ACCEPTED` or `AWAITING_INTEGRATION` and a `## Merge authorized` section holds
+`scope: <branch> -> <base>`. It then checks the main tree is on the base and clean, that the delta
+is owned, runs the checks, merges with `--no-ff --no-commit`, runs the checks again, and commits.
+A conflict or a check that passed before and fails after aborts the merge. It never pushes,
+resets, or deletes a branch. Changes under `.planning/` never count as a dirty tree.
 
 ---
 

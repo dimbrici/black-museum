@@ -80,6 +80,10 @@ const LOOKUP_RELATIVE = ".planning/orch/roles/routing_lookup.py";
 const ROLES_RELATIVE = ".planning/orch/roles";
 const SKILLS_RELATIVE = ".planning/orch/skills";
 const SKILL_RESOLVER_RELATIVE = ".planning/orch/roles/resolve_skills.py";
+const HANDOFF_CHECK_RELATIVE = ".planning/orch/roles/check_report.py";
+const MERGE_BACK_RELATIVE = ".planning/orch/roles/merge_package.py";
+/** The merge runs the package's check battery twice, so it gets a long bound. */
+const MERGE_BACK_MS = 30 * 60_000;
 const RELAY_LIB_RELATIVE = ".planning/orch/relay-lib.sh";
 /**
  * The turn-end reader the relay runs as a command. It travels in ./lib/ with this file
@@ -599,6 +603,8 @@ export default function (pi: ExtensionAPI) {
         "--",
         "--model",
         `${route.provider}/${route.model}`,
+        "--orch-role",
+        params.role,
       ];
       // Pin the level when the routing file names one; otherwise the agent inherits
       // pi's per-provider default, which differs between providers.
@@ -999,6 +1005,69 @@ export default function (pi: ExtensionAPI) {
         content: [{ type: "text", text: lines.join("\n") }],
         details: { dryRun, plan, killedRelays, closedTabs, pruned },
       };
+    },
+  });
+
+  // The two package checks below run helpers that read the package file
+  // (.planning/ledger/<ID>.package.yaml). The tools only pass the id and relay the
+  // helper's own lines, so the rules have one home: the helpers and their tests.
+  async function runHelper(ctx: ExtensionContext, relative: string, args: string[], timeout?: number) {
+    const script = join(ctx.cwd, relative);
+    if (!existsSync(script)) throw new Error(`helper not found: ${script}`);
+    return sh(pi, "python3", [script, ctx.cwd, ...args], timeout);
+  }
+
+  pi.registerTool({
+    name: "orch_check_handoff",
+    label: "Check handoff",
+    description:
+      "Check an Executor handoff before review: ready marker, named head commit, clean worktree, idle or gone executor, " +
+      "a claim per contract row, spec coverage for every cited spec section, only owned paths changed, and no secrets added. Reads the package file for the id.",
+    promptSnippet: "Check an Executor's report and branch before dispatching review",
+    promptGuidelines: [
+      "Run orch_check_handoff on every IMPLEMENTATION_READY_FOR_REVIEW before dispatching a reviewer; dispatch only when it says ready.",
+    ],
+    parameters: Type.Object({
+      id: Type.String({ description: "Package id, as in .planning/ledger/<id>.package.yaml" }),
+      reReview: Type.Optional(Type.Boolean({ description: "The report answers recorded findings (a correction cycle)" })),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
+      const refusal = await orchestratorOnly(pi);
+      if (refusal) throw new Error(refusal);
+      const args = [params.id, ...(params.reReview ? ["--re-review"] : [])];
+      const result = await runHelper(ctx, HANDOFF_CHECK_RELATIVE, args);
+      if (result.code === 2) throw new Error((result.stderr || result.stdout).trim() || "handoff check refused");
+      return {
+        content: [{ type: "text", text: (result.stdout + result.stderr).trim() }],
+        details: { ready: result.code === 0, code: result.code },
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "orch_merge_back",
+    label: "Merge back",
+    description:
+      "Merge an accepted package branch into its base in the main tree. Refuses unless the ledger's last state is ACCEPTED " +
+      "or AWAITING_INTEGRATION and a 'Merge authorized' section names 'scope: <branch> -> <base>'. Checks the delta against " +
+      "the owned paths, runs the package checks before and after, aborts on a conflict or a regression, and never pushes.",
+    promptSnippet: "Merge an accepted, authorized package branch into its base",
+    promptGuidelines: [
+      "Use orch_merge_back for merge-back; it replaces the merge worker. Record the human's authorization in the ledger first.",
+      "On a CONFLICT result, hand the conflict back to the package's executor; never resolve it by discarding a side.",
+    ],
+    parameters: Type.Object({
+      id: Type.String({ description: "Package id, as in .planning/ledger/<id>.package.yaml" }),
+      dryRun: Type.Optional(Type.Boolean({ description: "Check the preconditions and say what would happen; change nothing" })),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
+      const refusal = await orchestratorOnly(pi);
+      if (refusal) throw new Error(refusal);
+      const args = [params.id, ...(params.dryRun ? ["--dry-run"] : [])];
+      const result = await runHelper(ctx, MERGE_BACK_RELATIVE, args, MERGE_BACK_MS);
+      const text = (result.stdout + result.stderr).trim() || `merge helper exited ${result.code}`;
+      if (result.code !== 0) throw new Error(text);
+      return { content: [{ type: "text", text }], details: { code: result.code } };
     },
   });
 }

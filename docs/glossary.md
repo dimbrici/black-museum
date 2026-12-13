@@ -34,9 +34,9 @@ Owner of specifications, decisions, triage, conformance, and maintainability ass
 
 The major-decision discussion role; it closes only on explicit human confirmation.
 
-### Decision Maker and Critic
+### Decision Maker
 
-The minor-decision pair: one proposal, one appended critique; shared deliberation assignment, no continuing debate.
+The minor-decision role: one proposal per item on the deliberation assignment, no continuing debate.
 
 ### Researcher
 
@@ -119,10 +119,6 @@ Explicit human permission for stated actions and scope; a gate checks prerequisi
 
 Narrow ledger and Architect bookkeeping permission plus exactly approved batch integration, not general edit permission.
 
-### Shadow mode
-
-Initial correction posture: Orchestrator records evidence and proposes; the human authorizes dispatch.
-
 ### Revision cycle
 
 Fresh implementation then independent review for recorded blocking findings; maximum three cycles per package.
@@ -180,7 +176,7 @@ Outcome string triggering full artifact, permission, scope, baseline, and worker
 
 TASK_CONTRACT_READY signals planning; IMPLEMENTATION_READY_FOR_REVIEW, IMPLEMENTATION_BLOCKED, and BRIEF_REJECTED signal implementation outcomes; REVIEW_COMPLETE and REVIEW_INSUFFICIENT signal review outcomes.
 REFACTOR_BASELINE_CAPTURED signals baseline capture; HANDOFF_FAILED signals terminal safe inability. REPORT and ID in examples identify the report location and assignment.
-DECISION_ARTIFACT_READY, CRITIQUE_APPENDED, CONFORMANCE_COMPLETE, BATCH_PRESENTED, and EVIDENCE_BRIEF_READY signal decision, critique, conformance, batch presentation, and research handoffs.
+DECISION_ARTIFACT_READY, CONFORMANCE_COMPLETE, BATCH_PRESENTED, and EVIDENCE_BRIEF_READY signal decision, conformance, batch presentation, and research handoffs.
 
 ### RELAY_EVENT
 

@@ -9,7 +9,7 @@ Authorship and the links-only correction exception are defined in `deliver-task`
 - Links to the recorded findings: the review report path, and for each blocking finding the recorded reproduction artifact (exact command + output, failing test, hash or diff, or `path:line` relationship — per the evidence gate).
 - Report path + the executor's end-marker line and callback line. The marker line is the first line of the executor's final message (`deliver-task`, Markers (Executor)).
 
-## C2 — For the fresh reviewer (readiness check 5)
+## C2 — For the fresh reviewer (a re-review)
 
 - The original review brief: link by path.
 - The same links: the revision report, the recorded blocking findings and their reproductions.

@@ -13,6 +13,8 @@ This skill defines the Architect's work with the Planner and execution packages.
 Standalone, non-feature refactors — large one-time structural changes not triggered by a feature — follow the Refactor variant below, which reuses this lifecycle's roles, review contract,
 ledger, and correction loop.
 
+This lifecycle is the Full delivery weight (`house-rules`, Classify and route, Delivery weight). Light work skips it: one worker does the task and tests plus the repository checks are the proof. Light work goes from `IMPLEMENTING` straight to `ACCEPTED`: the Orchestrator accepts it on the worker's report once the tests and repository checks named there have passed and `orch_check_handoff` says ready, which includes the report's Spec coverage section (Briefs). The ledger links that report as the evidence.
+
 ## Plan
 
 The Planner is required under `house-rules`, Classify and route. Authorship and defective-direct-brief rework follow Briefs below. The Orchestrator supplies intent and evidence pointers; the checklist is `.planning/orch/skills/deliver-task/templates/brief-rules.md`.
@@ -35,27 +37,25 @@ The planner partitions the settled specification (`.planning/specs`, produced by
 
 This section governs execution-lane task briefs and review briefs. It does not change the Planner-brief template (Orchestrator to Planner) or decision-side briefs. `.planning/orch/skills/deliver-task/templates/brief-rules.md` is the single checklist: required items, explicit skill ids (resolved at launch; no auto-discovery), and the forbidden list. Templates: `.planning/orch/skills/deliver-task/templates/task-brief.md` and `review-brief.md`.
 
-**Authorship.** When a trigger in `house-rules`, Classify and route holds, the Planner authors the task brief and the review brief. Otherwise, for simple, quick, clear, bounded work, the Orchestrator may author a direct task brief and review brief. This residual option is not mandatory. Short duration or small effort never overrides a trigger. Direct briefs follow the same checklist; review briefs carry package variables only, never verdict language or expected findings.
+**Authorship.** When the trigger in `house-rules`, Classify and route holds, the Planner authors the task brief and the review brief. Otherwise the Orchestrator authors a direct task brief and review brief, and may still call a Planner when a brief is hard to get right. Short duration or small effort never overrides the trigger. Direct briefs follow the same checklist; review briefs carry package variables only, never verdict language or expected findings.
 
 **Gate.** The Orchestrator checks a Planner-authored brief against `brief-rules.md`. It passes the brief or rejects it back to the Planner with a reason; it never rewrites it. For a direct brief, the Orchestrator checks its own brief against the same checklist before dispatch. This self-check is checklist conformance, not acceptance of the work. Independent review of the work is unchanged.
 
 **Defective direct briefs.** The Orchestrator corrects a draft that fails the pre-dispatch self-check as part of drafting. If that failure shows the work is not clear and bounded, a Planner trigger holds and Classification and planning applies. A direct brief found deficient after it passed the self-check is not patched in place. The Orchestrator calls a Planner to intervene and rework it. The Orchestrator records the wrong judgment call to skip the Planner through its existing ledger responsibility (States and task ledger). An Executor's `BRIEF_REJECTED`, a Reviewer finding traced to the brief, or the Orchestrator's own later discovery can each start this path. The reworked brief is Planner-authored and must pass the Orchestrator gate above. Unresolved design returns to the decision workflow; Planner intervention never redesigns settled requirements. A brief defect never enters a correction-brief cycle.
 
-**Correction exception.** Task and review briefs are Planner-authored or direct; corrections reuse already-approved text. The Orchestrator fills the fixed `.planning/orch/skills/deliver-task/templates/fix-brief.md` with links only: the original task brief plus recorded findings/reproductions for the Executor, and the original review brief plus the same links for a fresh Reviewer in a revision cycle. It adds no new instructions, findings content, or scope. Human authorization boundaries, independent Executor/Reviewer review and family separation at dispatch remain unchanged. No role, template, or approval gate is added.
+**Correction exception.** Task and review briefs are Planner-authored or direct; corrections reuse already-approved text. The Orchestrator fills the fixed `.planning/orch/skills/deliver-task/templates/fix-brief.md` with links only: the original task brief plus recorded findings/reproductions for the Executor, and the original review brief plus the same links for a fresh Reviewer in a revision cycle. It adds no new instructions, findings content, or scope. Human authorization boundaries, independent Executor/Reviewer review (and, for HIGH-risk work, family separation at dispatch) remain unchanged. No role, template, or approval gate is added.
 
-Briefs stay concise: commands may be chosen within the authorized scope and recorded in the report; architecture is settled by the human-facing workflow. Before dispatch, the Orchestrator verifies baseline, scope, authorization, risk route, acceptance criteria, and provider readiness (Routing in the main document). For review dispatch, the brief follows `review-brief.md` (package id, branch + base — never a commit hash, diff range, declared/protected files, contract rows, risk, report/marker, the review skill id); executor/reviewer separation is checked only at dispatch, by model family, not provider, and applies only to that pair. The Orchestrator also checks the implementation report and worktree:
+Briefs stay concise: commands may be chosen within the authorized scope and recorded in the report; architecture is settled by the human-facing workflow. Before dispatch, the Orchestrator verifies baseline, scope, authorization, risk route, acceptance criteria, and provider readiness (Routing in the main document). For review dispatch, the brief follows `review-brief.md` (package id, branch + base — never a commit hash, diff range, declared/protected files, contract rows, risk, report/marker, the review skill id); for HIGH-risk work, executor/reviewer separation is checked at dispatch, by model family, not provider, and applies only to that pair. Before a review is dispatched, `orch_check_handoff` must say ready (with `reReview` in a correction cycle). It checks the marker, the head commit named in the report, a clean worktree, an idle or gone executor, a claim per contract row, the spec coverage (below), that only owned paths changed, and that no secret was added. Two things stay with the Orchestrator: the report raises no open contract doubt, and no revision cycle is running in that worktree.
 
-1. The report ends with `IMPLEMENTATION_READY_FOR_REVIEW`, and its body does not say BLOCKED, NOT IMPLEMENTED, or raise an open contract doubt.
-2. The commit named in the report exists and the worktree has nothing uncommitted.
-3. The executor is idle or gone (`orch_status`), and no revision cycle is running in that worktree.
-4. The report has a claim for every contract item.
-5. For a re-review, the report states how each recorded blocking finding was addressed.
+**Package file.** Before dispatch, the Orchestrator creates `.planning/ledger/<ID>.package.yaml` once with `ledger_update`: `id`, `objective`, `risk`, `base`, `branch`, optional `worktree`, `owned_paths`, optional `protected_paths`, `contract` rows (`id`, `claim`, `evidence`), `checks` (the battery), `report`, and optional `executor`, `route` and `skills`. It also names the spec sections the package implements, in `specs` (`.planning/specs/<file>.md#<heading>`), or says why there are none, in `specs_none`; a package file without one of them is refused. The handoff check and the merge read it. A change of contract is a new package id, not an edit.
+
+**Spec coverage.** Every executor report has a `Spec coverage` section. For each section named in `specs` it lists the requirements the change touches and the evidence for each (test, command, `path:line`). The handoff check refuses a report whose section does not name every cited spec section, or a cited section that does not exist. The contract rows come from those sections; a requirement in a cited section that no row covers is a brief defect, found by the reviewer on Full work (step 6).
 
 ## Start
 
 ### Worktree-isolated execution
 
-Migration-style streams that must not disturb a live or in-flight workstream run one Git worktree per acceptance package, under a stated path, branched from a human-authorized checkpoint commit, with scope limited to listed paths. The Orchestrator authorizes and dispatches this worktree-per-package execution within the human-authorized Git boundary; the assigned worker performs the Git mutations. Worktrees are separate checkouts and never touch live systems or in-flight runs. The Orchestrator never creates, disposes, or switches worktrees, and never performs Git mutations itself. Merge-back is the package's **closing step**, never an independent assignment: it is performed by a worker after the package is `ACCEPTED`, in the recorded order (main document, Guardrails), and never by the Orchestrator. Worktree creation and merge-back are Git actions: separate explicit authorization, per the main document — which step 11's `auto` mode may supply **in advance** for a stated scope.
+Migration-style streams that must not disturb a live or in-flight workstream run one Git worktree per acceptance package, under a stated path, branched from a human-authorized checkpoint commit, with scope limited to listed paths. The Orchestrator authorizes and dispatches this worktree-per-package execution within the human-authorized Git boundary; the assigned worker performs the Git mutations. Worktrees are separate checkouts and never touch live systems or in-flight runs. The Orchestrator never creates, disposes, or switches worktrees, and never performs Git mutations by hand. Merge-back is the package's **closing step**, never an independent assignment: it runs through `orch_merge_back` after the package is `ACCEPTED`, in the recorded order (main document, Guardrails). Worktree creation and merge-back are Git actions: separate explicit authorization, per the main document — which step 11's `auto` mode may supply **in advance** for a stated scope.
 
 ### Self-containment acceptance (promotion streams)
 
@@ -69,7 +69,7 @@ Findings that require repository code or live/cluster/network action become exec
 
 **Step 5. Dispatch one fresh Independent Reviewer**, for the package (independence: main document), using the reviewer route current at dispatch time, not an assumed permanent model.
 
-**Step 6. Reviewer authority.** The reviewer may block only for: package-required behavior or tests; writable/owned files; explicitly protected files; authorization or prohibited-action violations; an unexpected file clearly attributable to the package; a flagged executor assumption that breaks requirements; or a blocking complexity/maintainability finding (step 7). Unrelated historical or pre-existing dirty-file differences are nonblocking observations. The reviewer reports PASS or FAIL to the Orchestrator.
+**Step 6. Reviewer authority.** The reviewer may block only for: package-required behavior or tests; writable/owned files; explicitly protected files; authorization or prohibited-action violations; an unexpected file clearly attributable to the package; a flagged executor assumption that breaks requirements; a requirement in a section named in the package's `specs` that the code does not meet or that no contract row covers (the reviewer reads those sections, not only the contract rows); or a blocking complexity/maintainability finding (step 7). Unrelated historical or pre-existing dirty-file differences are nonblocking observations. The reviewer reports PASS or FAIL to the Orchestrator.
 
 **Step 7. Simplicity and maintainability assessment.** The reviewer independently assesses simplicity, maintainability, comprehensibility, and unnecessary overengineering — including whether a materially simpler in-scope solution could satisfy the same requirements without weakening safety or correctness, and whether passing tests prove the required behavior. A blocking complexity/maintainability finding must cite concrete code or design evidence, a tangible maintenance, testability, or reliability cost, and a materially simpler alternative or a clear simplification direction; style preference or merely different implementation taste is nonblocking. Findings stay proportionate to the evidence and never motivate unsafe minimalism, scope changes, architectural redesign, or speculative rewrites outside the package. "Step-7 findings" and "the step-7 bar" in this skill and the other skill documents mean findings meeting this bar.
 
@@ -107,9 +107,13 @@ For structural findings, give this chain in order: (1) observation — the concr
 
 No fixed finding quota. A clean change is a valid outcome — do not manufacture findings to appear thorough.
 
-#### Review-output acceptance criteria (RC1–RC12)
+#### Standard review (the default)
 
-The review file must satisfy every criterion below. The Orchestrator checks these from the review file alone, without redoing the review.
+A short review file is enough when the work is not HIGH risk: the reviewed commit and base, one line per contract item with PASS, FAIL or NOT-VERIFIED and how it was checked, any BLOCKING findings with a reproduction, what was not inspected, and the end marker. The duties above still apply; the long criteria below do not. Use them when the risk is HIGH or the brief asks for them.
+
+#### Review-output acceptance criteria (RC1–RC12) — HIGH risk, or when the brief asks
+
+For these reviews the review file must satisfy every criterion below. The Orchestrator checks them from the review file alone, without redoing the review.
 
 - **RC1 — Header and scope:** name the reviewed commit (from your own `git rev-parse` capture) and base, diff range, contract path, and declared file set, separating owned from protected files. All fields are present.
 - **RC2 — Contract rows:** include the complete contract-item inventory (identifiers and concise item text) and its count, with one row per item and status exactly PASS, FAIL, or NOT-VERIFIED. The row count equals the inventory count.
@@ -124,7 +128,7 @@ The review file must satisfy every criterion below. The Orchestrator checks thes
 - **RC11 — Simplicity and maintainability:** assess per the bar above and the review skill's Mode A, ordered by risk. "None found" is valid. Every simplicity/maintainability finding cites code.
 - **RC12 — Insufficient review:** if a row cannot be filled because of a real reviewer limit — a capability gap shown by the work itself, or provider outage — name the missing item and reason and end with `REVIEW_INSUFFICIENT`, not a thin PASS or FAIL. Never use it as a refusal on routing, model, provider, or family grounds. Do not use it for work that is not ready for review; that goes to the Orchestrator.
 
-#### Report (mandatory sections)
+#### Report sections (full reviews)
 
 Verdict (PASS/FAIL + what the verdict does/doesn't cover) · header and snapshot identity · contract-item rows · command battery with results · findings by required class · integrity line · **coverage gaps: what you did NOT inspect and why** (partial coverage + empty findings is NOT a clean review) · risks · blocked-check (no credentials/network/cluster/Git actions). Attribute old bugs found in touched code as `pre_existing`, not as the change's fault.
 
@@ -135,14 +139,13 @@ Verdict (PASS/FAIL + what the verdict does/doesn't cover) · header and snapshot
 - **Evidence gate, not an assurance.** Before any cycle the Orchestrator records a reproduction of each blocking finding: the exact command and its output, the failing test, a hash or diff, or the concrete `path:line` relationship. A finding with no recorded reproduction is not actionable and triggers no revision. The gate leaves an artifact, not a claim — this is the primary control against acting on a false positive.
 - **Only objective findings may start a cycle:** a failing test, a violated invariant, a scope or authorization violation, a missing required evidence item, or a step-7 complexity finding that already meets the evidence bar. Taste, style preference, and "I would have written it differently" are recorded as NON-BLOCKING and never trigger a cycle.
 - **Deterministic evidence first.** Machine-checkable proof (test result, hash, diff, scope check) is required wherever it exists. LLM judgment is used only for genuinely subjective calls, which default to non-blocking.
-- One cycle = one fresh implementation assignment fixing only the recorded blocking findings, dispatched via `.planning/orch/skills/deliver-task/templates/fix-brief.md` (Orchestrator-filled, links only), followed by a fresh independent review dispatched per Review above.
+- One cycle = one fresh implementation assignment fixing only the recorded blocking findings, dispatched via `.planning/orch/skills/deliver-task/templates/fix-brief.md` (Orchestrator-filled, links only), followed by a re-run of each recorded reproduction. A fresh independent review per Review above follows only when the risk is HIGH or a finding could not be reproduced mechanically; otherwise the passing reproductions plus the repository checks are the final check.
 - **No test weakening.** A revision may never delete, skip, or relax a test, assertion, or invariant to make a failure disappear. Changing a test is itself a blocking review concern and is recorded.
 - The loop is capped at **three revision cycles per package**. The cap is a safety bound, not a target.
 - A revision addresses only the recorded blocking findings and their direct consequences; it never widens scope. NON-BLOCKING findings are recorded, not fixed in the loop.
 - Reviewer and coder never talk directly or form a standing pair. Reviewer authority is Review, step 6 above; every cycle is a normal Orchestrator dispatch and is audited like any other.
 - **Escalate to the human, and loop no further**, when: the cap is reached; the same blocking finding survives a cycle (no progress); coder and reviewer disagree on a finding; the fix needs a design or scope change; newly exposed ambiguity appears; or the next step is irreversible (merge, ledger, live action).
 - **Record the stop reason** for every loop exit — `completed | max_cycles | no_progress | disagreement | scope_change | escalated` — in the ledger, so a stall is visible rather than averaged away.
-- **Rollout posture (shadow first).** Until the human promotes it, the loop runs in **shadow mode**: the Orchestrator performs the evidence gate and proposes each revision cycle with its recorded reproduction, but a human authorizes the dispatch. Every gate decision — accepted or rejected, with its artifact — is recorded in the ledger. Promotion to unattended operation is a human call made on that record, not on a schedule.
 
 Repeated failure, a design/scope change, or newly exposed ambiguity escalates to the Orchestrator and, when needed, planner rework or the human.
 
@@ -157,14 +160,14 @@ Repeated failure, a design/scope change, or newly exposed ambiguity escalates to
   - **`auto`** — the human pre-authorizes the merge, for one package or a standing batch, so the step **fires as soon as the package is `ACCEPTED`**, with no further ask. Pre-authorization is real Git authorization: it must be explicit, recorded with its exact scope, and it never covers a package outside that scope.
   - **`pending`** — the human authorizes **each** merge explicitly after reviewing the acceptance.
      **Absent a recorded pre-authorization the mode is `pending`.** The default is fail-closed: an unrecorded, stale, or ambiguous authorization is never treated as `auto`.
-- **still a Git action under the main document's Git boundary**: performed by an assigned worker, never by the Orchestrator, in the recorded order — and it remains **separate explicit authorization** unless mode `auto` has already supplied it.
+- **still a Git action under the main document's Git boundary**, and it remains **separate explicit authorization** unless mode `auto` has already supplied it. The Orchestrator records the authorization as a `## Merge authorized` ledger section holding `scope: <branch> -> <base>`, then runs `orch_merge_back`, which refuses without that section or before `ACCEPTED`. There is no merge worker.
 - **delivered as a pull request a human learns from.** Where a package ships as a PR, its title and body are written with `write-pr` (named by id; never assumed auto-discovered). The body carries the reasoning the diff cannot show — why this way, what was rejected, how a reviewer checks it — in plain words with every term of art defined where it first appears. Nothing in the title, body, commit message, or trailers states or implies what tool or model produced the change: a PR is read as the work of the people accountable for it.
-- **verified like any other mutation**: a pre-merge run fixing the expected inventory the post-merge run must equal, the owned paths confirmed as the branch's exact delta, and a conflict reported as a blocker rather than resolved by discarding a side.
+- **verified by `orch_merge_back`**: the owned paths are confirmed as the branch's delta, the checks run before and after, a check that passed before and fails after aborts the merge, and a conflict aborts it and goes back to the package's executor, never resolved by discarding a side.
 - **expected to be a no-op for the acceptance bar.** A successful merge proves the tree still builds; it never substitutes for the package's review, and a green post-merge run cannot rescue a FAILed review.
 
 ## States and task ledger
 
-Execution states: `PLANNING` (when Planner work is needed; see `house-rules`, Classify and route, and Briefs above), `READY`, `AUTHORIZED`, `IMPLEMENTING`, `READY_FOR_REVIEW`, `REVIEWING`, `ACCEPTED`, `AWAITING_INTEGRATION` (accepted, worktree branch not yet merged — the resting state of a `pending` merge), `INTEGRATED` (step 11 done), `BLOCKED`, `ESCALATED`. `ACCEPTED` alone is not a finished package: a worktree package is finished only at `INTEGRATED`. The Orchestrator keeps a lean task ledger in `.planning/ledger` — package, state, date, report link — recording every package state transition through to `INTEGRATED` (a worktree package is finished there, not at `ACCEPTED`). Only the Orchestrator writes it; all other roles read. It sits alongside the decision log and the spec artifact (`.planning/decisions`, `.planning/specs`) and never amends them. Decision-item transitions are recorded in the same ledger by item ID (decision doc, States).
+Execution states: `PLANNING` (when Planner work is needed; see `house-rules`, Classify and route, and Briefs above), `READY`, `AUTHORIZED`, `IMPLEMENTING`, `READY_FOR_REVIEW`, `REVIEWING`, `ACCEPTED`, `AWAITING_INTEGRATION` (accepted, worktree branch not yet merged — the resting state of a `pending` merge), `INTEGRATED` (step 11 done), `BLOCKED`, `ESCALATED`. Light work never enters `READY_FOR_REVIEW` or `REVIEWING` (see the top of this skill). `ACCEPTED` alone is not a finished package: a worktree package is finished only at `INTEGRATED`. The Orchestrator keeps a lean task ledger in `.planning/ledger` — package, state, date, report link — recording every package state transition through to `INTEGRATED` as a section headed by the state name (`## ACCEPTED`) (a worktree package is finished there, not at `ACCEPTED`). Only the Orchestrator writes it; all other roles read. It sits alongside the decision log and the spec artifact (`.planning/decisions`, `.planning/specs`) and never amends them. Decision-item transitions are recorded in the same ledger by item ID (decision doc, States).
 
 ## Markers
 
@@ -174,7 +177,7 @@ The markers each role emits are below.
 
 Every Executor report ends with exactly one marker defined here.
 
-- `IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>` only when every contract item is implemented, committed, and reported, and nothing is blocked.
+- `IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>` only when every contract item is implemented, committed, and reported, the report's Spec coverage section covers every cited spec section (Briefs), and nothing is blocked.
 - `IMPLEMENTATION_BLOCKED: <ID> REASON=<reason> REPORT=<path>` when implementation has started but cannot be completed.
 - `BRIEF_REJECTED: <ID> REASON=<reason> REPORT=<path>` for a contradictory or unimplementable brief, with evidence in the report.
 
@@ -242,8 +245,8 @@ is introduced.
 2. **Gate.** The complexity gate in `code-factory` (`references/anti-overengineering.md`) reviews the plan and may REJECT it. Reject speculative, architecture-
    cosplay, or non-measurable refactors; a refactor that cannot state a measurable simplification does not
    proceed.
-3. **Authorize.** The human authorizes the refactor scope (owned paths) before any edit. A large refactor is
-   HIGH consequence by default. Initiation is a human call.
+3. **Authorize.** The human authorizes the refactor scope (owned paths) before any edit. Its risk is
+   classified like any other work (`house-rules`, Risk): size alone does not make it HIGH. Initiation is a human call.
 4. **Capture the baseline.** Record the baseline commit and a byte-identical `git status`, the full validation
    battery and its current result, and golden output for any behavior not covered by tests. This is the
    reference the whole refactor is measured against. (`refactor-code` pre-flight requires the same; where running tests is authorized, `measure-code` records
@@ -251,16 +254,17 @@ is introduced.
 5. **Split into coherent slices.** Break the plan into small, independently reviewable, behavior-preserving
    slices that each leave the tree green. Per slice, `refactor-code` runs small change → format/lint →
    compile/type-check → targeted tests.
-6. **Review each slice for behavior preservation.** A fresh Independent Reviewer verifies: the named
-   invariants hold; no behavior change slipped in; the claimed simplification actually happened (structure
+6. **Check behavior preservation once, at the end.** Each slice is proved by step 7's battery as it
+   lands. One fresh Independent Reviewer then checks the whole refactor, or each slice when the risk is
+   HIGH, and verifies: the named invariants hold; no behavior change slipped in; the claimed simplification actually happened (structure
    changed, not merely moved); no unrelated cleanup or scope creep; and no unjustified new abstraction,
    indirection, or configuration. This variant specifies the behavior-preservation checks.
 7. **Full battery at slice end.** Each accepted slice leaves the full validation battery green from a clean
    checkout, and the final slice reproduces the captured baseline behavior (differential or golden evidence)
    — not merely passing targeted tests. A green run must never be obtained by weakening, skipping, deleting,
    or relaxing a test: behavior preservation is proved against the captured baseline, not an edited test.
-8. **Acceptance and merge.** A PASS completes the slice. Merge-back is an authorized Git action in a recorded
-   order, never an Orchestrator action, exactly as for worktree execution.
+8. **Acceptance and merge.** The final review's PASS completes the refactor (each slice's PASS, when the risk is HIGH). Merge-back is an authorized Git action run with `orch_merge_back`,
+   exactly as for worktree execution.
 
 ### Failure and rollback
 

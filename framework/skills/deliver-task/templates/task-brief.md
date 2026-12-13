@@ -5,11 +5,12 @@ Target size: ~60 lines. Fill each section per `brief-rules.md`. Authorship, the 
 ## T1 — Objective
 
 - Package id, one-paragraph objective, settled behavior with spec/decision pointers.
+- The spec sections the package implements (the package file's `specs`), or none and why (`specs_none`). The report's Spec coverage section answers each one with the requirements touched and their evidence.
 
 ## T2 — Scope
 
 - Base branch + captured head (pasted output). Worktree/branch convention for this lane.
-- Worktree isolation: the executor works only in its own worktree and branch; the brief states the worktree/branch convention and never overrides this; merge-back is a separate assignment by a different worker.
+- Worktree isolation: the executor works only in its own worktree and branch; the brief states the worktree/branch convention and never overrides this; merge-back is not the executor's step.
 - Exact write ceiling (paths). Protected files/actions. Explicit non-goals.
 
 ## T3 — Contract

@@ -15,6 +15,7 @@ Short, package-specific. The reviewer's standing rules — output criteria, find
 ## R3 — Contract rows
 
 - The contract-item inventory copied from the task brief: identifiers, concise item text, one row per item; and the risk tier.
+- The spec sections from the package file's `specs`. The reviewer reads them and checks that the code meets them and that the contract rows cover them; a missed requirement blocks (`deliver-task`, step 6).
 
 ## R4 — Report and marker
 
@@ -25,7 +26,7 @@ Short, package-specific. The reviewer's standing rules — output criteria, find
 
 ## R5 — Pointers
 
-- `deliver-task`, Review (Reviewer standing rules): standing review rules, RC1–RC12, report sections.
+- `deliver-task`, Review (Reviewer standing rules): standing review rules, the standard review, and RC1–RC12 with the report sections for HIGH-risk reviews.
 - Review skill: `review-structure`, diff mode.
 - Refactoring reviews additionally name the specific skill ids and modes (`brief-rules.md`).
 

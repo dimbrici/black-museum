@@ -15,12 +15,12 @@ The [Executor](../framework/roles/executor.md), named `implementation` in routin
 It works in its own branch and worktree, commits only owned paths, and never merges its own work or pushes.
 The [Independent Reviewer](../framework/roles/reviewer.md) checks one committed package read-only and writes its external review report.
 It never repairs the work; disposable copies are permitted for authorized probes.
-The reviewer uses a fresh context and a different model family from the Executor, never the same exact model.
+The reviewer uses a fresh context. For HIGH-risk work it is also a different model family from the Executor, never the same exact model.
 The Orchestrator checks that separation at dispatch; it is not a worker's refusal decision.
 
 The [Architect](../framework/roles/architect.md) owns specifications, decisions, and maintainability assessment, but does not edit code or dispatch agents.
 The [Interlocutor](../framework/roles/interlocutor.md) discusses a major decision with the human.
-The [Decision Maker and Critic](../framework/roles/deliberation.md) handle minor decisions: the Decision Maker proposes a minor decision, and one fresh Critic appends a critique rather than rewriting the proposal.
+The [Decision Maker](../framework/roles/deliberation.md) handles minor decisions: it proposes one decision per item, and the Architect's conformance check is the single check on it.
 Those two roles share the `deliberation` assignment and have no human contact or canonical-write authority.
 The [Researcher](../framework/roles/researcher.md) supplies one read-only evidence brief per requested item; it does not decide.
 Decision-side pairs require fresh contexts, not different model families.
@@ -51,7 +51,7 @@ The Architect checks every major and minor artifact for specification consistenc
 Claims that rely on research must trace to documented facts, reproducible output, or authorized external sources, not unlabelled model recall.
 Architect dissent is recorded; the human prevails on a confirmed major decision.
 
-The minor lane permits one proposal and one critique, not an open-ended debate.
+The minor lane permits one proposal per item, not an open-ended debate.
 Architectural conflict promotes to major; the Architect rules on non-architectural conflict with recorded reasons.
 Minor items share one return budget across conformance conflict and batch denial; a denied item never receives a second return.
 After that budget is consumed, architectural conflict promotes; a denied non-architectural item is terminal unless the human promotes it.
@@ -70,15 +70,20 @@ A package is the smallest independently useful, testable, reviewable slice of se
 A known first consumer belongs with its helper when scope, authorization, dependencies, and reviewability permit.
 Different permissions, ownership, security boundaries, objectives, or unresolved decisions can require a split.
 
-A Planner is required for multiple acceptance packages, cross-component work, or high consequences or coordination, including high risk.
-Otherwise, the Orchestrator may write direct task and review briefs for simple, quick, clear, bounded work.
-Small effort never overrides a Planner trigger.
+Settled work comes in two weights, chosen by risk.
+Light work, the default, is bounded, clear and offline-testable with no HIGH trigger: one worker does it, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a separate reviewer.
+Full work is HIGH-risk, split into several packages, or asked by the human to be reviewed independently; it follows the steps below.
+
+A Planner is required only when the work must be split into multiple acceptance packages.
+Otherwise, the Orchestrator writes direct task and review briefs, and may still call a Planner when a brief is hard to get right.
+Small effort never overrides the Planner trigger.
 Both paths use [the brief checklist](../framework/skills/deliver-task/templates/brief-rules.md).
 The Orchestrator checks Planner-authored briefs without rewriting them; direct drafts receive its pre-dispatch self-check.
 A direct brief found deficient after that check goes to Planner rework, not an in-place patch or correction cycle.
 A Planner's specification doubt gets one clarification round with the Architect; a genuinely new decision returns to the Question Pool.
 
 Before dispatch, the Orchestrator checks baseline, owned paths, authorization, acceptance requirements, and service readiness.
+Each package file names the spec sections it implements, or says why there are none. Every report answers them in a Spec coverage section, and the handoff check refuses work whose report skips a cited section, on Light and Full work alike. On Full work the reviewer also reads those sections and blocks on a requirement the code misses or no contract row covers.
 The Executor implements only that brief, records checks and assumptions, and reports its committed work.
 An impossible or contradictory brief stops work; it is not permission to redesign.
 The Orchestrator checks report completeness, commit existence, clean worktree, and worker state before review dispatch.
@@ -88,20 +93,17 @@ The Orchestrator can make one replacement review assignment within an existing r
 
 A correctable same-scope failure may enter a bounded correction loop.
 First, the Orchestrator records a concrete reproduction of every blocking finding; an unsupported finding cannot start a cycle.
-A cycle uses a fresh implementation assignment, then fresh independent review, limited to recorded blocking findings and direct consequences.
+A cycle uses a fresh implementation assignment, limited to recorded blocking findings and direct consequences, then re-runs each recorded reproduction. A fresh independent review follows only for HIGH risk or findings that could not be reproduced mechanically.
 The [correction template](../framework/skills/deliver-task/templates/fix-brief.md) links existing briefs, findings, and reproductions; it adds no instructions or scope.
 Tests and invariants must not be weakened to obtain a passing result.
 The limit is three revision cycles, not a target.
 No progress, disagreement, changed scope or design, new ambiguity, the cap, or an irreversible next step stops the loop and escalates.
 The ledger records the stop reason.
 
-Until the human promotes unattended operation, the human must authorize every revision dispatch after the Orchestrator records its evidence gate.
-This shadow mode qualifies the otherwise unattended correction-loop procedure.
-
 A passing review accepted by the Orchestrator establishes acceptance, not integration into the shipping tree.
 The human must authorize integration separately, or explicitly pre-authorize its exact scope in the recorded `auto` mode; otherwise approval remains `pending`.
-After acceptance, an assigned different worker performs merge-back as the package's closing step, never as a new acceptance package.
-The Orchestrator never merges; conflicts stop the assigned worker instead of authorizing discarded changes.
+After acceptance, the Orchestrator runs merge-back with `orch_merge_back` as the package's closing step, never as a new acceptance package.
+The tool refuses without the recorded authorization, aborts on a conflict or a regression, and hands a conflict back to the package's executor instead of discarding changes.
 Dependent work unlocks only after prerequisites are accepted and any prerequisite worktree changes are integrated.
 
 ### Refactoring: change structure, preserve behavior
@@ -112,7 +114,7 @@ The simplicity gate may reject a speculative plan or one without measurable simp
 The human must approve the standalone refactor's owned paths before any edit; selecting backlog work is not edit authorization.
 The baseline includes the commit, unchanged status, validation results, and golden output for behavior not covered by tests.
 Small behavior-preserving slices use the named refactoring skills and verification between changes.
-Each slice receives fresh review and the full validation battery from a clean checkout.
+Each slice passes the full validation battery from a clean checkout; one fresh review checks the whole refactor at the end, or each slice when the risk is HIGH.
 A behavior-breaking slice returns to the known-good baseline through an authorized Git action, rather than being patched forward.
 Acceptance requires unchanged behavior plus measurable simplification; merge-back still needs the execution workflow's authorization.
 
@@ -133,6 +135,7 @@ Before edits, workers inspect a non-secret baseline and preserve unexplained or 
 Each file has one writable owner.
 Baseline drift, unexpected changes, requirement conflict, secret exposure, unauthorized actions, or unresolved ambiguity stop affected work.
 Policy instructions are not a complete security sandbox; a tool's presence does not grant permission to use it.
+Two of these rules are enforced, not only stated: [the worker guard](../pi-extensions/guard.ts) refuses an Executor's Git commands that move history or the working tree, and any dispatched worker's read of a secret file. It acts only on agents started with `--orch-role`, which `orch_dispatch` and `start-agent.sh` pass.
 For configuration with live-cluster effects, policy additionally requires bounded offline proof of the exact artifact before deployment.
 
 ## The control loop and completion signals
@@ -144,7 +147,7 @@ The routing [assignment file](../framework/roles/models.yaml) selects replaceabl
 The [shared model lookup](../framework/helpers/routing_lookup.py) and [skill resolver](../framework/helpers/resolve_skills.py) supply model assignments and role-bound `--skill` paths to both launch paths (`start-agent.sh` and `orch_dispatch`).
 The [dispatch extension](../pi-extensions/orch-dispatch.ts) checks service availability, validates `<task>_<role>` and `<task> - <description>` names, passes explicit `--model` and `--skill` flags, and reads the actual session model back.
 Invalid or unavailable assignments stop dispatch rather than silently selecting a fallback.
-Policy separately requires the Executor and reviewer family-separation check.
+Policy separately requires the Executor and reviewer family-separation check for HIGH-risk work.
 
 `orch_dispatch` starts work and arms a watch-only relay; `orch_status` reads live state, session model, and the last turn each worker ended.
 `orch_stop` requests retirement, checks disappearance before closing an unlabelled pane, and closes the tab once its last pane is gone.
@@ -160,7 +163,7 @@ Markers are recognizable outcome strings, such as `IMPLEMENTATION_READY_FOR_REVI
 `IMPLEMENTATION_BLOCKED` records inability to finish; `BRIEF_REJECTED` identifies a contradictory or impossible brief.
 `TASK_CONTRACT_READY` identifies a Planner handoff; `REVIEW_COMPLETE` and `REVIEW_INSUFFICIENT` identify review outcomes.
 `REFACTOR_BASELINE_CAPTURED` identifies the recorded refactoring baseline; `HANDOFF_FAILED` is reserved for terminal inability to meet acceptance safely.
-A generic report ending might read `IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>`; actual assignments supply their identifier and report location. Decision handoffs use `DECISION_ARTIFACT_READY`, `CRITIQUE_APPENDED`, `CONFORMANCE_COMPLETE`, `BATCH_PRESENTED`, and `EVIDENCE_BRIEF_READY` for decisions, critique, conformance, batch presentation, and research respectively.
+A generic report ending might read `IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>`; actual assignments supply their identifier and report location. Decision handoffs use `DECISION_ARTIFACT_READY`, `CONFORMANCE_COMPLETE`, `BATCH_PRESENTED`, and `EVIDENCE_BRIEF_READY` for decisions, conformance, batch presentation, and research respectively.
 
 Planning, implementation, and independent review use the Orchestrator-owned relay, with no worker callback required.
 Decision-side handoffs instead actively prompt the registered Orchestrator with the appropriate marker, without waiting for its response.
