@@ -37,6 +37,7 @@ const ORCH = path.join(FRAMEWORK_HOME, '.planning/orch');
 const EXPECTED_INSTALL = [
   `${ORCH}/roles/check_report.py`,
   `${ORCH}/roles/executor.md`,
+  `${ORCH}/roles/merge_package.py`,
   `${ORCH}/roles/models.yaml`,
   `${ORCH}/roles/orchestrator.md`,
   `${ORCH}/roles/package_file.py`,

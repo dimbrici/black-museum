@@ -32,6 +32,7 @@
     "framework/helpers/resolve_skills.py",
     "framework/helpers/package_file.py",
     "framework/helpers/check_report.py",
+    "framework/helpers/merge_package.py",
     "framework/helpers/relay-lib.sh",
     "framework/helpers/relay-template.sh",
     "framework/skills/",

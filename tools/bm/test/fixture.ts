@@ -37,6 +37,7 @@ export const FIXTURE_TREE: Record<string, FixtureFile> = {
   'framework/helpers/resolve_skills.py': { content: 'print("skills")\n' },
   'framework/helpers/package_file.py': { content: 'print("package")\n' },
   'framework/helpers/check_report.py': { content: 'print("check")\n' },
+  'framework/helpers/merge_package.py': { content: 'print("merge")\n' },
   'framework/helpers/relay-lib.sh': { content: '#!/bin/sh\nrelay() { :; }\n', mode: 0o755 },
   'framework/helpers/relay-template.sh': { content: '#!/bin/sh\ntemplate() { :; }\n', mode: 0o755 },
   'README.md': { content: '# readme\n' },
@@ -371,6 +372,7 @@ export const ROUTING_FILE = '.planning/orch/roles/models.yaml';
 export const EXPECTED_INSTALLED = [
   '.planning/orch/roles/check_report.py',
   '.planning/orch/roles/executor.md',
+  '.planning/orch/roles/merge_package.py',
   '.planning/orch/roles/orchestrator.md',
   '.planning/orch/roles/package_file.py',
   '.planning/orch/roles/resolve_skills.py',

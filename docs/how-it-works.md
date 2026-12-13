@@ -101,8 +101,8 @@ The ledger records the stop reason.
 
 A passing review accepted by the Orchestrator establishes acceptance, not integration into the shipping tree.
 The human must authorize integration separately, or explicitly pre-authorize its exact scope in the recorded `auto` mode; otherwise approval remains `pending`.
-After acceptance, an assigned different worker performs merge-back as the package's closing step, never as a new acceptance package.
-The Orchestrator never merges; conflicts stop the assigned worker instead of authorizing discarded changes.
+After acceptance, the Orchestrator runs merge-back with `orch_merge_back` as the package's closing step, never as a new acceptance package.
+The tool refuses without the recorded authorization, aborts on a conflict or a regression, and hands a conflict back to the package's executor instead of discarding changes.
 Dependent work unlocks only after prerequisites are accepted and any prerequisite worktree changes are integrated.
 
 ### Refactoring: change structure, preserve behavior

@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Merge an accepted package branch into its base, with every precondition checked.
+
+    merge_package.py <repo> <ID> [--dry-run]
+
+Run in the main tree. Steps, stopping at the first failure:
+  1. load .planning/ledger/<ID>.package.yaml
+  2. ledger <ID>.md: the last "## <STATE>" section must be ACCEPTED or
+     AWAITING_INTEGRATION (INTEGRATED: say so, exit 0, change nothing), and a
+     "## Merge authorized" section must hold the line "scope: <branch> -> <base>"
+  3. repo is on <base> with a clean tree
+  4. every file changed on the branch is owned and not protected
+  5. run the checks (pre-merge)       [--dry-run stops before this]
+  6. git merge --no-ff --no-commit    (conflict: abort)
+  7. run the checks again; a check that passed before and fails now: abort
+  8. commit "merge(<ID>): <branch> into <base>"
+
+Exit codes: 0 merged or already integrated, 2 usage or package error, 3 not
+authorized or a precondition failed, 4 conflict, 5 regression after merge.
+Never pushes, resets or deletes branches.
+"""
+
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import package_file
+
+USAGE = "usage: merge_package.py <repo> <ID> [--dry-run]"
+STATES = ["PLANNING", "READY", "AUTHORIZED", "IMPLEMENTING", "READY_FOR_REVIEW", "REVIEWING", "ACCEPTED", "AWAITING_INTEGRATION", "INTEGRATED", "BLOCKED", "ESCALATED"]
+MERGEABLE = ("ACCEPTED", "AWAITING_INTEGRATION")
+
+
+def fail(code, message):
+    sys.stderr.write(f"merge_package: {message}\n")
+    raise SystemExit(code)
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)
+
+
+def sections(text):
+    """(heading, body) pairs for each '## ' section."""
+    out = []
+    for line in text.splitlines():
+        if line.startswith("## "):
+            out.append((line[3:].strip(), []))
+        elif out:
+            out[-1][1].append(line)
+    return out
+
+
+def state_of(heading):
+    for s in STATES:
+        if heading == s or heading.startswith(s + " "):
+            return s
+    return None
+
+
+def ledger_state_and_auth(repo, pkg):
+    path = os.path.join(repo, ".planning", "ledger", f"{pkg['id']}.md")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            secs = sections(fh.read())
+    except OSError:
+        fail(3, f"not authorized: no ledger file {path}")
+    state = None
+    for heading, _ in secs:
+        s = state_of(heading)
+        if s:
+            state = s
+    scope = f"scope: {pkg['branch']} -> {pkg['base']}"
+    authorized = any(
+        heading.startswith("Merge authorized") and any(l.strip() == scope for l in body)
+        for heading, body in secs
+    )
+    return state, authorized, scope
+
+
+def dirty(repo, unstaged_only=False):
+    """True when the tree has changes outside .planning/ (or git cannot tell)."""
+    if unstaged_only:
+        res = git(repo, "diff", "--name-only", *package_file.STATUS_PATHSPEC)
+        extra = git(repo, "ls-files", "--others", "--exclude-standard", *package_file.STATUS_PATHSPEC)
+        return res.returncode != 0 or extra.returncode != 0 or bool(res.stdout.strip() or extra.stdout.strip())
+    res = git(repo, "status", "--porcelain", *package_file.STATUS_PATHSPEC)
+    return res.returncode != 0 or bool(res.stdout.strip())
+
+
+def run_checks(repo, checks):
+    codes = {}
+    for cmd in checks:
+        codes[cmd] = subprocess.run(["bash", "-c", cmd], cwd=repo, capture_output=True, check=False).returncode
+    return codes
+
+
+def main(argv):
+    flags = {a for a in argv if a.startswith("--")}
+    pos = [a for a in argv if not a.startswith("--")]
+    if len(pos) != 2 or flags - {"--dry-run"}:
+        sys.stderr.write(USAGE + "\n")
+        return 2
+    repo, pkg_id, dry = os.path.abspath(pos[0]), pos[1], "--dry-run" in flags
+    try:
+        pkg = package_file.load(package_file.find(repo, pkg_id))
+    except package_file.PackageError as exc:
+        for p in exc.problems:
+            sys.stderr.write(f"merge_package: {p}\n")
+        return 2
+    base, branch = pkg["base"], pkg["branch"]
+
+    state, authorized, scope = ledger_state_and_auth(repo, pkg)
+    if state == "INTEGRATED":
+        print(f"merge_package: {pkg_id} already integrated")
+        return 0
+    if state not in MERGEABLE:
+        fail(3, f"not authorized: ledger state is {state or 'unknown'}, need ACCEPTED or AWAITING_INTEGRATION")
+    if not authorized:
+        fail(3, f"not authorized: no '## Merge authorized' section with '{scope}'")
+
+    cur = git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    if cur != base:
+        fail(3, f"main tree is on branch {cur}, need {base}")
+    if dirty(repo):
+        fail(3, "main tree is not clean")
+
+    if git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}").returncode != 0:
+        fail(3, f"branch {branch} does not exist")
+    diff = git(repo, "diff", "--name-only", f"{base}...{branch}")
+    if diff.returncode != 0:
+        fail(3, f"cannot diff {base}...{branch}")
+    files = [l for l in diff.stdout.splitlines() if l]
+    protected = pkg.get("protected_paths") or []
+    bad = [f for f in files if not package_file.owns(pkg["owned_paths"], f) or package_file.owns(protected, f)]
+    if bad:
+        fail(3, "files outside the package contract: " + ", ".join(bad))
+    if not files:
+        fail(3, f"{branch} changes nothing relative to {base}")
+
+    if dry:
+        print(f"merge_package: dry run for {pkg_id}: would merge {branch} into {base} ({len(files)} file(s))")
+        print("  would run checks before and after: " + "; ".join(pkg["checks"]))
+        print(f"  would commit: merge({pkg_id}): {branch} into {base}")
+        return 0
+
+    pre = run_checks(repo, pkg["checks"])
+    # A check that writes files would mix its output into the merge commit.
+    if dirty(repo):
+        fail(3, "the checks changed the tree before the merge; make them leave it clean")
+    merge = git(repo, "merge", "--no-ff", "--no-commit", branch)
+    if merge.returncode != 0:
+        conflicted = [l for l in git(repo, "diff", "--name-only", "--diff-filter=U").stdout.splitlines() if l]
+        git(repo, "merge", "--abort")
+        if conflicted:
+            fail(4, f"CONFLICT {pkg_id}: {', '.join(conflicted)} -- hand back to the executor")
+        fail(3, f"git merge failed: {(merge.stderr or merge.stdout).strip()}")
+
+    post = run_checks(repo, pkg["checks"])
+    if dirty(repo, unstaged_only=True):
+        git(repo, "merge", "--abort")
+        fail(3, "the checks changed the tree after the merge; merge aborted, make them leave it clean")
+    for cmd in pkg["checks"]:
+        if pre[cmd] == 0 and post[cmd] != 0:
+            git(repo, "merge", "--abort")
+            fail(5, f"regression after merge: check passed before and fails now: {cmd}")
+    for cmd in pkg["checks"]:
+        if pre[cmd] != 0 and post[cmd] != 0:
+            sys.stderr.write(f"merge_package: warning: check failed before and after the merge: {cmd}\n")
+
+    done = git(repo, "commit", "--no-edit", "-m", f"merge({pkg_id}): {branch} into {base}")
+    if done.returncode != 0:
+        git(repo, "merge", "--abort")
+        fail(3, f"commit failed: {(done.stderr or done.stdout).strip()}")
+    sha = git(repo, "rev-parse", "HEAD").stdout.strip()
+    print(f"MERGED: {pkg_id} COMMIT={sha}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -9,7 +9,7 @@ Target size: ~60 lines. Fill each section per `brief-rules.md`. Authorship, the 
 ## T2 — Scope
 
 - Base branch + captured head (pasted output). Worktree/branch convention for this lane.
-- Worktree isolation: the executor works only in its own worktree and branch; the brief states the worktree/branch convention and never overrides this; merge-back is a separate assignment by a different worker.
+- Worktree isolation: the executor works only in its own worktree and branch; the brief states the worktree/branch convention and never overrides this; merge-back is not the executor's step.
 - Exact write ceiling (paths). Protected files/actions. Explicit non-goals.
 
 ## T3 — Contract

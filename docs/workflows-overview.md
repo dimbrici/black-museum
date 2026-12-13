@@ -75,7 +75,7 @@ Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.p
 | 4 Capture baseline (commit, git status, battery, golden output) | REF:41-42 |
 | 5 Behavior-preserving slices; `refactor-code` per slice | REF:43-45 |
 | 6-7 One fresh reviewer at the end (per slice only for HIGH risk); full battery green at each slice | REF:46-54 |
-| 8 Final PASS completes the refactor (each slice's PASS for HIGH risk); merge-back is an authorized Git action, never an Orchestrator action | REF:55-56; ORCH:11 |
+| 8 Final PASS completes the refactor (each slice's PASS for HIGH risk); merge-back is an authorized Git action run with `orch_merge_back` | REF:55-56; ORCH:11 |
 
 ## Roles, independence, relay, states
 
