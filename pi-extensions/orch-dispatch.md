@@ -414,8 +414,9 @@ with the helpers.
 | `orch_merge_back` | `dryRun` | `false` | Check every precondition and say what would happen; change nothing. |
 
 `orch_check_handoff` answers ready or not ready, one line per check: marker, head commit named in
-the report, clean worktree, executor idle or gone, a claim per contract row, only owned paths
-changed, no secrets added.
+the report, clean worktree, executor idle or gone, a claim per contract row, every cited spec
+section existing and named in the report's Spec coverage section, only owned paths changed, no
+secrets added.
 
 `orch_merge_back` replaces the merge worker. It refuses unless the ledger's last state is
 `ACCEPTED` or `AWAITING_INTEGRATION` and a `## Merge authorized` section holds

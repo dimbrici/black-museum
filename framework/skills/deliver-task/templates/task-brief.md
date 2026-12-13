@@ -5,6 +5,7 @@ Target size: ~60 lines. Fill each section per `brief-rules.md`. Authorship, the 
 ## T1 — Objective
 
 - Package id, one-paragraph objective, settled behavior with spec/decision pointers.
+- The spec sections the package implements (the package file's `specs`), or none and why (`specs_none`). The report's Spec coverage section answers each one with the requirements touched and their evidence.
 
 ## T2 — Scope
 

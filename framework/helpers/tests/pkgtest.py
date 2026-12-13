@@ -12,6 +12,7 @@ risk: LOW
 base: main
 branch: pkg/{id}
 owned_paths: [src/a.py, "tests/**"]
+specs: [".planning/specs/s.md#Feature A"]
 contract:
   - {{id: C1, claim: "a works", evidence: "make test"}}
 checks: ["true"]
@@ -41,6 +42,8 @@ def make_repo(tmp):
     write(os.path.join(repo, "README.md"), "hi\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "init")
+    # on disk only, never committed
+    write(os.path.join(repo, ".planning", "specs", "s.md"), "# Spec\n\n## Feature A\n\ntext\n")
     return repo
 
 

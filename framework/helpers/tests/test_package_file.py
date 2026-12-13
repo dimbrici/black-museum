@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -95,6 +96,39 @@ class PackageFileLoad(unittest.TestCase):
         probs = self.problems(text)
         self.assertTrue(any("skills" in p for p in probs))
         self.assertTrue(any("worktree" in p for p in probs))
+
+    def spec_text(self, line):
+        base = BASE_PKG.format(id="T1", report="/r")
+        return re.sub(r"^specs:.*$", line, base, flags=re.MULTILINE)
+
+    def test_specs_valid_and_refs(self):
+        pkg = package_file.load(self.path(text=self.spec_text('specs: ["a/b.md#Login lockout", "c.md"]')))
+        self.assertEqual(package_file.spec_refs(pkg), [("a/b.md", "Login lockout"), ("c.md", None)])
+
+    def test_heading_may_contain_hash(self):
+        pkg = package_file.load(self.path(text=self.spec_text('specs: ["a.md#C# notes"]')))
+        self.assertEqual(package_file.spec_refs(pkg), [("a.md", "C# notes")])
+
+    def test_specs_none(self):
+        pkg = package_file.load(self.path(text=self.spec_text('specs_none: "tooling only"')))
+        self.assertEqual(package_file.spec_refs(pkg), [])
+
+    def test_specs_both_or_neither(self):
+        both = self.spec_text('specs: ["a.md"]\nspecs_none: "x"')
+        neither = self.spec_text("")
+        for text in (both, neither):
+            probs = self.problems(text)
+            self.assertTrue(any("specs_none" in p and "specs" in p for p in probs), probs)
+
+    def test_specs_bad_refs(self):
+        for ref in ("/abs/s.md", "../s.md", "a/../s.md", "a/s.txt", "a.md#", "a.md#  ", "#Head", ""):
+            probs = self.problems(self.spec_text(f'specs: ["{ref}"]'))
+            self.assertTrue(any("specs" in p for p in probs), (ref, probs))
+
+    def test_specs_bad_shapes(self):
+        for line in ("specs: []", 'specs: "a.md"', "specs: [5]", 'specs_none: ""', "specs_none: [x]"):
+            probs = self.problems(self.spec_text(line))
+            self.assertTrue(any("specs" in p for p in probs), (line, probs))
 
     def test_find(self):
         p = self.path()

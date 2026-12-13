@@ -6,7 +6,7 @@ This document is the single construction checklist for task and review briefs, w
 
 Every task brief (and every correction's original brief) carries exactly these items:
 
-1. Objective and settled behavior.
+1. Objective and settled behavior, with the spec sections the package implements, or none and why.
 2. Writable/owned boundaries and protected files/actions.
 3. Acceptance checks and proportionate evidence.
 4. Prohibited actions.
@@ -19,7 +19,7 @@ Correction briefs inherit these rules: the original task brief plus links to the
 
 Every review brief carries the package-specific variables only — standing review rules live in `deliver-task`, Review (Reviewer standing rules):
 
-Package id; branch + base (never a commit hash); diff range; declared/owned vs protected files; contract rows; risk; report path and exact marker; pointer to the review skill (below). Which items apply is marked per brief; correction reviews reuse the original review brief plus finding links.
+Package id; branch + base (never a commit hash); diff range; declared/owned vs protected files; contract rows; the cited spec sections; risk; report path and exact marker; pointer to the review skill (below). Which items apply is marked per brief; correction reviews reuse the original review brief plus finding links.
 
 ## Explicit skill ids
 

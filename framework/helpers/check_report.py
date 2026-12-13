@@ -17,6 +17,11 @@ Checks:
   agent     unless --no-agent or no executor: `herdr agent get <executor>` says
             idle/done, or agent_not_found. HERDR_BIN overrides the herdr binary.
   claims    every contract id appears in the report as a whole word
+  specs     specs_none is ok. Otherwise each spec ref's file exists in the repo,
+            its heading (if given) is a Markdown heading line in that file, and
+            the report has a "Spec coverage" heading whose section (up to the
+            next heading of the same or higher level) mentions every ref: the
+            heading text, or the path when there is none
   owned     every file changed on branch (base...branch) is owned and not protected
   secrets   no added secret file, no added line holding a secret (file:line only)
   re-review (only with --re-review) the report has an "Addressed findings" heading
@@ -152,6 +157,49 @@ def check_claims(pkg, report_text):
     return True, f"{len(pkg['contract'])} contract id(s) mentioned"
 
 
+def _heading_re(text):
+    return re.compile(rf"^#{{1,6}}\s+{re.escape(text)}\s*#*\s*$", re.MULTILINE)
+
+
+def spec_section(report_text):
+    lines = report_text.splitlines()
+    for i, line in enumerate(lines):
+        m = re.match(r"^(#{1,6})\s+Spec coverage\b", line, re.IGNORECASE)
+        if m:
+            level = len(m.group(1))
+            body = []
+            for nxt in lines[i + 1 :]:
+                h = re.match(r"^(#{1,6})\s", nxt)
+                if h and len(h.group(1)) <= level:
+                    break
+                body.append(nxt)
+            return "\n".join(body)
+    return None
+
+
+def check_specs(pkg, repo, report_text):
+    if report_text is None:
+        return False, "no report"
+    if "specs_none" in pkg:
+        return True, f"none: {pkg['specs_none']}"
+    refs = package_file.spec_refs(pkg)
+    for path, heading in refs:
+        full = os.path.join(repo, path)
+        if not os.path.isfile(full):
+            return False, f"spec file not found: {path}"
+        if heading:
+            with open(full, encoding="utf-8", errors="replace") as fh:
+                if not _heading_re(heading).search(fh.read()):
+                    return False, f"no heading '{heading}' in {path}"
+    section = spec_section(report_text)
+    if section is None:
+        return False, "report has no 'Spec coverage' heading"
+    missing = [heading or path for path, heading in refs if (heading or path) not in section]
+    if missing:
+        return False, "Spec coverage section does not mention " + ", ".join(missing)
+    return True, f"{len(refs)} spec ref(s) covered"
+
+
 def delta_files(pkg, repo):
     res = git(repo, "diff", "--name-only", f"{pkg['base']}...{pkg['branch']}")
     if res.returncode != 0:
@@ -229,6 +277,7 @@ def main(argv):
         results.append(("agent", check_agent(pkg["executor"])))
     results += [
         ("claims", check_claims(pkg, report_text)),
+        ("specs", check_specs(pkg, repo, report_text)),
         ("owned", check_owned(pkg, repo)),
         ("secrets", check_secrets(pkg, repo)),
     ]

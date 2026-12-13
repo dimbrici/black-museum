@@ -6,13 +6,17 @@
 
 Required: id, objective, risk (LOW|MEDIUM|HIGH), base, branch (not base),
 owned_paths, contract (list of {id, claim, evidence}, ids unique, ^[A-Z]+[0-9]+$),
-checks, report.
+checks, report, and exactly one of specs or specs_none.
+specs: non-empty list of "<path>.md" or "<path>.md#<heading>" (repo-relative).
+specs_none: a reason string, when the package implements no spec section.
 Optional: route, worktree, protected_paths, executor, skills.
 Unknown top-level keys are an error.
 
 owns(owned_paths, relpath): an entry ending in "/" is a directory prefix; an
 entry with "**" matches across directories; otherwise a glob on the whole path
 where "*" and "?" never cross "/".
+
+spec_refs(pkg): list of (path, heading or None) from specs; [] for specs_none.
 """
 
 import os
@@ -26,6 +30,7 @@ ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*$")
 CONTRACT_ID_RE = re.compile(r"^[A-Z]+[0-9]+$")
 RISKS = ("LOW", "MEDIUM", "HIGH")
 REQUIRED = ("id", "objective", "risk", "base", "branch", "owned_paths", "contract", "checks", "report")
+SPEC_KEYS = ("specs", "specs_none")
 OPTIONAL = ("route", "worktree", "protected_paths", "executor", "skills")
 SUFFIX = ".package.yaml"
 
@@ -44,6 +49,40 @@ def _str_list(value):
     return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
 
 
+def split_spec(ref):
+    path, sep, heading = ref.partition("#")
+    return path, (heading.strip() if sep else None)
+
+
+def _spec_ref_problem(ref):
+    if not isinstance(ref, str) or not ref.strip():
+        return f"specs entry {ref!r} must be a non-empty string"
+    path, heading = split_spec(ref)
+    if path.startswith("/") or ".." in path.split("/"):
+        return f"specs entry {ref!r}: path must be relative, with no '..'"
+    if not path.endswith(".md") or path == ".md":
+        return f"specs entry {ref!r}: path must end in .md"
+    if heading == "":
+        return f"specs entry {ref!r}: heading is empty after '#'"
+    return None
+
+
+def _spec_problems(data):
+    has, has_none = "specs" in data, "specs_none" in data
+    if has == has_none:
+        return ["name the spec sections in specs, or give specs_none with a reason (exactly one)"]
+    if has_none:
+        return [] if _str(data["specs_none"]) else ["specs_none must be a non-empty string"]
+    specs = data["specs"]
+    if not isinstance(specs, list) or not specs:
+        return ["specs must be a non-empty list of strings"]
+    return [p for p in map(_spec_ref_problem, specs) if p]
+
+
+def spec_refs(pkg):
+    return [split_spec(ref) for ref in pkg.get("specs") or []]
+
+
 def load(path):
     try:
         with open(path, encoding="utf-8") as fh:
@@ -57,11 +96,13 @@ def load(path):
 
     probs = []
     for key in data:
-        if key not in REQUIRED and key not in OPTIONAL:
+        if key not in REQUIRED and key not in OPTIONAL and key not in SPEC_KEYS:
             probs.append(f"unknown key: {key}")
     for key in REQUIRED:
         if key not in data or data[key] in (None, "", []):
             probs.append(f"missing required field: {key}")
+
+    probs += _spec_problems(data)
 
     pkg_id = data.get("id")
     if pkg_id is not None and pkg_id != "":

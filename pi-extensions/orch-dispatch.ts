@@ -1022,7 +1022,7 @@ export default function (pi: ExtensionAPI) {
     label: "Check handoff",
     description:
       "Check an Executor handoff before review: ready marker, named head commit, clean worktree, idle or gone executor, " +
-      "a claim per contract row, only owned paths changed, and no secrets added. Reads the package file for the id.",
+      "a claim per contract row, spec coverage for every cited spec section, only owned paths changed, and no secrets added. Reads the package file for the id.",
     promptSnippet: "Check an Executor's report and branch before dispatching review",
     promptGuidelines: [
       "Run orch_check_handoff on every IMPLEMENTATION_READY_FOR_REVIEW before dispatching a reviewer; dispatch only when it says ready.",

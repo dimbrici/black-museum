@@ -1,4 +1,5 @@
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -21,7 +22,15 @@ GOOD_REPORT = """IMPLEMENTATION_READY_FOR_REVIEW: T1
 Head: {sha}
 
 C1 holds: a works.
+
+## Spec coverage
+
+- Feature A: done.
 """
+
+
+def head(sha):
+    return f"IMPLEMENTATION_READY_FOR_REVIEW: T1\n\nHead: {sha}\n\nC1 holds.\n\n"
 
 
 class CheckReport(unittest.TestCase):
@@ -67,7 +76,7 @@ class CheckReport(unittest.TestCase):
         self.write_pkg("executor: t1-exec\n")
         res = self.run_check()
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        for name in ("marker", "commit", "clean", "agent", "claims", "owned", "secrets"):
+        for name in ("marker", "commit", "clean", "agent", "claims", "specs", "owned", "secrets"):
             self.assertIn(f"ok {name}:", res.stdout)
         self.assertIn("check_report: ready", res.stdout)
 
@@ -78,11 +87,11 @@ class CheckReport(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
 
     def test_marker_wrong_first_line(self):
-        self.write_report(f"Done.\nIMPLEMENTATION_READY_FOR_REVIEW: T1\n{self.sha} C1\n")
+        self.write_report(f"Done.\nIMPLEMENTATION_READY_FOR_REVIEW: T1\n{self.sha} C1\n\n## Spec coverage\nFeature A\n")
         self.assert_fail("marker")
 
     def test_marker_wrong_id(self):
-        self.write_report(f"IMPLEMENTATION_READY_FOR_REVIEW: T2\n{self.sha} C1\n")
+        self.write_report(f"IMPLEMENTATION_READY_FOR_REVIEW: T2\n{self.sha} C1\n\n## Spec coverage\nFeature A\n")
         self.assert_fail("marker")
 
     def test_marker_leading_blank_lines_ok(self):
@@ -183,7 +192,7 @@ class CheckReport(unittest.TestCase):
         self.assertNotIn("agent:", res.stdout)
 
     def test_claims_missing_id_and_whole_word(self):
-        self.write_report(f"IMPLEMENTATION_READY_FOR_REVIEW: T1\n{self.sha}\nC10 only\n")
+        self.write_report(f"IMPLEMENTATION_READY_FOR_REVIEW: T1\n{self.sha}\nC10 only\n\n## Spec coverage\nFeature A\n")
         self.assert_fail("claims")
 
     def test_owned_unowned_file(self):
@@ -257,6 +266,94 @@ class CheckReport(unittest.TestCase):
         self.assertEqual(res.returncode, 2)
         write(os.path.join(self.repo, ".planning/ledger/T3.package.yaml"), "id: T3\n")
         self.assertEqual(run_script("check_report.py", self.repo, "T3").returncode, 2)
+
+    # specs check
+
+    def set_specs(self, line):
+        text = BASE_PKG.format(id="T1", report=self.report)
+        text = re.sub(r"^specs:.*$", line, text, flags=re.MULTILINE)
+        self.write_pkg(text=text)
+
+    def spec_fail(self, needle):
+        res = self.assert_fail("specs")
+        self.assertIn(needle, res.stdout)
+
+    def test_specs_ok_detail(self):
+        res = self.run_check()
+        self.assertIn("ok specs:", res.stdout)
+
+    def test_specs_none_ok(self):
+        self.set_specs('specs_none: "tooling only"')
+        self.write_report(GOOD_REPORT.format(sha=self.sha).split("## Spec coverage")[0])
+        res = self.run_check()
+        self.assertEqual(res.returncode, 0, res.stdout)
+        self.assertIn("ok specs: none: tooling only", res.stdout)
+
+    def test_specs_missing_file(self):
+        self.set_specs('specs: [".planning/specs/nope.md#Feature A"]')
+        self.spec_fail(".planning/specs/nope.md")
+
+    def test_specs_missing_heading(self):
+        self.set_specs('specs: [".planning/specs/s.md#Feature B"]')
+        self.spec_fail("Feature B")
+
+    def test_specs_heading_is_not_prefix_or_body_text(self):
+        write(os.path.join(self.repo, ".planning", "specs", "s.md"), "## Feature AB\n\nFeature A\n")
+        self.spec_fail("Feature A")
+
+    def test_specs_heading_with_closing_hashes(self):
+        write(os.path.join(self.repo, ".planning", "specs", "s.md"), "### Feature A ###\n")
+        res = self.run_check()
+        self.assertEqual(res.returncode, 0, res.stdout)
+
+    def test_specs_heading_case_sensitive(self):
+        self.set_specs('specs: [".planning/specs/s.md#feature a"]')
+        self.spec_fail("feature a")
+
+    def test_specs_report_without_section(self):
+        self.write_report(GOOD_REPORT.format(sha=self.sha).split("## Spec coverage")[0] + "Feature A\n")
+        self.spec_fail("Spec coverage")
+
+    def test_specs_section_title_case_insensitive(self):
+        self.write_report(GOOD_REPORT.format(sha=self.sha).replace("## Spec coverage", "### SPEC COVERAGE"))
+        self.assertEqual(self.run_check().returncode, 0)
+
+    def test_specs_section_missing_ref(self):
+        self.set_specs('specs: [".planning/specs/s.md#Feature A", ".planning/specs/s.md"]')
+        res = self.assert_fail("specs")
+        self.assertIn(".planning/specs/s.md", res.stdout)
+        self.assertNotIn("missing: Feature A", res.stdout)
+
+    def test_specs_mention_outside_section_fails(self):
+        self.write_report(head(self.sha) + "Feature A is done.\n\n## Spec coverage\n\nnothing\n")
+        self.spec_fail("Feature A")
+
+    def test_specs_mention_after_section_ends_fails(self):
+        self.write_report(head(self.sha) + "## Spec coverage\n\nnothing\n\n## Notes\n\nFeature A\n")
+        self.spec_fail("Feature A")
+
+    def test_specs_subheading_stays_in_section(self):
+        self.write_report(head(self.sha) + "## Spec coverage\n\n### Detail\n\nFeature A\n")
+        self.assertEqual(self.run_check().returncode, 0)
+
+    def test_specs_section_ends_at_eof(self):
+        self.write_report(head(self.sha) + "# Spec coverage\nFeature A")
+        self.assertEqual(self.run_check().returncode, 0)
+
+    def test_specs_path_ref_matched_by_path(self):
+        self.set_specs('specs: [".planning/specs/s.md"]')
+        self.write_report(head(self.sha) + "## Spec coverage\n\n.planning/specs/s.md fully\n")
+        res = self.run_check()
+        self.assertEqual(res.returncode, 0, res.stdout)
+
+    def test_specs_path_ref_not_matched_by_heading(self):
+        self.set_specs('specs: [".planning/specs/s.md"]')
+        self.spec_fail(".planning/specs/s.md")
+
+    def test_specs_no_report(self):
+        os.remove(self.report)
+        res = self.run_check()
+        self.assertIn("FAIL specs: no report", res.stdout)
 
 
 if __name__ == "__main__":
