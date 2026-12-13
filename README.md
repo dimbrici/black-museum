@@ -83,6 +83,7 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 - **`bm` CLI**: Node.js `>= 22` and npm (no git checkout or git binary required for installed `init`, `check`, or `diff`).
 - **Running the automated orchestration loop**: Pi, Herdr, Git, Bash, Python 3 with PyYAML (for `routing_lookup.py`), and configured model providers in `models.yaml`.
 - **Optional**: Local SearXNG service for `pi-extensions/web_search.ts` (offline coordination does not require it).
+- **Optional**: [pi-meter](https://github.com/dimbrici/pi-meter) records what each pi session costs. Install it with `pi install git:github.com/dimbrici/pi-meter`.
 
 ## Documentation
 
