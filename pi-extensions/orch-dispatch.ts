@@ -599,6 +599,8 @@ export default function (pi: ExtensionAPI) {
         "--",
         "--model",
         `${route.provider}/${route.model}`,
+        "--orch-role",
+        params.role,
       ];
       // Pin the level when the routing file names one; otherwise the agent inherits
       // pi's per-provider default, which differs between providers.

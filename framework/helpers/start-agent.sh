@@ -50,7 +50,7 @@ AUTH="$(pi auth check --provider "$PROVIDER" 2>&1 | tail -1)"
 [ "$AUTH" = "ready" ] || die "provider '$PROVIDER' is not ready (auth check said: $AUTH). \
 No substitution is made -- fix the route or pick another assigned role."
 
-MODEL_ARGS=("--model" "$PROVIDER/$MODEL")
+MODEL_ARGS=("--model" "$PROVIDER/$MODEL" "--orch-role" "$ROLE")
 # A role with no thinking level inherits pi's per-provider default, which is not
 # uniform across providers. When the routing file names one, pass it explicitly.
 [ -n "${THINKING:-}" ] && MODEL_ARGS+=("--thinking" "$THINKING")

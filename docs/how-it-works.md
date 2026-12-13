@@ -134,6 +134,7 @@ Before edits, workers inspect a non-secret baseline and preserve unexplained or 
 Each file has one writable owner.
 Baseline drift, unexpected changes, requirement conflict, secret exposure, unauthorized actions, or unresolved ambiguity stop affected work.
 Policy instructions are not a complete security sandbox; a tool's presence does not grant permission to use it.
+Two of these rules are enforced, not only stated: [the worker guard](../pi-extensions/guard.ts) refuses an Executor's Git commands that move history or the working tree, and any dispatched worker's read of a secret file. It acts only on agents started with `--orch-role`, which `orch_dispatch` and `start-agent.sh` pass.
 For configuration with live-cluster effects, policy additionally requires bounded offline proof of the exact artifact before deployment.
 
 ## The control loop and completion signals
