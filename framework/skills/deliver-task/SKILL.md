@@ -67,7 +67,7 @@ Findings that require repository code or live/cluster/network action become exec
 
 ## Review
 
-**Step 5. Dispatch one fresh Independent Reviewer**, for the package (independence: main document), using the reviewer route current at dispatch time, not an assumed permanent model.
+**Step 5. Dispatch one fresh Independent Reviewer**, for the package (independence: main document), using the reviewer route current at dispatch time, not an assumed permanent model. Dispatch it with the package id; when it completes, `orch_check_review` must say the tree is unchanged before the verdict counts.
 
 **Step 6. Reviewer authority.** The reviewer may block only for: package-required behavior or tests; writable/owned files; explicitly protected files; authorization or prohibited-action violations; an unexpected file clearly attributable to the package; a flagged executor assumption that breaks requirements; a requirement in a section named in the package's `specs` that the code does not meet or that no contract row covers (the reviewer reads those sections, not only the contract rows); or a blocking complexity/maintainability finding (step 7). Unrelated historical or pre-existing dirty-file differences are nonblocking observations. The reviewer reports PASS or FAIL to the Orchestrator.
 
@@ -81,7 +81,7 @@ Findings that require repository code or live/cluster/network action become exec
 
 1. Default to the executor's existing isolated worktree read-only or a `git archive` copy under `mktemp`; never create a worktree. The header names which review location is used. Review the package's committed/owned range, not "the whole tree".
 2. The review brief names branch + base, never a commit hash. Run `git rev-parse` for the reviewed commit and record it in the RC1 header; the Orchestrator compares it with the implementation report and a mismatch stops the work as baseline drift.
-3. Record the source checkout's `HEAD` and `git status --porcelain` before and after (identical). Record SHA-256 values for every declared file before and after (identical). A full-tree manifest is required only for HIGH-risk packages.
+3. The harness proves non-modification: `orch_dispatch` records `HEAD`, status and file hashes before the review, and `orch_check_review` compares them after. The reviewer does not write this proof; it only keeps to the rules below.
 4. Run tests with cache writing suppressed (for example, `python -B`) or on a copy. Keep probes and scratch work under `mktemp`; leave no `__pycache__` or artifact residue in the reviewed tree.
 5. A shared-tree review is an exception: say so in the header, prove only the declared file set, and list differences elsewhere without judging them. The review file is the sole write into the repository; scratch work lives under `mktemp`.
 
@@ -123,7 +123,7 @@ For these reviews the review file must satisfy every criterion below. The Orches
 - **RC6 — Blocking evidence:** each BLOCKING finding names the contract item row it breaks and includes a reproduction. Findings that cite no contract item are NON-BLOCKING; out-of-scope observations are observations only.
 - **RC7 — Integrity line:** state whether you looked for test weakening, hard-coding or special-casing of a test, and bypassed guards, and state specifically what you found.
 - **RC8 — Verdict and marker:** PASS only when every row passes and there are zero BLOCKING findings; FAIL when there is at least one BLOCKING finding. The verdict matches the rows and finding classes. The last line is exactly the `REVIEW_COMPLETE` verdict marker, with the casing and form defined below; when RC12 applies, the last line is the defined `REVIEW_INSUFFICIENT` marker instead.
-- **RC9 — Non-modification proof:** include the proof required by the Evidence and review boundary section: review location, identical before/after source HEAD and status, and identical before/after hashes for the declared file set; use a full-tree manifest only for HIGH risk.
+- **RC9 — Review location:** name where the review ran. The before-and-after proof is taken by the harness (`orch_check_review`), not written here.
 - **RC10 — Coverage gaps:** state what was not inspected and why. Partial coverage with no findings is not a clean review.
 - **RC11 — Simplicity and maintainability:** assess per the bar above and the review skill's Mode A, ordered by risk. "None found" is valid. Every simplicity/maintainability finding cites code.
 - **RC12 — Insufficient review:** if a row cannot be filled because of a real reviewer limit — a capability gap shown by the work itself, or provider outage — name the missing item and reason and end with `REVIEW_INSUFFICIENT`, not a thin PASS or FAIL. Never use it as a refusal on routing, model, provider, or family grounds. Do not use it for work that is not ready for review; that goes to the Orchestrator.

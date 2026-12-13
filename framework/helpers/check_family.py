@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Reviewer family check: may the reviewer route review package <ID>?
+
+    check_family.py <models.yaml> <repo> <ID>
+
+A HIGH-risk package needs a reviewer from a different model family than the
+executor. Each of the `implementation` and `reviewer` routes in models.yaml
+carries a `family` string. Other risks may share a family.
+
+Exit 0 ok, 3 refused, 2 usage or package error.
+"""
+
+import os
+import sys
+
+import yaml
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import package_file
+
+USAGE = "usage: check_family.py <models.yaml> <repo> <ID>"
+
+
+def _family(routes, role):
+    entry = routes.get(role) if isinstance(routes, dict) else None
+    value = entry.get("family") if isinstance(entry, dict) else None
+    if isinstance(value, str) and value.strip():
+        return value.strip().lower()
+    return None
+
+
+def main(argv):
+    if len(argv) != 3:
+        sys.stderr.write(USAGE + "\n")
+        return 2
+    models, repo, pkg_id = argv[0], os.path.abspath(argv[1]), argv[2]
+    try:
+        pkg = package_file.load(package_file.find(repo, pkg_id))
+    except package_file.PackageError as exc:
+        for p in exc.problems:
+            sys.stderr.write(f"check_family: {p}\n")
+        return 2
+    risk = pkg.get("risk")
+    if risk != "HIGH":
+        print(f"check_family: ok (risk {risk}, same family allowed)")
+        return 0
+    try:
+        with open(models, encoding="utf-8") as fh:
+            routes = yaml.safe_load(fh)
+    except (OSError, yaml.YAMLError) as exc:
+        sys.stderr.write(f"check_family: cannot read {models}: {exc}\n")
+        return 2
+    executor = _family(routes, "implementation")
+    reviewer = _family(routes, "reviewer")
+    if executor is None or reviewer is None:
+        sys.stderr.write(
+            "check_family: HIGH-risk review needs `family` on both the implementation "
+            "and reviewer routes in models.yaml\n"
+        )
+        return 3
+    if executor == reviewer:
+        sys.stderr.write(
+            f"check_family: reviewer family {reviewer} equals the executor family {executor}: "
+            "a HIGH-risk review needs a different family; change the reviewer route in models.yaml\n"
+        )
+        return 3
+    print(f"check_family: ok (risk HIGH, executor {executor}, reviewer {reviewer})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

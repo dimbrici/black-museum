@@ -1,15 +1,15 @@
 # `orch-dispatch.ts` — Orchestrator dispatch tools
 
-One extension, six tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
-`orch_check_handoff`, `orch_merge_back`), for starting a worker on the model and skills its **role**
-is assigned, watching it, retiring it, keeping the workspace clean, and checking and merging a
-package.
+One extension, seven tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
+`orch_check_handoff`, `orch_merge_back`, `orch_check_review`), for starting a worker on the model
+and skills its **role** is assigned, watching it, retiring it, keeping the workspace clean, and
+checking, reviewing and merging a package.
 
 Files that make up this extension:
 
 ```mermaid
 graph TD
-  E["orch-dispatch.ts<br/><i>the six tools + the guards</i>"]
+  E["orch-dispatch.ts<br/><i>the seven tools + the guards</i>"]
   E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
   E --> HY["lib/orch-hygiene.mjs<br/>naming, protected panes<br/>+ four-level sweep planner"]
   RS -.->|"the relay runs it each check"| ST["lib/session-turn.mjs<br/>turn end + final message<br/>from the worker's pi session"]
@@ -424,6 +424,22 @@ secrets added.
 is owned, runs the checks, merges with `--no-ff --no-commit`, runs the checks again, and commits.
 A conflict or a check that passed before and fails after aborts the merge. It never pushes,
 resets, or deletes a branch. Changes under `.planning/` never count as a dirty tree.
+
+## Tool 7 — `orch_check_review`, and reviewer dispatch
+
+A reviewer dispatch must pass `package` to `orch_dispatch`. Before starting the reviewer, dispatch
+runs `check_family.py`: for a HIGH-risk package it refuses when the `reviewer` and
+`implementation` routes in `models.yaml` share a `family` (or either lacks one). It then runs
+`review_snapshot.py take`, recording `HEAD`, status and the hashes of the owned files (every file
+for HIGH risk) under the relay directory as `<relayTask>.snapshot.json`.
+
+| Parameter | Required | Description |
+| --- | --- | --- |
+| `id` | yes | Package id the review was dispatched with. |
+| `relayTask` | yes | The review dispatch's relay task, which names the record. |
+
+`orch_check_review` compares the tree with that record and answers unchanged, or lists what
+moved. The reviewer no longer writes its own before-and-after proof.
 
 ---
 

@@ -9,27 +9,34 @@ planning:
   provider: github-copilot
   model: gpt-6.1-sol
   thinking: high
+  family: gpt
 implementation:
   provider: github-copilot
   model: gpt-6-luna
   thinking: high
+  family: gpt
 reviewer:
   provider: opencode-go
   model: deepseek-v4.1-flash
   thinking: high
+  family: deepseek
 architect:
   provider: opencode-go
   model: glm-5.3-flash
   thinking: high
+  family: glm
 interlocutor:
   provider: opencode-go
   model: glm-5.3-flash
   thinking: high
+  family: glm
 deliberation:
   provider: opencode-go
   model: glm-5.3-flash
   thinking: high
+  family: glm
 research:
   provider: opencode-go
   model: deepseek-v4.1-flash
   thinking: high
+  family: deepseek

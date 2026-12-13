@@ -201,7 +201,7 @@ class StartAgentWiring(unittest.TestCase):
         os.makedirs(self.skills)
         os.makedirs(self.bin)
 
-        for helper in ("start-agent.sh", "routing_lookup.py", "resolve_skills.py"):
+        for helper in ("start-agent.sh", "routing_lookup.py", "resolve_skills.py", "check_family.py", "package_file.py"):
             src = os.path.join(HELPERS_DIR, helper)
             dst = os.path.join(self.roles, helper)
             with open(src, encoding="utf-8") as fh:
@@ -210,7 +210,8 @@ class StartAgentWiring(unittest.TestCase):
 
         write(
             os.path.join(self.roles, "models.yaml"),
-            "implementation:\n  provider: test-provider\n  model: test-model\n  thinking: high\n",
+            "implementation:\n  provider: test-provider\n  model: test-model\n  thinking: high\n  family: gpt\n"
+            "reviewer:\n  provider: test-provider\n  model: test-rev\n  thinking: high\n  family: gpt\n",
         )
         write(
             os.path.join(self.roles, "executor.md"),
@@ -295,6 +296,48 @@ class StartAgentWiring(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 2)
         self.assertFalse(os.path.exists(self.args_log))
+
+    def _start_reviewer(self, *extra, risk=None):
+        repo = os.path.join(self.tmp.name, "repo")
+        if risk:
+            write(
+                os.path.join(repo, ".planning", "ledger", "T1.package.yaml"),
+                "id: T1\nobjective: x\nrisk: " + risk + "\nbase: main\nbranch: pkg/T1\n"
+                "owned_paths: [a]\ncontract:\n  - {id: C1, claim: c, evidence: e}\n"
+                'checks: ["true"]\nreport: /tmp/r.md\nspecs_none: test fixture\n',
+            )
+        os.makedirs(repo, exist_ok=True)
+        write(
+            os.path.join(self.roles, "reviewer.md"),
+            "---\nrole: reviewer\nskills:\n  - deliver-task\n---\n",
+        )
+        env = dict(os.environ)
+        env["PATH"] = f"{self.bin}:{env.get('PATH', '')}"
+        return subprocess.run(
+            [os.path.join(self.roles, "start-agent.sh"), "reviewer", "t1_rev", "p1", *extra],
+            env=env,
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_reviewer_start_needs_a_package_id(self):
+        res = self._start_reviewer()
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("package-id", res.stderr)
+        self.assertFalse(os.path.exists(self.args_log))
+
+    def test_high_risk_same_family_reviewer_refused(self):
+        res = self._start_reviewer("T1", risk="HIGH")
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("equals the executor family", res.stderr)
+        self.assertFalse(os.path.exists(self.args_log))
+
+    def test_low_risk_same_family_reviewer_starts(self):
+        res = self._start_reviewer("T1", risk="LOW")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue(os.path.exists(self.args_log))
 
 
 if __name__ == "__main__":
