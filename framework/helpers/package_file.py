@@ -9,7 +9,9 @@ owned_paths, contract (list of {id, claim, evidence}, ids unique, ^[A-Z]+[0-9]+$
 checks, report, and exactly one of specs or specs_none.
 specs: non-empty list of "<path>.md" or "<path>.md#<heading>" (repo-relative).
 specs_none: a reason string, when the package implements no spec section.
-Optional: route, worktree, protected_paths, executor, skills (narrows the executor
+Optional: route (low-risk|medium-risk|high-risk, ROUTES lowest first; choose_route
+may only be raised by it), plan (path of the Planner's plan report, when the package
+is one of several from that plan), worktree, protected_paths, executor, skills (narrows the executor
 card's skill list; build_brief refuses others), tests_may_change
 (list of globs, owns semantics: test files exempt from the tests-kept check).
 A contract item may also carry regression_test: a shell command that must fail
@@ -33,9 +35,10 @@ USAGE = "usage: package_file.py <path>"
 ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*$")
 CONTRACT_ID_RE = re.compile(r"^[A-Z]+[0-9]+$")
 RISKS = ("LOW", "MEDIUM", "HIGH")
+ROUTES = ("low-risk", "medium-risk", "high-risk")
 REQUIRED = ("id", "objective", "risk", "base", "branch", "owned_paths", "contract", "checks", "report")
 SPEC_KEYS = ("specs", "specs_none")
-OPTIONAL = ("route", "worktree", "protected_paths", "executor", "skills", "tests_may_change")
+OPTIONAL = ("route", "plan", "worktree", "protected_paths", "executor", "skills", "tests_may_change")
 SUFFIX = ".package.yaml"
 
 
@@ -124,9 +127,11 @@ def load(path):
         probs.append(f"risk must be one of {'|'.join(RISKS)}, got {data['risk']!r}")
     if _str(data.get("branch")) and data.get("branch") == data.get("base"):
         probs.append("branch must differ from base")
-    for key in ("route", "worktree", "executor"):
+    for key in ("plan", "worktree", "executor"):
         if key in data and not _str(data[key]):
             probs.append(f"{key} must be a non-empty string")
+    if "route" in data and data["route"] not in ROUTES:
+        probs.append(f"route must be one of {'|'.join(ROUTES)}, got {data['route']!r}")
     for key in ("owned_paths", "checks"):
         if data.get(key) not in (None, "", []) and not _str_list(data[key]):
             probs.append(f"{key} must be a list of non-empty strings")

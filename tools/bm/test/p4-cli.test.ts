@@ -200,7 +200,7 @@ test('cli: check on a fresh home reports every root absent, exits drift, and wri
     }
     const rolesMissing = report.find((line) => line.trimStart().startsWith('missing: ')) ?? '';
     // The list is capped at ten names, so name helpers that sort early.
-    for (const helper of ['build_brief.py', 'routing_lookup.py', 'resolve_skills.py']) {
+    for (const helper of ['build_brief.py', 'check_family.py', 'choose_route.py']) {
       assert.ok(rolesMissing.includes(helper), `check names the helper ${helper} as missing`);
     }
     for (const file of ['relay-lib', 'relay-template']) {
