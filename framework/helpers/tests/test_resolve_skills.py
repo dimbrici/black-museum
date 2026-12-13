@@ -169,8 +169,8 @@ class ResolveSkillsCli(unittest.TestCase):
         expected_roles = {
             "control-plane": ["house-rules", "settle-question", "deliver-task", "code-factory"],
             "planning": ["deliver-task", "code-factory", "review-structure", "sketch-design"],
-            "implementation": ["deliver-task", "code-factory", "measure-code", "refactor-code"],
-            "reviewer": ["deliver-task", "code-factory", "measure-code", "review-structure"],
+            "implementation": ["code-factory", "measure-code", "refactor-code"],
+            "reviewer": ["code-factory", "measure-code", "review-structure"],
             "architect": ["settle-question", "deliver-task", "code-factory", "review-structure", "sketch-design"],
             "interlocutor": ["settle-question", "explore-feature", "sketch-design"],
             "deliberation": ["settle-question"],

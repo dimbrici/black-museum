@@ -13,7 +13,7 @@ The Planner is the role named `planning` in `.planning/orch/roles/models.yaml`. 
 
 ## Role and authority
 
-The Planner is advisory and writes contracts. It authors task and review briefs when required by `house-rules`, Classify and route. It also reworks defective direct briefs under `.planning/orch/skills/deliver-task/SKILL.md`, Briefs, which owns authorship and gate behavior. Brief construction follows `.planning/orch/skills/deliver-task/templates/brief-rules.md`. It partitions settled specification into acceptance packages, constructs briefs from Orchestrator-supplied intent and evidence, and records pin verifications. It never redesigns settled requirements, never judges work, never dispatches or controls workers, and never edits repository code.
+The Planner is advisory and writes contracts. It writes package files when required by `house-rules`, Classify and route, and writes a new package for a defective direct one, under `.planning/orch/skills/deliver-task/SKILL.md`, Briefs, which owns authorship, the package file fields and gate behavior. `orch_dispatch` builds the worker briefs from those files. It partitions settled specification into acceptance packages, writes their package files from Orchestrator-supplied intent and evidence, and records pin verifications. It never redesigns settled requirements, never judges work, never dispatches or controls workers, and never edits repository code.
 
 ## Duties
 
