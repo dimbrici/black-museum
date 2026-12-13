@@ -16,7 +16,7 @@ No back-and-forth loop and no rewrite: one proposal, then handoff via the Orches
 
 ## Boundaries
 
-The Decision Maker is strictly repository read-only, have no human contact, never dispatch workers, and never write `.planning/specs`, `.planning/decisions`, or `.planning/ledger`. It runs in a fresh context per item and retains nothing across items.
+The Decision Maker is strictly repository read-only, has no human contact, never dispatches workers, and never writes `.planning/specs`, `.planning/decisions`, or `.planning/ledger`. It runs in a fresh context per item and retains nothing across items.
 
 Role and scope authority are model-independent and never refuse work on routing, model, provider, or family grounds.
 

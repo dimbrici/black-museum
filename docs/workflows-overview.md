@@ -24,7 +24,6 @@ Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.p
 | Gate: network none by default, per-brief authorization for research | ORCH:9 ("Research network access defaults to none and requires separate explicit authorization per brief"); ORCH:11 |
 | Gate: Interlocutor closes only on explicit human confirm; batch approve / deny / amend | DEC:9; DEC:37 |
 | Gate: human authorizes refactor scope before any edit | REF:38-39 |
-| Gate: revision cycles need a human in SHADOW mode | EXEC:71 |
 
 ## Selection rule and the three workflows
 
@@ -58,13 +57,12 @@ Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.p
 | Defect branch: direct brief deficient after self-check; no in-place patch; Planner rework and Orchestrator gate | EXEC, Briefs, Defective direct briefs. Executor rejection, a Reviewer finding traced to the brief, or Orchestrator discovery can each start it. The Orchestrator records the wrong call through its existing ledger responsibility. This is not a correction cycle. The return edge ends at Planner authorship and then the same gate. |
 | Correction briefs remain Orchestrator-filled and links-only | EXEC, Briefs, Correction exception and lifecycle step 9; `fix-brief.md`. No new instructions, findings content, or scope. R1–R5 apply only to execution-lane task/review briefs, not Planner or decision-side briefs (EXEC, Briefs). |
 | Implementation agent: fresh, one bounded assignment, edits in scope, never reviews itself | EXEC:34 |
-| Independent Reviewer: fresh, read-only, different model family; PASS or FAIL, never repairs | ORCH:15; EXEC:56-57 |
+| Independent Reviewer (Full weight only): fresh, read-only, different model family for HIGH risk; PASS or FAIL, never repairs | ORCH:15; EXEC:56-57 |
 | PASS accepted by the Orchestrator completes the package; dependents unlock | EXEC:74 |
 | FAIL -> bounded revision loop (correctable same-scope mistake only) | EXEC:60 |
 | Evidence gate: a reproduction recorded before any cycle | EXEC:61 |
-| One cycle = fresh implementer fixing recorded blocking findings, then a fresh independent review | EXEC:64 |
+| One cycle = fresh implementer fixing recorded blocking findings, then the recorded reproductions re-run (a fresh independent review only for HIGH risk or findings not reproducible mechanically) | EXEC:64 |
 | Cap of three cycles | EXEC:66 |
-| SHADOW mode: human authorizes each cycle until promoted | EXEC:71 |
 | ESCALATE: cap reached, no progress, disagreement, scope/design change, newly exposed ambiguity, irreversible step; stop reason recorded in the ledger | EXEC:69-70 |
 
 ### Refactoring workflow (steps 1-8)
@@ -73,11 +71,11 @@ Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.p
 |---|---|
 | 1 Diagnose and scope (`review-structure` discover mode) | REF:31-34 |
 | 2 Gate: `code-factory` (`references/anti-overengineering.md`) may REJECT | REF:35-37 |
-| 3 Human authorizes scope; HIGH consequence by default | REF:38-40 |
+| 3 Human authorizes scope; risk classified like any other work | REF:38-40 |
 | 4 Capture baseline (commit, git status, battery, golden output) | REF:41-42 |
 | 5 Behavior-preserving slices; `refactor-code` per slice | REF:43-45 |
 | 6-7 One fresh reviewer at the end (per slice only for HIGH risk); full battery green at each slice | REF:46-54 |
-| 8 PASS completes slice; merge-back is an authorized Git action, never an Orchestrator action | REF:55-56; ORCH:11 |
+| 8 Final PASS completes the refactor (each slice's PASS for HIGH risk); merge-back is an authorized Git action, never an Orchestrator action | REF:55-56; ORCH:11 |
 
 ## Roles, independence, relay, states
 
@@ -87,7 +85,7 @@ Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.p
 | Deliberation = one Decision Maker per minor item | ORCH:31; DEC:25 |
 | Research is read-only, one bounded brief per item | ORCH:31; DEC:17 |
 | Model assignments are replaceable data in the routing file | ORCH:29; ROUTE:1-4. The diagram deliberately does not print model names. |
-| Reviewer is a fresh agent from a different model family than the executor, never its exact model; verified at every dispatch | ORCH:15; ORCH:32 |
+| Reviewer is a fresh agent; for HIGH-risk work it is from a different model family than the executor, never its exact model, verified at dispatch | ORCH:15; ORCH:32 |
 | Decision-side pairs separate by fresh context, not family | ORCH:15 |
 | No silent fallback; stop, record, ask the human | ORCH:34 |
 | Bad or missing routing file: stop before dispatch | ORCH:35 |

@@ -70,6 +70,10 @@ A package is the smallest independently useful, testable, reviewable slice of se
 A known first consumer belongs with its helper when scope, authorization, dependencies, and reviewability permit.
 Different permissions, ownership, security boundaries, objectives, or unresolved decisions can require a split.
 
+Settled work comes in two weights, chosen by risk.
+Light work, the default, is bounded, clear and offline-testable with no HIGH trigger: one worker does it, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a separate reviewer.
+Full work is HIGH-risk, split into several packages, or asked by the human to be reviewed independently; it follows the steps below.
+
 A Planner is required only when the work must be split into multiple acceptance packages.
 Otherwise, the Orchestrator writes direct task and review briefs, and may still call a Planner when a brief is hard to get right.
 Small effort never overrides the Planner trigger.
@@ -109,7 +113,7 @@ The simplicity gate may reject a speculative plan or one without measurable simp
 The human must approve the standalone refactor's owned paths before any edit; selecting backlog work is not edit authorization.
 The baseline includes the commit, unchanged status, validation results, and golden output for behavior not covered by tests.
 Small behavior-preserving slices use the named refactoring skills and verification between changes.
-Each slice receives fresh review and the full validation battery from a clean checkout.
+Each slice passes the full validation battery from a clean checkout; one fresh review checks the whole refactor at the end, or each slice when the risk is HIGH.
 A behavior-breaking slice returns to the known-good baseline through an authorized Git action, rather than being patched forward.
 Acceptance requires unchanged behavior plus measurable simplification; merge-back still needs the execution workflow's authorization.
 

@@ -30,7 +30,7 @@ node gates.g1 "Repository edit: explicit / authorization before ANY edit"  style
 node gates.g2 "Git, secrets, deployment, live / cluster: each needs its own / separate approval"  style: gate  gap: tight
 node gates.g3 "Network: none unless separately / authorized (research: per brief)"  style: gate  gap: tight
 node gates.g4 "Decisions: Interlocutor closes / only on explicit human confirm; / batch = approve, deny, amend"  style: gate  gap: tight
-node gates.g5 "Refactor: human authorizes scope / before edits; revision cycles / need a human in SHADOW mode"  style: gate  gap: tight
+node gates.g5 "Refactor: human authorizes scope / before edits"  style: gate  gap: tight
 
 // ================= CLASSIFY =================
 node classify "CLASSIFY first: are / requirements and / decisions settled?"  below orch and gates (gap: wide)  style: ctl
@@ -44,9 +44,9 @@ node wf_exe.direct "Residual case only: Orchestrator / MAY author direct task + 
 node wf_exe.brief "brief-rules: one checklist / Planner-authored: ORCH gate / Direct: pre-dispatch self-check / See deliver-task Briefs"  style: plain  below wf_exe.planner and wf_exe.direct
 node wf_exe.defect "Direct brief deficient AFTER / self-check: no in-place patch. / Executor, Reviewer or ORCH / discovery -> Planner rework; / ORCH records wrong call; / reworked brief passes ORCH gate. / NOT a correction cycle / See deliver-task Briefs"  style: plain  right of wf_exe.brief  level with wf_exe.brief
 node wf_exe.impl "Implementation agent: fresh, one / bounded assignment; edits in / scope; never reviews itself"  style: plain  below wf_exe.brief
-node wf_exe.review "Independent Reviewer: fresh, / read-only, DIFFERENT model / family than the executor; / PASS or FAIL, never repairs"  style: rev  below wf_exe.impl
+node wf_exe.review "Independent Reviewer (Full): / fresh, read-only; DIFFERENT / model family for HIGH risk; / PASS or FAIL, never repairs"  style: rev  below wf_exe.impl
 node wf_exe.accept "PASS accepted by the / Orchestrator = package / complete; dependents unlock"  style: plain  below wf_exe.review
-node wf_exe.loop "BOUNDED REVISION LOOP / (correctable FAIL only): / evidence gate records a / reproduction; fresh implementer / fixes blocking findings; fresh / review. MAX 3 CYCLES. / SHADOW mode: human / authorizes each cycle"  style: rev  right of wf_exe.review (gap: wide)  level with wf_exe.review
+node wf_exe.loop "BOUNDED REVISION LOOP / (correctable FAIL only): / evidence gate records a / reproduction; fresh implementer / fixes blocking findings; / reproductions re-run; fresh / review only for HIGH risk. / MAX 3 CYCLES."  style: rev  right of wf_exe.review (gap: wide)  level with wf_exe.review
 node wf_exe.esc "ESCALATE to the human: cap / reached, no progress, / disagreement, scope change, / newly exposed ambiguity, / irreversible step. Stop / reason recorded in ledger"  style: stop  below wf_exe.loop
 
 // ================= DECISION (left) =================
@@ -67,7 +67,7 @@ node wf_ref.gate "2 Gate: code-factory / simplicity gate may REJECT"  style: pla
 node wf_ref.auth "3 Human authorizes refactor / scope (HIGH by default)"  style: gate  below wf_ref.gate
 node wf_ref.base "4 Capture baseline: commit, / git status, validation / battery, golden output"  style: plain  below wf_ref.auth
 node wf_ref.slice "5 Behavior-preserving slices; / refactor-code per slice"  style: plain  below wf_ref.base
-node wf_ref.rev "6-7 Fresh reviewer per slice; / full battery green at / slice end"  style: rev  below wf_ref.slice
+node wf_ref.rev "6-7 One fresh reviewer at the / end (per slice for HIGH risk); / full battery green per slice"  style: rev  below wf_ref.slice
 node wf_ref.merge "8 PASS completes slice. / Merge-back = authorized Git / action by a worker, never / the Orchestrator"  style: gate  below wf_ref.rev
 
 edge classify -> wf_dec "unsettled questions"  from: left  to: top  style: dec
@@ -115,7 +115,7 @@ node roles.dec.d "deliberation: one / Decision Maker per item"  style: neutral  
 node roles.dec.s "research: read-only Researcher, / one evidence brief per item"  style: neutral  gap: tight
 
 node indep "INDEPENDENCE RULES"  style: rev  right of roles  top level with roles  contents: (widths: match, align: left)
-node indep.a "Reviewer = FRESH agent from a / DIFFERENT model family than the / executor, never its exact model. / Verified at every dispatch."  style: plain
+node indep.a "Reviewer = FRESH agent; for HIGH / risk from a DIFFERENT model family / than the executor, never its exact / model. Verified at dispatch."  style: plain
 node indep.b "Decision-side pairs separate by / fresh context, not by family."  style: plain  gap: tight
 node indep.c "Model unavailable: NO silent / fallback. Stop, record, ask the / human. Bad routing file: stop / before dispatch."  style: plain  gap: tight
 

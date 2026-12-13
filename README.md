@@ -50,7 +50,7 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | Skill | Purpose |
 | --- | --- |
 | [`house-rules`](framework/skills/house-rules/SKILL.md) | Control-plane invariants: authorization gates, risk tiers, evidence, callbacks/markers, ledger states, classification, and never blocking on the human. |
-| [`settle-question`](framework/skills/settle-question/SKILL.md) | Decision workflow: question pool, human-gated Research lane, Major dialogue lane, Minor deliberation pair, Architect conformance check, and batch approval. |
+| [`settle-question`](framework/skills/settle-question/SKILL.md) | Decision workflow: question pool, human-gated Research lane, Major dialogue lane, Minor lane (one Decision Maker), Architect conformance check, and batch approval. |
 | [`deliver-task`](framework/skills/deliver-task/SKILL.md) | Execution and standalone refactoring lifecycle (Plan, Start, Review, Fix, Finish, Refactor variant), standing review criteria RC1–RC12, markers, and brief templates (`templates/`). |
 
 ### Portable skills (`scope: portable`)
@@ -72,7 +72,7 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | Control plane | [`orchestrator.md`](framework/roles/orchestrator.md) | `control-plane` | Classifies work, checks authority, dispatches workers, verifies evidence, owns `.planning/ledger/` and the `tsk` board; never edits repo code. |
 | Execution | [`planner.md`](framework/roles/planner.md) | `planning` | Partitions settled specs into reviewable packages and authors task/review briefs. |
 | Execution | [`executor.md`](framework/roles/executor.md) | `implementation` | Only role that edits code, isolated in its own branch and worktree; never pushes or merges. |
-| Execution | [`reviewer.md`](framework/roles/reviewer.md) | `reviewer` | Fresh, read-only review on a different model family from the Executor; verdicts `PASS`, `FAIL`, or `REVIEW_INSUFFICIENT`. |
+| Execution | [`reviewer.md`](framework/roles/reviewer.md) | `reviewer` | Fresh, read-only review (a different model family from the Executor for HIGH-risk work); verdicts `PASS`, `FAIL`, or `REVIEW_INSUFFICIENT`. |
 | Decision | [`architect.md`](framework/roles/architect.md) | `architect` | Triages questions, checks conformance, stewards maintainability debt; sole writer of `.planning/specs/` and `.planning/decisions/`. |
 | Decision | [`interlocutor.md`](framework/roles/interlocutor.md) | `interlocutor` | Holds Major-lane decision dialogues and pre-pool feature explorations directly with the human. |
 | Decision | [`deliberation.md`](framework/roles/deliberation.md) | `deliberation` | Minor-lane Decision Maker (read-only, no human contact). |

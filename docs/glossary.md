@@ -119,10 +119,6 @@ Explicit human permission for stated actions and scope; a gate checks prerequisi
 
 Narrow ledger and Architect bookkeeping permission plus exactly approved batch integration, not general edit permission.
 
-### Shadow mode
-
-Initial correction posture: Orchestrator records evidence and proposes; the human authorizes dispatch.
-
 ### Revision cycle
 
 Fresh implementation then independent review for recorded blocking findings; maximum three cycles per package.

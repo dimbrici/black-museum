@@ -27,7 +27,7 @@ After an item enters the Question Pool, the human decides per item whether resea
 
 A fresh Interlocutor per decision, briefed with per-decision context (relevant spec slice, related log entries, the question). Discusses with the human until ambiguity is solved; closes only on explicit human confirm. Produces the artifact for architect conformance check. The Architect is fully behind glass: never dialogues with the human directly; reads, triages, rules, integrates, and performs conformance checks. Its thinking reaches the human only as recorded artifacts. Major artifacts arrive pre-converged with the human; architect dissent is recorded in the decision log, the human prevails, integration follows the approval.
 
-## Minor lane (deliberation pair)
+## Minor lane (Decision Maker)
 
 One Decision Maker on the `deliberation` route, fresh per item. Input per item: question + context (spec slice, related log entries, constraints). Repo read-only; no human access; no spec/log/ledger writes. Maker: one decision artifact per item (answer, reasoning, foreseeable spec effects); scope-expanding thoughts flagged for promotion, never pursued. Output: artifact + promotion flags, via Orchestrator to architect conformance check. The maker forgets everything after.
 
