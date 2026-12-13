@@ -20,6 +20,7 @@ export default function (pi: ExtensionAPI) {
       "'append' adds a '## heading' section and body to the end of an existing file and is refused if it does not exist. " +
       "Existing content is never modified. File is a plain .md name, not a path; 'create' also accepts a plain <ID>.package.yaml name for a package record, which is written once and never appended to (a correction is a new package id). " +
       "To correct an earlier section, append a new one with supersedes set to the earlier heading (without the ##); the earlier section stays. " +
+      "A fix loop is capped at three live 'Fix cycle' sections; then append 'Loop stopped' with a 'reason:' line and escalate. " +
       "Bodies and headings that contain context-guard markers are refused.",
     promptSnippet: "ledger_update: the only way to write .planning/ledger/ (create a file, or append a section)",
     parameters: Type.Object(
