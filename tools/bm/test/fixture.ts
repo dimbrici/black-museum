@@ -138,10 +138,31 @@ export function commitChange(fx: Fixture, rel: string, content: string): string 
   return git(['rev-parse', 'HEAD'], fx.work).trim();
 }
 
+// A stand-in for `pi`, beside the home so that no tree the installer owns (or that a
+// test hashes) sees it. It logs its arguments and the home it was pointed at, and
+// reaches no network. PI_STUB_EXIT makes it fail.
+const PI_STUB = `#!/bin/sh
+dir=$(dirname "$0")
+echo "$*" >> "$dir/pi-calls"
+echo "$HOME $PI_CODING_AGENT_DIR" > "$dir/pi-env"
+if [ -n "$PI_STUB_EXIT" ]; then echo "stub says no" >&2; exit "$PI_STUB_EXIT"; fi
+`;
+
+export function stubBin(home: string): string {
+  return path.join(path.dirname(home), 'stub-bin');
+}
+
 export function makeHome(root: string): string {
   const home = path.join(root, 'home');
   fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+  fs.mkdirSync(stubBin(home), { recursive: true });
+  fs.writeFileSync(path.join(stubBin(home), 'pi'), PI_STUB, { mode: 0o755 });
   return home;
+}
+
+export function piCalls(home: string): string[] {
+  const log = path.join(stubBin(home), 'pi-calls');
+  return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
 }
 
 export function makeProject(root: string): string {
@@ -207,7 +228,7 @@ export function diffHashes(
   return diffs;
 }
 
-function findOnPath(name: string): string | null {
+export function findOnPath(name: string): string | null {
   for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
     if (dir === '') continue;
     const candidate = path.join(dir, name);
@@ -225,6 +246,8 @@ function findOnPath(name: string): string | null {
 // resolved home's .local/bin) without touching the real one.
 export function fullPath(home: string): string {
   return [
+    // First, so a real pi installed beside node is never the one that runs.
+    stubBin(home),
     path.dirname(process.execPath),
     findOnPath('git') ?? '',
     path.join(home, '.local', 'bin'),
