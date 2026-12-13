@@ -162,6 +162,36 @@ describe("file names", () => {
   });
 });
 
+describe("package files", () => {
+  test("create accepts a plain .package.yaml name", () => {
+    write({ operation: "create", file: "T12.package.yaml", body: "id: T12" });
+    assert.equal(read("T12.package.yaml"), "id: T12\n");
+  });
+
+  test("create refuses an existing package file", () => {
+    seed("T12.package.yaml", "id: T12\n");
+    refused(() => write({ operation: "create", file: "T12.package.yaml", body: "id: T13" }));
+    assert.equal(read("T12.package.yaml"), "id: T12\n");
+  });
+
+  for (const file of ["../x.package.yaml", "sub/x.package.yaml", ".x.package.yaml", "x..package.yaml", "a\nb.package.yaml", "x.yaml"]) {
+    test(`refuses ${JSON.stringify(file)}`, () => {
+      const before = snapshot();
+      refused(() => write({ operation: "create", file, body: "id: x" }));
+      assert.deepEqual(snapshot(), before);
+    });
+  }
+
+  test("append to a package file is refused and says it is written once", () => {
+    seed("T12.package.yaml", "id: T12\n");
+    assert.throws(
+      () => write({ operation: "append", file: "T12.package.yaml", heading: "h", body: "b" }),
+      (error) => error.name === "LedgerRefusal" && /written once/.test(error.message) && /new package id/.test(error.message),
+    );
+    assert.equal(read("T12.package.yaml"), "id: T12\n");
+  });
+});
+
 describe("content", () => {
   for (const body of ["", "   ", "\n\t\n"]) {
     test(`refuses an empty or whitespace-only body ${JSON.stringify(body)}`, () => {

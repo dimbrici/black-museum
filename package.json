@@ -30,6 +30,8 @@
     "framework/helpers/start-agent.sh",
     "framework/helpers/routing_lookup.py",
     "framework/helpers/resolve_skills.py",
+    "framework/helpers/package_file.py",
+    "framework/helpers/check_report.py",
     "framework/helpers/relay-lib.sh",
     "framework/helpers/relay-template.sh",
     "framework/skills/",

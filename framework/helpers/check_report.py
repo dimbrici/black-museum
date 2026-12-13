@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Handoff check: is package <ID> ready for review?
+
+    check_report.py <repo> <ID> [--re-review] [--no-agent]
+
+Prints one line per check, "ok|FAIL <name>: <detail>", then "check_report: ready"
+(exit 0) or "check_report: not ready (<n> failed)" (exit 1). Exit 2 for usage
+or package-file errors.
+
+Checks:
+  marker    report exists; first non-empty line starts with
+            "IMPLEMENTATION_READY_FOR_REVIEW: <ID>"; no BLOCKED / NOT IMPLEMENTED
+            elsewhere in it (case-sensitive)
+  commit    branch has commits not on base, and the report names the branch head
+            (full sha or a prefix of at least 7 characters)
+  clean     the package worktree (or the repo) has no uncommitted or untracked files
+  agent     unless --no-agent or no executor: `herdr agent get <executor>` says
+            idle/done, or agent_not_found. HERDR_BIN overrides the herdr binary.
+  claims    every contract id appears in the report as a whole word
+  owned     every file changed on branch (base...branch) is owned and not protected
+  secrets   no added secret file, no added line holding a secret (file:line only)
+  re-review (only with --re-review) the report has an "Addressed findings" heading
+            line (any level of #, case-insensitive)
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import package_file
+
+USAGE = "usage: check_report.py <repo> <ID> [--re-review] [--no-agent]"
+MARKER = "IMPLEMENTATION_READY_FOR_REVIEW:"
+BANNED = ("BLOCKED", "NOT IMPLEMENTED")
+SECRET_LINE = [
+    re.compile(p)
+    for p in (
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        r"AKIA[0-9A-Z]{16}",
+        r"gh[pousr]_[A-Za-z0-9]{36,}",
+        r"xox[baprs]-[A-Za-z0-9-]{10,}",
+        r"sk-[A-Za-z0-9]{20,}",
+    )
+]
+SAFE_ENV_SUFFIX = {"example", "sample", "template", "dist"}
+SECRET_NAMES = {".netrc", ".pgpass", ".pypirc", ".npmrc", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"}
+SECRET_EXTS = (".pem", ".key", ".p12", ".pfx")
+
+
+def is_secret_path(path):
+    name = os.path.basename(path.rstrip("/")).lower()
+    if not name:
+        return False
+    if name == ".env":
+        return True
+    if name.startswith(".env."):
+        return name[5:] not in SAFE_ENV_SUFFIX
+    return name in SECRET_NAMES or name.endswith(SECRET_EXTS)
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, check=False)
+
+
+def abs_dir(repo, path):
+    return path if os.path.isabs(path) else os.path.normpath(os.path.join(repo, path))
+
+
+def check_marker(pkg, report_text):
+    if report_text is None:
+        return False, f"report not found: {pkg['report']}"
+    lines = report_text.splitlines()
+    first = next((i for i, l in enumerate(lines) if l.strip()), None)
+    if first is None:
+        return False, "report is empty"
+    want = f"{MARKER} {pkg['id']}"
+    if not lines[first].strip().startswith(want):
+        return False, f"first line must start with '{want}'"
+    rest = "\n".join(lines[first + 1 :])
+    for word in BANNED:
+        if word in rest:
+            return False, f"report contains '{word}'"
+    return True, "report marker present"
+
+
+def check_commit(pkg, repo, report_text):
+    base, branch = pkg["base"], pkg["branch"]
+    head = git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}^{{commit}}")
+    if head.returncode != 0:
+        return False, f"branch {branch} does not exist"
+    count = git(repo, "rev-list", "--count", f"{base}..{branch}")
+    if count.returncode != 0:
+        return False, f"cannot compare {base}..{branch}"
+    if int(count.stdout.strip()) == 0:
+        return False, f"{branch} has no commits beyond {base}"
+    sha = head.stdout.strip()
+    if report_text is None:
+        return False, "no report to name the head"
+    for n in range(len(sha), 6, -1):
+        if sha[:n] in report_text:
+            return True, f"{branch} at {sha[:7]}, named in report"
+    return False, f"report does not name the head {sha[:7]}"
+
+
+def check_clean(wt):
+    res = git(wt, "status", "--porcelain", *package_file.STATUS_PATHSPEC)
+    if res.returncode != 0:
+        return False, f"git status failed in {wt}"
+    if res.stdout.strip():
+        n = len(res.stdout.splitlines())
+        return False, f"{n} uncommitted path(s) in {wt}"
+    return True, "no uncommitted changes"
+
+
+def check_agent(name):
+    herdr = os.environ.get("HERDR_BIN", "herdr")
+    try:
+        res = subprocess.run([herdr, "agent", "get", name], capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"herdr not usable: {exc}"
+
+    def parse(text):
+        try:
+            return json.loads(text)
+        except ValueError:
+            return None
+
+    if res.returncode == 0:
+        agent = ((parse(res.stdout) or {}).get("result") or {}).get("agent") if isinstance(parse(res.stdout), dict) else None
+        if not isinstance(agent, dict):
+            return False, f"herdr printed no agent: {(res.stdout or res.stderr).strip() or '(no output)'}"
+        status = agent.get("agent_status")
+        if status in ("idle", "done"):
+            return True, f"{name} is {status}"
+        return False, f"{name} is {status}"
+    for text in (res.stderr, res.stdout):
+        obj = parse(text)
+        if isinstance(obj, dict) and (obj.get("error") or {}).get("code") == "agent_not_found":
+            return True, f"{name} is gone"
+    return False, f"herdr agent get exited {res.returncode}: {(res.stderr or res.stdout).strip() or '(no output)'}"
+
+
+def check_claims(pkg, report_text):
+    if report_text is None:
+        return False, "no report"
+    missing = [c["id"] for c in pkg["contract"] if not re.search(rf"\b{re.escape(c['id'])}\b", report_text)]
+    if missing:
+        return False, "report does not mention " + ", ".join(missing)
+    return True, f"{len(pkg['contract'])} contract id(s) mentioned"
+
+
+def delta_files(pkg, repo):
+    res = git(repo, "diff", "--name-only", f"{pkg['base']}...{pkg['branch']}")
+    if res.returncode != 0:
+        return None
+    return [l for l in res.stdout.splitlines() if l]
+
+
+def check_owned(pkg, repo):
+    files = delta_files(pkg, repo)
+    if files is None:
+        return False, f"cannot diff {pkg['base']}...{pkg['branch']}"
+    protected = pkg.get("protected_paths") or []
+    bad = [f for f in files if not package_file.owns(pkg["owned_paths"], f) or package_file.owns(protected, f)]
+    if bad:
+        return False, "outside contract: " + ", ".join(bad)
+    return True, f"{len(files)} file(s), all owned"
+
+
+def check_secrets(pkg, repo):
+    files = delta_files(pkg, repo)
+    if files is None:
+        return False, f"cannot diff {pkg['base']}...{pkg['branch']}"
+    hits = [f"{f} (secret file name)" for f in files if is_secret_path(f)]
+    diff = git(repo, "diff", "-U0", "--no-color", f"{pkg['base']}...{pkg['branch']}")
+    cur, lineno = None, 0
+    for line in diff.stdout.splitlines():
+        if line.startswith("+++ "):
+            cur = line[6:] if line.startswith("+++ b/") else None
+        elif line.startswith("@@"):
+            m = re.search(r"\+(\d+)", line)
+            lineno = int(m.group(1)) if m else 0
+        elif line.startswith("+") and cur:
+            if any(p.search(line[1:]) for p in SECRET_LINE):
+                hits.append(f"{cur}:{lineno}")
+            lineno += 1
+    if hits:
+        return False, "possible secret at " + ", ".join(hits)
+    return True, "none found"
+
+
+def check_re_review(report_text):
+    if report_text and re.search(r"^#+\s*addressed findings\b", report_text, re.IGNORECASE | re.MULTILINE):
+        return True, "Addressed findings section present"
+    return False, "report has no 'Addressed findings' heading"
+
+
+def main(argv):
+    flags = {a for a in argv if a.startswith("--")}
+    pos = [a for a in argv if not a.startswith("--")]
+    if len(pos) != 2 or flags - {"--re-review", "--no-agent"}:
+        sys.stderr.write(USAGE + "\n")
+        return 2
+    repo, pkg_id = os.path.abspath(pos[0]), pos[1]
+    try:
+        pkg = package_file.load(package_file.find(repo, pkg_id))
+    except package_file.PackageError as exc:
+        for p in exc.problems:
+            sys.stderr.write(f"check_report: {p}\n")
+        return 2
+
+    report_path = abs_dir(repo, pkg["report"])
+    try:
+        with open(report_path, encoding="utf-8") as fh:
+            report_text = fh.read()
+    except OSError:
+        report_text = None
+    wt = abs_dir(repo, pkg["worktree"]) if pkg.get("worktree") else repo
+
+    results = [
+        ("marker", check_marker(pkg, report_text)),
+        ("commit", check_commit(pkg, repo, report_text)),
+        ("clean", check_clean(wt)),
+    ]
+    if "--no-agent" not in flags and pkg.get("executor"):
+        results.append(("agent", check_agent(pkg["executor"])))
+    results += [
+        ("claims", check_claims(pkg, report_text)),
+        ("owned", check_owned(pkg, repo)),
+        ("secrets", check_secrets(pkg, repo)),
+    ]
+    if "--re-review" in flags:
+        results.append(("re-review", check_re_review(report_text)))
+
+    failed = 0
+    for name, (ok, detail) in results:
+        failed += not ok
+        print(f"{'ok' if ok else 'FAIL'} {name}: {detail}")
+    if failed:
+        print(f"check_report: not ready ({failed} failed)")
+        return 1
+    print("check_report: ready")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

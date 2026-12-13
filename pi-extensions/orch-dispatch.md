@@ -1,14 +1,14 @@
 # `orch-dispatch.ts` — Orchestrator dispatch tools
 
-One extension, four tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`), for starting
-a worker on the model and skills its **role** is assigned, watching it, retiring it, and keeping
-the workspace clean.
+One extension, five tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
+`orch_check_handoff`), for starting a worker on the model and skills its **role** is assigned,
+watching it, retiring it, keeping the workspace clean, and checking a package handoff.
 
 Files that make up this extension:
 
 ```mermaid
 graph TD
-  E["orch-dispatch.ts<br/><i>the four tools + the guards</i>"]
+  E["orch-dispatch.ts<br/><i>the five tools + the guards</i>"]
   E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
   E --> HY["lib/orch-hygiene.mjs<br/>naming, protected panes<br/>+ four-level sweep planner"]
   RS -.->|"the relay runs it each check"| ST["lib/session-turn.mjs<br/>turn end + final message<br/>from the worker's pi session"]
@@ -397,6 +397,21 @@ leaving labelled human layout panes untouched:
 2. **Empty tabs:** closes empty tabs in the current workspace, excluding the Orchestrator's own tab and any tab containing a labelled layout pane.
 3. **Untracked worktree files:** lists untracked files (such as stranded evidence reports) in linked worktrees so the Orchestrator can collect them explicitly before disposal; never deletes them.
 4. **Prunable worktrees:** runs `git worktree prune` when linked worktree directories are already gone.
+
+## Tool 5 — `orch_check_handoff`
+
+> Run the handoff check that used to be prose in `deliver-task`.
+
+| Parameter | Required | Default | Description |
+| --- | --- | --- | --- |
+| `id` | yes | — | Package id; the tool reads `.planning/ledger/<id>.package.yaml`. |
+| `reReview` | — | `false` | Also require an "Addressed findings" heading (a correction cycle). |
+
+The Orchestrator creates the package file once with `ledger_update`. The tool runs the helper
+installed beside `start-agent.sh` (`check_report.py`) and relays its lines; the rules and their
+tests live with the helper. It answers ready or not ready, one line per check: marker, head commit
+named in the report, clean worktree, executor idle or gone, a claim per contract row, only owned
+paths changed, no secrets added. Changes under `.planning/` never count as a dirty tree.
 
 ---
 

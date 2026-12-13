@@ -1,0 +1,152 @@
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import package_file
+from pkgtest import BASE_PKG, run_script, write
+
+
+class PackageFileLoad(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = os.path.join(self.tmp.name, "repo")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def path(self, pkg_id="T1", text=None):
+        p = os.path.join(self.repo, ".planning", "ledger", f"{pkg_id}.package.yaml")
+        write(p, BASE_PKG.format(id=pkg_id, report="/tmp/r.md") if text is None else text)
+        return p
+
+    def problems(self, text, pkg_id="T1"):
+        with self.assertRaises(package_file.PackageError) as ctx:
+            package_file.load(self.path(pkg_id, text))
+        return ctx.exception.problems
+
+    def test_valid_loads(self):
+        pkg = package_file.load(self.path())
+        self.assertEqual(pkg["id"], "T1")
+        self.assertEqual(pkg["branch"], "pkg/T1")
+
+    def test_each_required_field_missing(self):
+        required = ["id", "objective", "risk", "base", "branch", "owned_paths", "contract", "checks", "report"]
+        for field in required:
+            lines = BASE_PKG.format(id="T1", report="/tmp/r.md")
+            if field == "contract":
+                kept = [l for l in lines.splitlines() if not l.startswith("contract:") and not l.startswith("  - {")]
+            else:
+                kept = [l for l in lines.splitlines() if not l.startswith(field + ":")]
+            probs = self.problems("\n".join(kept) + "\n")
+            self.assertTrue(any(field in p for p in probs), (field, probs))
+
+    def test_bad_risk(self):
+        text = BASE_PKG.format(id="T1", report="/r").replace("risk: LOW", "risk: SEVERE")
+        self.assertTrue(any("risk" in p for p in self.problems(text)))
+
+    def test_unknown_key(self):
+        text = BASE_PKG.format(id="T1", report="/r") + "ownd_paths: [x]\n"
+        self.assertTrue(any("ownd_paths" in p for p in self.problems(text)))
+
+    def test_id_must_match_file_name(self):
+        text = BASE_PKG.format(id="T2", report="/r")
+        self.assertTrue(any("file name" in p for p in self.problems(text, "T1")))
+
+    def test_bad_id_pattern(self):
+        text = BASE_PKG.format(id="1bad", report="/r")
+        self.assertTrue(any("id" in p for p in self.problems(text, "1bad")))
+
+    def test_branch_equals_base(self):
+        text = BASE_PKG.format(id="T1", report="/r").replace("branch: pkg/T1", "branch: main")
+        self.assertTrue(any("branch" in p for p in self.problems(text)))
+
+    def test_contract_duplicate_and_bad_ids(self):
+        text = BASE_PKG.format(id="T1", report="/r").replace(
+            '  - {id: C1, claim: "a works", evidence: "make test"}',
+            '  - {id: C1, claim: "a", evidence: "e"}\n  - {id: C1, claim: "b", evidence: "e"}\n  - {id: bad, claim: "c", evidence: "e"}',
+        )
+        probs = self.problems(text)
+        self.assertTrue(any("duplicate" in p for p in probs))
+        self.assertTrue(any("bad" in p for p in probs))
+
+    def test_empty_lists_rejected(self):
+        text = BASE_PKG.format(id="T1", report="/r").replace('checks: ["true"]', "checks: []")
+        self.assertTrue(any("checks" in p for p in self.problems(text)))
+
+    def test_all_problems_listed_at_once(self):
+        probs = self.problems("id: T1\nrisk: NOPE\nzzz: 1\n")
+        self.assertGreaterEqual(len(probs), 4)
+
+    def test_not_a_mapping_and_bad_yaml(self):
+        self.assertTrue(self.problems("- a\n- b\n"))
+        self.assertTrue(self.problems("id: [unclosed\n"))
+
+    def test_optional_fields(self):
+        text = BASE_PKG.format(id="T1", report="/r") + "worktree: ../wt/T1\nexecutor: t1-exec\nskills: [code-factory]\nroute: full\nprotected_paths: [src/x.py]\n"
+        pkg = package_file.load(self.path(text=text))
+        self.assertEqual(pkg["worktree"], "../wt/T1")
+
+    def test_bad_optional_types(self):
+        text = BASE_PKG.format(id="T1", report="/r") + "skills: code-factory\nworktree: 5\n"
+        probs = self.problems(text)
+        self.assertTrue(any("skills" in p for p in probs))
+        self.assertTrue(any("worktree" in p for p in probs))
+
+    def test_find(self):
+        p = self.path()
+        self.assertEqual(package_file.find(self.repo, "T1"), p)
+        with self.assertRaises(package_file.PackageError):
+            package_file.find(self.repo, "T9")
+
+
+class Owns(unittest.TestCase):
+    def test_exact(self):
+        self.assertTrue(package_file.owns(["src/a.py"], "src/a.py"))
+        self.assertFalse(package_file.owns(["src/a.py"], "src/b.py"))
+
+    def test_dir_prefix(self):
+        self.assertTrue(package_file.owns(["src/"], "src/x/y.py"))
+        self.assertFalse(package_file.owns(["src/"], "srcx/y.py"))
+
+    def test_star_does_not_cross_slash(self):
+        self.assertTrue(package_file.owns(["src/*.py"], "src/a.py"))
+        self.assertFalse(package_file.owns(["src/*.py"], "src/d/a.py"))
+
+    def test_double_star_crosses(self):
+        self.assertTrue(package_file.owns(["tests/**"], "tests/a/b/c.py"))
+        self.assertTrue(package_file.owns(["**/*.md"], "a/b/c.md"))
+        self.assertFalse(package_file.owns(["tests/**"], "other/a.py"))
+
+    def test_question_mark(self):
+        self.assertTrue(package_file.owns(["a?.py"], "ab.py"))
+        self.assertFalse(package_file.owns(["a?.py"], "a/.py"))
+
+    def test_regex_chars_are_literal(self):
+        self.assertFalse(package_file.owns(["a.py"], "abpy"))
+        self.assertTrue(package_file.owns(["a+b(1).py"], "a+b(1).py"))
+
+
+class Cli(unittest.TestCase):
+    def test_ok_and_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = os.path.join(tmp, "T1.package.yaml")
+            write(good, BASE_PKG.format(id="T1", report="/r"))
+            res = run_script("package_file.py", good)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), "package_file: ok T1")
+            bad = os.path.join(tmp, "T2.package.yaml")
+            write(bad, "id: T2\n")
+            res = run_script("package_file.py", bad)
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("objective", res.stderr)
+
+    def test_usage(self):
+        self.assertEqual(run_script("package_file.py").returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

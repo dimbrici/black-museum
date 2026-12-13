@@ -34,7 +34,7 @@ test('dry-run: a fresh init prints the complete plan and writes nothing', () => 
     assert.match(run.stdout, /^dry-run: wrote nothing$/m);
     assert.match(run.stdout, /^write: .planning\/orch\/roles\/orchestrator\.md$/m);
     assert.match(run.stdout, /^seed routing: create \(seed-only\): /m);
-    assert.match(run.stdout, /^plan: 10 write, 0 retire, 0 claim, 0 collision, 0 kept, routing ok$/m);
+    assert.match(run.stdout, /^plan: 12 write, 0 retire, 0 claim, 0 collision, 0 kept, routing ok$/m);
     assert.equal(run.stdout.includes('guidance:'), false, 'a dry run states no invocation guidance');
 
     assert.deepEqual(hashTree(project), before, 'a dry run leaves the project byte-identical');
