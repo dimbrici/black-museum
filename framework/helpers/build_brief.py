@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Build a worker brief for one package from its package file, fragments and skills.
+
+    build_brief.py <repo> <package-id> <implementation|reviewer> --report PATH --out PATH
+                   [--fix N] [--findings PATH] [--roles-dir DIR] [--skills-dir DIR]
+
+The brief is a header written from the package fields (no placeholder
+substitution there), the role's fragments from <skills-dir>/deliver-task/fragments
+({{id}}, {{report}}, {{fix_cycle}}, {{findings}} are the only placeholders), then
+the sections the role card lists in `brief_sections` (`<skill-id>#<heading>`).
+
+Prints {"brief", "bytes", "skills"} as JSON; the skills are the SKILL.md files to
+attach whole. Relative --report, --findings and --out paths are
+resolved against <repo>. Any problem: `build_brief: ...` on stderr, exit 2, nothing written.
+Defaults: roles dir is this script's directory, skills dir is ../skills.
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+
+import package_file
+import resolve_skills
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROLES = ("implementation", "reviewer")
+FENCE_RE = re.compile(r"^\s*```")
+HEADING_RE = re.compile(r"^(#+)\s+(.*?)\s*$")
+PLACEHOLDER_RE = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
+
+
+class Refuse(Exception):
+    pass
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except OSError as exc:
+        raise Refuse(f"cannot read {path}: {exc.strerror}")
+
+
+def check_flags(args, pkg):
+    same = os.path.normpath(os.path.join(args.repo, args.report)) == os.path.normpath(os.path.join(args.repo, pkg["report"]))
+    if args.role == "implementation" and not same:
+        raise Refuse(f"--report {args.report} is not the package report {pkg['report']}")
+    if args.role == "reviewer" and same:
+        raise Refuse("--report is the package report; the review file must be a separate file")
+    if args.fix is not None:
+        if args.role != "implementation":
+            raise Refuse("--fix is only for the implementation role")
+        if not 1 <= args.fix <= 3:
+            raise Refuse(f"--fix must be 1, 2 or 3, got {args.fix}")
+        if not args.findings:
+            raise Refuse("--fix needs --findings")
+    elif args.findings and args.role != "reviewer":
+        raise Refuse("--findings without --fix is only for the reviewer role")
+    if args.findings and not os.path.isfile(os.path.join(args.repo, args.findings)):
+        raise Refuse(f"findings file not found: {args.findings}")
+
+
+def scope_of(text):
+    fm = resolve_skills.front_matter(text)
+    m = re.search(r"^[ \t]+scope:[ \t]*(\S+)", fm, re.MULTILINE)
+    return m.group(1).strip("'\"") if m else None
+
+
+def skill_text(skills_dir, skill_id):
+    path = os.path.join(skills_dir, skill_id, "SKILL.md")
+    if not os.path.isfile(path):
+        raise Refuse(f"missing skill {skill_id}: {path}")
+    text = read(path)
+    if scope_of(text) == "harness":
+        raise Refuse(f"harness skill {skill_id} is never passed to a worker")
+    return path, text
+
+
+def brief_sections(card_path):
+    """The `brief_sections:` entries of a role card as (skill-id, heading); '#' splits them."""
+    fm = resolve_skills.front_matter(read(card_path))
+    m = re.search(r"^brief_sections:\s*\n((?:[ \t]+-[ \t]+.*\n?)+)", fm + "\n", re.MULTILINE)
+    entries = []
+    for line in m.group(1).splitlines() if m else []:
+        item = line.strip()[1:].strip().strip("'\"")
+        skill_id, sep, heading = item.partition("#")
+        if not sep or not skill_id.strip() or not heading.strip():
+            raise Refuse(f"brief_sections entry {item!r} must be <skill-id>#<heading>")
+        entries.append((skill_id.strip(), heading.strip()))
+    return entries
+
+
+def copy_section(text, heading, where):
+    lines, start, level, fenced = text.splitlines(), None, 0, False
+    for i, line in enumerate(lines):
+        if FENCE_RE.match(line):
+            fenced = not fenced
+            continue
+        m = None if fenced else HEADING_RE.match(line)
+        if not m:
+            continue
+        if start is None:
+            if m.group(2) == heading:
+                start, level = i, len(m.group(1))
+        elif len(m.group(1)) <= level:
+            return "\n".join(lines[start:i]).rstrip()
+    if start is None:
+        raise Refuse(f"heading {heading!r} not found in {where}")
+    return "\n".join(lines[start:]).rstrip()
+
+
+def pick_skills(role, pkg, allowed, skills_dir):
+    chosen = allowed
+    if role == "implementation" and "skills" in pkg:
+        extra = [s for s in pkg["skills"] if s not in allowed]
+        if extra:
+            raise Refuse(f"package skills not allowed for {role}: {', '.join(extra)}")
+        chosen = pkg["skills"]
+    return [skill_text(skills_dir, s)[0] for s in chosen]
+
+
+def bullets(items):
+    return "\n".join(f"- {i}" for i in items)
+
+
+def header(pkg, role):
+    kind = "implementation" if role == "implementation" else "review"
+    lines = [f"# Package {pkg['id']}: {kind} brief", ""]
+    lines += [f"Objective: {pkg['objective']}", f"Risk: {pkg['risk']}", f"Base: {pkg['base']}", f"Branch: {pkg['branch']}"]
+    if pkg.get("worktree"):
+        lines.append(f"Worktree: {pkg['worktree']}")
+    if role == "reviewer":
+        lines.append(f"Executor report: {pkg['report']}")
+    rows = []
+    for c in pkg["contract"]:
+        row = f"{c['id']}: {c['claim']} Evidence: {c['evidence']}"
+        if c.get("regression_test"):
+            row += f" Regression test: `{c['regression_test']}`"
+        rows.append(row)
+    specs = bullets(pkg["specs"]) if "specs" in pkg else f"None: {pkg['specs_none']}"
+    blocks = [
+        ("Owned paths", bullets(pkg["owned_paths"])),
+        ("Protected paths", bullets(pkg.get("protected_paths") or ["none"])),
+        ("Contract", bullets(rows)),
+        ("Checks", bullets(f"`{c}`" for c in pkg["checks"])),
+        ("Spec sections", specs),
+    ]
+    if pkg.get("tests_may_change"):
+        blocks.append(("Tests that may change", bullets(pkg["tests_may_change"])))
+    return "\n".join(lines) + "".join(f"\n\n## {title}\n{body}" for title, body in blocks)
+
+
+def fragment(skills_dir, name, values):
+    text = read(os.path.join(skills_dir, "deliver-task", "fragments", name))
+
+    def sub(m):
+        key = m.group(1)
+        if key not in values:
+            raise Refuse(f"{name}: unknown placeholder {{{{{key}}}}}")
+        if values[key] is None:
+            raise Refuse(f"{name}: placeholder {{{{{key}}}}} has no value")
+        return values[key]
+
+    return PLACEHOLDER_RE.sub(sub, text).strip("\n")
+
+
+def fragment_names(args, pkg):
+    if args.role == "implementation":
+        return (["implementation-fix.md"] if args.fix else []) + ["implementation.md"]
+    names = (["review-recheck.md"] if args.findings else []) + ["review.md"]
+    return names + (["review-full.md"] if pkg["risk"] == "HIGH" else [])
+
+
+def build(args):
+    if args.role not in ROLES:
+        raise Refuse(f"role must be one of {', '.join(ROLES)}, got {args.role!r}")
+    try:
+        pkg = package_file.load(package_file.find(args.repo, args.package))
+    except package_file.PackageError as exc:
+        raise Refuse("; ".join(exc.problems))
+    check_flags(args, pkg)
+
+    cards = resolve_skills.load_role_cards(args.roles_dir)
+    if args.role not in cards:
+        raise Refuse(f"no role card for {args.role} in {args.roles_dir}")
+    card_path, allowed = cards[args.role]
+    skills = pick_skills(args.role, pkg, allowed, args.skills_dir)
+
+    values = {"id": pkg["id"], "report": args.report, "findings": args.findings,
+              "fix_cycle": None if args.fix is None else str(args.fix)}
+    parts = [header(pkg, args.role)]
+    parts += [fragment(args.skills_dir, n, values) for n in fragment_names(args, pkg)]
+    for skill_id, heading in brief_sections(card_path):
+        path, text = skill_text(args.skills_dir, skill_id)
+        parts.append(f"<!-- from {skill_id} SKILL.md -->\n" + copy_section(text, heading, path))
+    return "\n\n".join(parts) + "\n", [os.path.abspath(p) for p in skills]
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="build_brief.py", description="Build a worker brief for one package.")
+    ap.add_argument("repo")
+    ap.add_argument("package")
+    ap.add_argument("role")
+    ap.add_argument("--report", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--fix", type=int)
+    ap.add_argument("--findings")
+    ap.add_argument("--roles-dir", default=HERE)
+    ap.add_argument("--skills-dir", default=os.path.join(HERE, "..", "skills"))
+    args = ap.parse_args(argv)
+    try:
+        brief, skills = build(args)
+        out = os.path.abspath(os.path.join(args.repo, args.out))
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write(brief)
+    except Refuse as exc:
+        sys.stderr.write(f"build_brief: {exc}\n")
+        return 2
+    print(json.dumps({"brief": out, "bytes": len(brief.encode()), "skills": skills}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -75,16 +75,16 @@ Light work, the default, is bounded, clear and offline-testable with no HIGH tri
 Full work is HIGH-risk, split into several packages, or asked by the human to be reviewed independently; it follows the steps below.
 
 A Planner is required only when the work must be split into multiple acceptance packages.
-Otherwise, the Orchestrator writes direct task and review briefs, and may still call a Planner when a brief is hard to get right.
+Otherwise, the Orchestrator writes the package file itself, and may still call a Planner when the contract is hard to get right.
 Small effort never overrides the Planner trigger.
-Both paths use [the brief checklist](../framework/skills/deliver-task/templates/brief-rules.md).
-The Orchestrator checks Planner-authored briefs without rewriting them; direct drafts receive its pre-dispatch self-check.
-A direct brief found deficient after that check goes to Planner rework, not an in-place patch or correction cycle.
+Nobody hand-writes a worker brief: `orch_dispatch` builds each implementation and review brief from the package file and the short worker texts in [`deliver-task/fragments/`](../framework/skills/deliver-task/fragments/), so the worker never reads the whole delivery skill.
+The Orchestrator checks Planner-authored package files without rewriting them; its own get a pre-dispatch self-check.
+A direct package found deficient after that check goes to a Planner for a new package, not an in-place patch or correction cycle.
 A Planner's specification doubt gets one clarification round with the Architect; a genuinely new decision returns to the Question Pool.
 
 Before dispatch, the Orchestrator checks baseline, owned paths, authorization, acceptance requirements, and service readiness.
 Each package file names the spec sections it implements, or says why there are none. Every report answers them in a Spec coverage section, and the handoff check refuses work whose report skips a cited section, on Light and Full work alike. On Full work the reviewer also reads those sections and blocks on a requirement the code misses or no contract row covers.
-The Executor implements only that brief, records checks and assumptions, and reports its committed work.
+The Executor implements only its brief, records checks and assumptions, and reports its committed work.
 An impossible or contradictory brief stops work; it is not permission to redesign.
 The Orchestrator checks report completeness, commit existence, clean worktree, and worker state before review dispatch.
 The Independent Reviewer checks required behavior, evidence, scope, authorization, and maintainability against the contract.
@@ -94,7 +94,7 @@ The Orchestrator can make one replacement review assignment within an existing r
 A correctable same-scope failure may enter a bounded correction loop.
 First, the Orchestrator records a concrete reproduction of every blocking finding; an unsupported finding cannot start a cycle.
 A cycle uses a fresh implementation assignment, limited to recorded blocking findings and direct consequences, then re-runs each recorded reproduction. A fresh independent review follows only for HIGH risk or findings that could not be reproduced mechanically.
-The [correction template](../framework/skills/deliver-task/templates/fix-brief.md) links existing briefs, findings, and reproductions; it adds no instructions or scope.
+The fix-cycle brief is the same built brief plus [a short fix fragment](../framework/skills/deliver-task/fragments/implementation-fix.md) that points at the recorded findings; it adds no instructions or scope.
 Tests and invariants must not be weakened to obtain a passing result.
 The limit is three revision cycles, not a target.
 No progress, disagreement, changed scope or design, new ambiguity, the cap, or an irreversible next step stops the loop and escalates.

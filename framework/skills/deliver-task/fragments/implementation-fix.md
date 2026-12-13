@@ -1,0 +1,8 @@
+## This is fix cycle {{fix_cycle}}
+
+The package's review failed. Fix only the recorded blocking findings and their direct consequences, listed in {{findings}}. Each one comes with a recorded reproduction: rerun it after your fix and put the result in your report.
+
+- Never widen scope. Non-blocking findings are recorded elsewhere, not fixed here.
+- Never delete, skip or relax a test, assertion or invariant to make a failure go away. The handoff check refuses deleted tests, new skip or focus markers, and lost assertions.
+- Do not contact the reviewer. Questions go in your report.
+- Your report has an `Addressed findings` section: for each blocking finding, what you changed and the rerun reproduction's result.

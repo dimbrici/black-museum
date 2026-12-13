@@ -113,7 +113,10 @@ session's cwd.
 | --- | --- | --- | --- |
 | `role` | ✅ | — | `planning` \| `implementation` \| `reviewer` \| `architect` \| `interlocutor` \| `deliberation` \| `research`. Selects the model. No default. |
 | `agent` | ✅ | — | Unique agent name, `[a-z][a-z0-9_-]{0,31}`. |
-| `briefPath` | ✅ | — | Path to the brief file whose **contents** are submitted. |
+| `package` | implementation, reviewer | — | Package id (`.planning/ledger/<id>.package.yaml`). The brief is built from it by `build_brief.py`, beside the report (`<report>.brief.md`, or `<report>.fix<N>.brief.md`), and the build picks the skills to attach. For a review it also checks model families for HIGH risk and records the tree for `orch_check_review`. |
+| `fixCycle` | — | — | Implementation only: fix cycle 1–3. Needs `findings`. |
+| `findings` | — | — | Recorded findings path, for a fix cycle or a re-review. |
+| `briefPath` | other roles | — | Path to the brief file whose **contents** are submitted. Refused for implementation and reviewer, whose brief is built. |
 | `reportPath` | ✅ | — | The report the relay waits for. |
 | `marker` | ✅ | — | Marker string that must appear in that report. |
 | `relayTask` | ✅ | — | Relay TASK name, e.g. `T9-B-R2-REVIEW`. Must be unique per dispatch. |
@@ -133,7 +136,7 @@ Give **either** `pane` **or** `tabLabel`.
 flowchart TD
   A["execute()"] --> G{"orchestratorOnly()<br/>name matches the orchestrator pattern?"}
   G -- no --> GR["REFUSE<br/><i>worker must not dispatch workers</i>"]
-  G -- yes --> R["routeFor + skillsFor(cwd, role)<br/>python3 routing_lookup.py + resolve_skills.py<br/>reads models.yaml + role card"]
+  G -- yes --> R["routeFor, then build_brief.py (implementation, reviewer)<br/>or skillsFor (other roles)<br/>reads models.yaml, package file, role card"]
   R --> RQ{"routing + lookup<br/>files exist?"}
   RQ -- no --> GR2["THROW<br/>routing file not found"]
   RQ -- yes --> P{"assertProviderReady<br/>pi auth check --provider"}

@@ -43,6 +43,7 @@ import { lastSavedTurn } from "./lib/session-turn.mjs";
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
 import { relayDir } from "./lib/orch-home.mjs";
+import { briefPlan } from "./lib/built-brief.mjs";
 import {
   isProtectedPane,
   parseWorktrees,
@@ -84,6 +85,7 @@ const HANDOFF_CHECK_RELATIVE = ".planning/orch/roles/check_report.py";
 const MERGE_BACK_RELATIVE = ".planning/orch/roles/merge_package.py";
 const FAMILY_CHECK_RELATIVE = ".planning/orch/roles/check_family.py";
 const REVIEW_SNAPSHOT_RELATIVE = ".planning/orch/roles/review_snapshot.py";
+const BUILD_BRIEF_RELATIVE = ".planning/orch/roles/build_brief.py";
 /** The merge runs the package's check battery twice, so it gets a long bound. */
 const MERGE_BACK_MS = 30 * 60_000;
 const RELAY_LIB_RELATIVE = ".planning/orch/relay-lib.sh";
@@ -457,13 +459,18 @@ export default function (pi: ExtensionAPI) {
     promptSnippet: "Start a worker on its role's assigned model and arm a completion relay",
     promptGuidelines: [
       "Use orch_dispatch instead of hand-typing 'herdr agent start' so the worker always runs the model its role is assigned; never pass a model yourself.",
-      "Give orch_dispatch a role, an agent name, a brief file path, and the report path plus settle marker the relay should watch.",
+      "Give orch_dispatch a role, an agent name, the report path plus settle marker the relay should watch, and either a package id (implementation and reviewer: the brief is built from the package file) or a brief file path (other roles).",
       "A relay only reports; use orch_status to read a worker's real state and model, and orch_stop to retire it.",
     ],
     parameters: Type.Object({
       role: StringEnum(ROLES),
       agent: Type.String({ description: "Unique agent name, [a-z][a-z0-9_-]{0,31}" }),
-      briefPath: Type.String({ description: "Path to the brief file whose contents are submitted" }),
+      briefPath: Type.Optional(
+        Type.String({
+          description:
+            "Path to the brief file whose contents are submitted. Only for roles other than implementation and reviewer, whose brief is built from the package file.",
+        }),
+      ),
       reportPath: Type.String({ description: "Report the relay waits for" }),
       marker: Type.String({ description: "Marker string that must appear in that report" }),
       relayTask: Type.String({ description: "Relay TASK name, e.g. T9-B-R2-REVIEW" }),
@@ -477,8 +484,14 @@ export default function (pi: ExtensionAPI) {
       package: Type.Optional(
         Type.String({
           description:
-            "Package id (.planning/ledger/<id>.package.yaml). Required for the reviewer role: dispatch checks the model families for HIGH risk and records the tree before the review.",
+            "Package id (.planning/ledger/<id>.package.yaml). Required for implementation and reviewer: the brief is built from it, and for a review dispatch checks the model families for HIGH risk and records the tree before the review.",
         }),
+      ),
+      fixCycle: Type.Optional(
+        Type.Number({ description: "Implementation only: the fix cycle number (1-3); needs findings" }),
+      ),
+      findings: Type.Optional(
+        Type.String({ description: "Path to the recorded findings, for a fix cycle or a re-review" }),
       ),
       pane: Type.Optional(Type.String({ description: "Existing shell pane; omit to create a tab" })),
       tabLabel: Type.Optional(Type.String({ description: "Tab label when creating a tab" })),
@@ -499,16 +512,31 @@ export default function (pi: ExtensionAPI) {
         const tabCheck = validateTabLabel(params.tabLabel);
         if (!tabCheck.ok) throw new Error(`refused: ${tabCheck.reason}`);
       }
+      const plan = briefPlan(params);
+      if ("error" in plan) throw new Error(plan.error);
       const route = await routeFor(pi, cwd, params.role);
-      const skills = await skillsFor(pi, cwd, params.role);
+      let skills: string[];
+      let briefPath: string;
+      if (plan.build) {
+        // Implementation and review briefs are built from the package file and the
+        // deliver-task fragments; the build also picks the skills to attach.
+        const built = await runHelper(ctx, BUILD_BRIEF_RELATIVE, plan.args);
+        if (built.code !== 0) throw new Error(`refused: ${(built.stderr || built.stdout).trim() || "brief build failed"}`);
+        const result = asJson(built.stdout);
+        if (!result?.brief || !Array.isArray(result.skills)) throw new Error(`build_brief gave no brief: ${built.stdout.trim()}`);
+        briefPath = result.brief;
+        skills = result.skills;
+      } else {
+        briefPath = absolute(cwd, params.briefPath!);
+        skills = await skillsFor(pi, cwd, params.role);
+      }
       await assertProviderReady(pi, route.provider, route.model);
 
       // A review is tied to a package: its risk decides the family rule, and the tree is
       // recorded now so orch_check_review can prove the reviewer changed nothing.
       let snapshotPath: string | undefined;
       if (params.role === "reviewer") {
-        const pkg = params.package?.trim();
-        if (!pkg) throw new Error("refused: a reviewer dispatch needs package (the package id under review)");
+        const pkg = params.package!.trim();
         const family = await runHelper(ctx, FAMILY_CHECK_RELATIVE, [pkg], undefined, [join(cwd, ROUTING_RELATIVE)]);
         if (family.code !== 0) throw new Error(`refused: ${(family.stderr || family.stdout).trim()}`);
         mkdirSync(relayDir(cwd), { recursive: true });
@@ -517,7 +545,6 @@ export default function (pi: ExtensionAPI) {
         if (taken.code !== 0) throw new Error(`refused: could not record the tree before review: ${(taken.stderr || taken.stdout).trim()}`);
       }
 
-      const briefPath = absolute(cwd, params.briefPath);
       if (!existsSync(briefPath)) throw new Error(`brief not found: ${briefPath}`);
       const briefBytes = statSync(briefPath).size;
       if (briefBytes > MAX_BRIEF_BYTES) {

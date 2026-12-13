@@ -17,7 +17,7 @@ This lifecycle is the Full delivery weight (`house-rules`, Classify and route, D
 
 ## Plan
 
-The Planner is required under `house-rules`, Classify and route. Authorship and defective-direct-brief rework follow Briefs below. The Orchestrator supplies intent and evidence pointers; the checklist is `.planning/orch/skills/deliver-task/templates/brief-rules.md`.
+The Planner is required under `house-rules`, Classify and route. Authorship and defective-package rework follow Briefs below. The Orchestrator supplies intent and evidence pointers.
 
 The planner partitions the settled specification (`.planning/specs`, produced by the decision workflow) into acceptance packages (Plan, step 1): each package the smallest slice that is independently useful, testable, and reviewable — small enough for the assigned executor route to deliver, big enough to be worth a review. Executor capability constrains package granularity only, not acceptance criteria, risk tier, or evidence. Where granularity and risk conflict, risk and the settled spec win. It never lowers the acceptance bar, which is fixed by the settled spec. The planner records the breakdown in a plan report (working artifact under the reports convention, cross-linked by ID; never canonical), surfaces spec doubt instead of improvising, and never redesigns.
 
@@ -35,19 +35,21 @@ The planner partitions the settled specification (`.planning/specs`, produced by
 
 ## Briefs
 
-This section governs execution-lane task briefs and review briefs. It does not change the Planner-brief template (Orchestrator to Planner) or decision-side briefs. `.planning/orch/skills/deliver-task/templates/brief-rules.md` is the single checklist: required items, explicit skill ids (resolved at launch; no auto-discovery), and the forbidden list. Templates: `.planning/orch/skills/deliver-task/templates/task-brief.md` and `review-brief.md`.
+Workers do not read this skill. `orch_dispatch` builds each implementation and review brief from the package file and the worker text in `fragments/`: the package fields first, then `fragments/implementation.md` (with `fragments/implementation-fix.md` in a fix cycle) or `fragments/review.md` (with `fragments/review-full.md` for HIGH risk). Nobody hand-writes a task or review brief; the Orchestrator writes the package file, and the build refuses a package with a missing or invalid field. This covers execution-lane briefs only; the Planner brief keeps its template (`templates/plan-brief.md`), and decision-side briefs are unchanged.
 
-**Authorship.** When the trigger in `house-rules`, Classify and route holds, the Planner authors the task brief and the review brief. Otherwise the Orchestrator authors a direct task brief and review brief, and may still call a Planner when a brief is hard to get right. Short duration or small effort never overrides the trigger. Direct briefs follow the same checklist; review briefs carry package variables only, never verdict language or expected findings.
+**Authorship.** When the trigger in `house-rules`, Classify and route holds, the Planner authors the package files, one per package, with the plan report. Otherwise the Orchestrator writes the package file directly, and may still call a Planner when the contract is hard to get right. Short duration or small effort never overrides the trigger.
 
-**Gate.** The Orchestrator checks a Planner-authored brief against `brief-rules.md`. It passes the brief or rejects it back to the Planner with a reason; it never rewrites it. For a direct brief, the Orchestrator checks its own brief against the same checklist before dispatch. This self-check is checklist conformance, not acceptance of the work. Independent review of the work is unchanged.
+**Gate.** Code checks a package file's fields and spec references when it is created and again when a brief is built. The Orchestrator still reads a Planner-authored package's objective and contract rows against the settled spec and passes it or rejects it back with a reason; it never rewrites it. For its own package, the same reading is a self-check before dispatch, not acceptance of the work.
 
-**Defective direct briefs.** The Orchestrator corrects a draft that fails the pre-dispatch self-check as part of drafting. If that failure shows the work is not clear and bounded, a Planner trigger holds and Classification and planning applies. A direct brief found deficient after it passed the self-check is not patched in place. The Orchestrator calls a Planner to intervene and rework it. The Orchestrator records the wrong judgment call to skip the Planner through its existing ledger responsibility (States and task ledger). An Executor's `BRIEF_REJECTED`, a Reviewer finding traced to the brief, or the Orchestrator's own later discovery can each start this path. The reworked brief is Planner-authored and must pass the Orchestrator gate above. Unresolved design returns to the decision workflow; Planner intervention never redesigns settled requirements. A brief defect never enters a correction-brief cycle.
+**Defective packages.** A package file is written once, so a deficient one is never patched in place. If the self-check shows the work is not clear and bounded, a Planner trigger holds. A direct package found deficient after dispatch goes to a Planner, who writes a new package id; the Orchestrator records the wrong call to skip the Planner in the ledger. An Executor's `BRIEF_REJECTED`, a Reviewer finding traced to the contract, or the Orchestrator's own discovery can each start this path. Unresolved design returns to the decision workflow, and a contract defect never enters a correction cycle.
 
-**Correction exception.** Task and review briefs are Planner-authored or direct; corrections reuse already-approved text. The Orchestrator fills the fixed `.planning/orch/skills/deliver-task/templates/fix-brief.md` with links only: the original task brief plus recorded findings/reproductions for the Executor, and the original review brief plus the same links for a fresh Reviewer in a revision cycle. It adds no new instructions, findings content, or scope. Human authorization boundaries, independent Executor/Reviewer review (and, for HIGH-risk work, family separation at dispatch) remain unchanged. No role, template, or approval gate is added.
+**Corrections.** A fix cycle is dispatched with the same package, the cycle number and the recorded findings: the built brief adds `fragments/implementation-fix.md` with the findings path, and nothing else. A re-review is built the same way with the findings path, which adds `fragments/review-recheck.md`. Human authorization boundaries, independent review and, for HIGH-risk work, family separation at dispatch are unchanged.
 
-Briefs stay concise: commands may be chosen within the authorized scope and recorded in the report; architecture is settled by the human-facing workflow. Before dispatch, the Orchestrator verifies baseline, scope, authorization, risk route, acceptance criteria, and provider readiness (Routing in the main document). For review dispatch, the brief follows `review-brief.md` (package id, branch + base — never a commit hash, diff range, declared/protected files, contract rows, risk, report/marker, the review skill id); `orch_dispatch` takes the package id for a review: for HIGH-risk work it refuses a reviewer route of the same model family as the implementation route, and it records the tree for `orch_check_review` (Review). Before a review is dispatched, `orch_check_handoff` must say ready (with `reReview` in a correction cycle). It checks the marker, the head commit named in the report, a clean worktree, an idle or gone executor, a claim per contract row, the spec coverage (below), that no test was weakened (Fix), that each `regression_test` fails on the base and passes on the branch, that only owned paths changed, and that no secret was added. Two things stay with the Orchestrator: the report raises no open contract doubt, and no revision cycle is running in that worktree.
+**Never in a package file:** routing, model, provider or family content; hand-typed commit hashes (the reviewer captures the commit itself, and a mismatch with the report is baseline drift); verdict language or expected findings; refusal authority on routing grounds; anything that overrides executor worktree isolation or reviewer read-only.
 
-**Package file.** Before dispatch, the Orchestrator creates `.planning/ledger/<ID>.package.yaml` once with `ledger_update`: `id`, `objective`, `risk`, `base`, `branch`, optional `worktree`, `owned_paths`, optional `protected_paths`, `contract` rows (`id`, `claim`, `evidence`), `checks` (the battery), `report`, and optional `executor`, `route` and `skills`. A contract row for a bug fix may carry `regression_test`, a command that must fail on the old code and pass on the new. Paths where tests may legitimately change are listed in `tests_may_change`. It also names the spec sections the package implements, in `specs` (`.planning/specs/<file>.md#<heading>`), or says why there are none, in `specs_none`; a package file without one of them is refused. The handoff check and the merge read it. A change of contract is a new package id, not an edit.
+Briefs stay concise: commands may be chosen within the authorized scope and recorded in the report; architecture is settled by the human-facing workflow. Before dispatch, the Orchestrator verifies baseline, scope, authorization, risk route, acceptance criteria, and provider readiness (Routing in the main document). `orch_dispatch` takes the package id for every implementation and review dispatch; for a review for HIGH-risk work it refuses a reviewer route of the same model family as the implementation route, and it records the tree for `orch_check_review` (Review). Before a review is dispatched, `orch_check_handoff` must say ready (with `reReview` in a correction cycle). It checks the marker, the head commit named in the report, a clean worktree, an idle or gone executor, a claim per contract row, the spec coverage (below), that no test was weakened (Fix), that each `regression_test` fails on the base and passes on the branch, that only owned paths changed, and that no secret was added. Two things stay with the Orchestrator: the report raises no open contract doubt, and no revision cycle is running in that worktree.
+
+**Package file.** Before dispatch, the Orchestrator creates `.planning/ledger/<ID>.package.yaml` once with `ledger_update`: `id`, `objective`, `risk`, `base`, `branch`, optional `worktree`, `owned_paths`, optional `protected_paths`, `contract` rows (`id`, `claim`, `evidence`), `checks` (the battery), `report`, and optional `executor`, `route` and `skills` (which may only narrow the executor card's skill list). A contract row for a bug fix may carry `regression_test`, a command that must fail on the old code and pass on the new. Paths where tests may legitimately change are listed in `tests_may_change`. It also names the spec sections the package implements, in `specs` (`.planning/specs/<file>.md#<heading>`), or says why there are none, in `specs_none`; a package file without one of them is refused. The handoff check and the merge read it. A change of contract is a new package id, not an edit.
 
 **Spec coverage.** Every executor report has a `Spec coverage` section. For each section named in `specs` it lists the requirements the change touches and the evidence for each (test, command, `path:line`). The handoff check refuses a report whose section does not name every cited spec section, or a cited section that does not exist. The contract rows come from those sections; a requirement in a cited section that no row covers is a brief defect, found by the reviewer on Full work (step 6).
 
@@ -69,68 +71,9 @@ Findings that require repository code or live/cluster/network action become exec
 
 **Step 5. Dispatch one fresh Independent Reviewer**, for the package (independence: main document), using the reviewer route current at dispatch time, not an assumed permanent model. Dispatch it with the package id; when it completes, `orch_check_review` must say the tree is unchanged before the verdict counts.
 
-**Step 6. Reviewer authority.** The reviewer may block only for: package-required behavior or tests; writable/owned files; explicitly protected files; authorization or prohibited-action violations; an unexpected file clearly attributable to the package; a flagged executor assumption that breaks requirements; a requirement in a section named in the package's `specs` that the code does not meet or that no contract row covers (the reviewer reads those sections, not only the contract rows); or a blocking complexity/maintainability finding (step 7). Unrelated historical or pre-existing dirty-file differences are nonblocking observations. The reviewer reports PASS or FAIL to the Orchestrator.
+**Steps 6 and 7. Reviewer authority and the simplicity bar.** What a reviewer may block on, the simplicity and maintainability bar, the evidence rules, the finding classes and the review file are worker text in `fragments/review.md`, with the RC1–RC12 criteria for HIGH risk in `fragments/review-full.md`. The Orchestrator judges a review against them, from the review file alone. "Step-7 findings" in this skill and the others mean findings that meet the simplicity bar there: concrete code evidence, a tangible cost, and a materially simpler alternative.
 
-**Step 7. Simplicity and maintainability assessment.** The reviewer independently assesses simplicity, maintainability, comprehensibility, and unnecessary overengineering — including whether a materially simpler in-scope solution could satisfy the same requirements without weakening safety or correctness, and whether passing tests prove the required behavior. A blocking complexity/maintainability finding must cite concrete code or design evidence, a tangible maintenance, testability, or reliability cost, and a materially simpler alternative or a clear simplification direction; style preference or merely different implementation taste is nonblocking. Findings stay proportionate to the evidence and never motivate unsafe minimalism, scope changes, architectural redesign, or speculative rewrites outside the package. "Step-7 findings" and "the step-7 bar" in this skill and the other skill documents mean findings meeting this bar.
-
-**Step 8. Insufficient verdicts.** If the reviewer cannot produce a reliable verdict, or identifies a capability gap shown by the work itself, it reports `REVIEW_INSUFFICIENT` with the required capability and stops; it never reroutes or silently substitutes a model. The Orchestrator may then make one replacement assignment only if it stays within an existing route. Any change of route, provider, or model family is a routing change for the human. `REVIEW_INSUFFICIENT` is never a refusal on routing, model, provider, or family grounds. A rejected brief returns to the Orchestrator with the Executor's `BRIEF_REJECTED` marker (defined in Markers (Executor) below). A defective direct brief follows Briefs, Defective direct briefs above, not a correction cycle. Spec doubt goes to the Planner spec-doubt session; a genuinely new decision goes to the Question Pool. A rejected brief is never a `HANDOFF_FAILED`, never silently substituted.
-
-### Reviewer standing rules
-
-#### Evidence and review boundary (snapshot rules — authoritative statement)
-
-1. Default to the executor's existing isolated worktree read-only or a `git archive` copy under `mktemp`; never create a worktree. The header names which review location is used. Review the package's committed/owned range, not "the whole tree".
-2. The review brief names branch + base, never a commit hash. Run `git rev-parse` for the reviewed commit and record it in the RC1 header; the Orchestrator compares it with the implementation report and a mismatch stops the work as baseline drift.
-3. The harness proves non-modification: `orch_dispatch` records `HEAD`, status and file hashes before the review, and `orch_check_review` compares them after. The reviewer does not write this proof; it only keeps to the rules below.
-4. Run tests with cache writing suppressed (for example, `python -B`) or on a copy. Keep probes and scratch work under `mktemp`; leave no `__pycache__` or artifact residue in the reviewed tree.
-5. A shared-tree review is an exception: say so in the header, prove only the declared file set, and list differences elsewhere without judging them. The review file is the sole write into the repository; scratch work lives under `mktemp`.
-
-#### Findings — required classes and fields
-
-Split findings into **BLOCKING**, **NON-BLOCKING**, and **CONTRACT-DEFECT**. Keep contract defects (the contract itself is impossible or inconsistent) in their own class, never as a conditional verdict.
-
-- A runtime/contract defect identifies reachable input or state, the code path, and the violated behavior. A passing suite does not disprove an untested path.
-- A structural regression identifies a present ownership, coupling, or complexity cost. No runtime crash is required. Cite code, show the concrete cost, and check the strongest counterargument. It is blocking only when the simplicity/maintainability bar above is met: concrete evidence, tangible maintenance/testability cost, and a materially simpler alternative. Style taste is never blocking.
-- An optional design opportunity has uncertain payoff and is always non-blocking; never disguise it as a defect.
-
-Every finding carries `origin` (introduced | worsened | pre_existing | unknown), `confidence` (supported | needs_verification), blocking yes/no, file:line, and the smallest useful fix. Structural findings also state "what NOT to change" when there is over-refactor risk. A finding that cites no contract item is NON-BLOCKING; out-of-scope observations are observations only.
-
-For structural findings, give this chain in order: (1) observation — the concrete relationship, not a smell name; (2) cost — what becomes harder to change/test/operate; (3) context — nearby owners, callers, project constraints; (4) counterargument — the best reason the current design is justified, tested; (5) smallest fix — local change + its trade-off.
-
-#### Review duties beyond re-running tests
-
-1. **Re-run acceptance suites independently**; record exact commands + results. Redo at least one destructive probe on a temp copy.
-2. **Test-adequacy challenge:** for each acceptance test, ask "would this test still pass if the required behavior were removed?" Prove non-unique pins by disabling only the mechanism under test.
-3. **Doc-vs-code honesty:** every claim in the package's docs/reports is checked against an actual code anchor; overclaims are findings.
-4. **Simplicity/maintainability:** assess against the bar above.
-5. **Preserve guards:** before calling any check/guard unnecessary, you must examine writers, failure modes, and concurrency. Uncertain = leave it and note why.
-
-No fixed finding quota. A clean change is a valid outcome — do not manufacture findings to appear thorough.
-
-#### Standard review (the default)
-
-A short review file is enough when the work is not HIGH risk: the reviewed commit and base, one line per contract item with PASS, FAIL or NOT-VERIFIED and how it was checked, any BLOCKING findings with a reproduction, what was not inspected, and the end marker. The duties above still apply; the long criteria below do not. Use them when the risk is HIGH or the brief asks for them.
-
-#### Review-output acceptance criteria (RC1–RC12) — HIGH risk, or when the brief asks
-
-For these reviews the review file must satisfy every criterion below. The Orchestrator checks them from the review file alone, without redoing the review.
-
-- **RC1 — Header and scope:** name the reviewed commit (from your own `git rev-parse` capture) and base, diff range, contract path, and declared file set, separating owned from protected files. All fields are present.
-- **RC2 — Contract rows:** include the complete contract-item inventory (identifiers and concise item text) and its count, with one row per item and status exactly PASS, FAIL, or NOT-VERIFIED. The row count equals the inventory count.
-- **RC3 — Evidence labels:** label every row's evidence either "reproduced" with the command, exit code, and result line, or "read from the executor report" with a report location. A pre-existing-test citation also states how that test exercises the delivered path.
-- **RC4 — Guard or redundancy receipt:** a "guard exists" or "redundant" claim includes a mutation or distinguishing-input receipt and shows the red result.
-- **RC5 — Finding classes and fields:** separate BLOCKING, NON-BLOCKING, and CONTRACT-DEFECT findings per the Findings section. Each finding has origin, file:line, and smallest fix; contract defects are their own class and are never phrased as a conditional verdict.
-- **RC6 — Blocking evidence:** each BLOCKING finding names the contract item row it breaks and includes a reproduction. Findings that cite no contract item are NON-BLOCKING; out-of-scope observations are observations only.
-- **RC7 — Integrity line:** state whether you looked for test weakening, hard-coding or special-casing of a test, and bypassed guards, and state specifically what you found.
-- **RC8 — Verdict and marker:** PASS only when every row passes and there are zero BLOCKING findings; FAIL when there is at least one BLOCKING finding. The verdict matches the rows and finding classes. The last line is exactly the `REVIEW_COMPLETE` verdict marker, with the casing and form defined below; when RC12 applies, the last line is the defined `REVIEW_INSUFFICIENT` marker instead.
-- **RC9 — Review location:** name where the review ran. The before-and-after proof is taken by the harness (`orch_check_review`), not written here.
-- **RC10 — Coverage gaps:** state what was not inspected and why. Partial coverage with no findings is not a clean review.
-- **RC11 — Simplicity and maintainability:** assess per the bar above and the review skill's Mode A, ordered by risk. "None found" is valid. Every simplicity/maintainability finding cites code.
-- **RC12 — Insufficient review:** if a row cannot be filled because of a real reviewer limit — a capability gap shown by the work itself, or provider outage — name the missing item and reason and end with `REVIEW_INSUFFICIENT`, not a thin PASS or FAIL. Never use it as a refusal on routing, model, provider, or family grounds. Do not use it for work that is not ready for review; that goes to the Orchestrator.
-
-#### Report sections (full reviews)
-
-Verdict (PASS/FAIL + what the verdict does/doesn't cover) · header and snapshot identity · contract-item rows · command battery with results · findings by required class · integrity line · **coverage gaps: what you did NOT inspect and why** (partial coverage + empty findings is NOT a clean review) · risks · blocked-check (no credentials/network/cluster/Git actions). Attribute old bugs found in touched code as `pre_existing`, not as the change's fault.
+**Step 8. Insufficient verdicts.** A reviewer that cannot reach a reliable verdict reports `REVIEW_INSUFFICIENT` and stops. The Orchestrator may then make one replacement assignment only if it stays within an existing route. Any change of route, provider, or model family is a routing change for the human. `REVIEW_INSUFFICIENT` is never a refusal on routing, model, provider, or family grounds. A rejected brief returns with the Executor's `BRIEF_REJECTED` and follows Briefs, Defective packages, not a correction cycle. Spec doubt goes to the Planner spec-doubt session; a genuinely new decision goes to the Question Pool. A rejected brief is never a `HANDOFF_FAILED`, never silently substituted.
 
 ## Fix
 
@@ -139,7 +82,7 @@ Verdict (PASS/FAIL + what the verdict does/doesn't cover) · header and snapshot
 - **Evidence gate, not an assurance.** Before any cycle the Orchestrator records a reproduction of each blocking finding: the exact command and its output, the failing test, a hash or diff, or the concrete `path:line` relationship. A finding with no recorded reproduction is not actionable and triggers no revision. The gate leaves an artifact, not a claim — this is the primary control against acting on a false positive.
 - **Only objective findings may start a cycle:** a failing test, a violated invariant, a scope or authorization violation, a missing required evidence item, or a step-7 complexity finding that already meets the evidence bar. Taste, style preference, and "I would have written it differently" are recorded as NON-BLOCKING and never trigger a cycle.
 - **Deterministic evidence first.** Machine-checkable proof (test result, hash, diff, scope check) is required wherever it exists. LLM judgment is used only for genuinely subjective calls, which default to non-blocking.
-- One cycle = one fresh implementation assignment fixing only the recorded blocking findings, dispatched via `.planning/orch/skills/deliver-task/templates/fix-brief.md` (Orchestrator-filled, links only), followed by a re-run of each recorded reproduction. A fresh independent review per Review above follows only when the risk is HIGH or a finding could not be reproduced mechanically; otherwise the passing reproductions plus the repository checks are the final check.
+- One cycle = one fresh implementation assignment fixing only the recorded blocking findings, dispatched with the package id and the findings path (Briefs, Corrections), followed by a re-run of each recorded reproduction. A fresh independent review per Review above follows only when the risk is HIGH or a finding could not be reproduced mechanically; otherwise the passing reproductions plus the repository checks are the final check.
 - **No test weakening.** A revision may never delete, skip, or relax a test, assertion, or invariant to make a failure disappear. The handoff check refuses deleted tests, new skip or focus markers, and lost assertions outside `tests_may_change`; a test change it lets through is still a review concern.
 - The loop is capped at **three revision cycles per package**: each cycle is a `## Fix cycle <n>` ledger section, and `ledger_update` refuses a fourth. The cap is a safety bound, not a target.
 - A revision addresses only the recorded blocking findings and their direct consequences; it never widens scope. NON-BLOCKING findings are recorded, not fixed in the loop.
@@ -173,28 +116,17 @@ Execution states: `PLANNING` (when Planner work is needed; see `house-rules`, Cl
 
 The markers each role emits are below.
 
-### Executor (implementation)
+### Executor and Reviewer
 
-Every Executor report ends with exactly one marker defined here.
-
-- `IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>` only when every contract item is implemented, committed, and reported, the report's Spec coverage section covers every cited spec section (Briefs), and nothing is blocked.
-- `IMPLEMENTATION_BLOCKED: <ID> REASON=<reason> REPORT=<path>` when implementation has started but cannot be completed.
-- `BRIEF_REJECTED: <ID> REASON=<reason> REPORT=<path>` for a contradictory or unimplementable brief, with evidence in the report.
-
-A blocked or rejected report must never end with the ready marker.
-
-The final message of the Executor's turn is what the Orchestrator receives. Its first line is the exact marker line, and the message is the report or a summary pointing to the report file at the brief's report path. The report file may end with the same marker, but the marker never appears only in the file. If the Executor is blocked or has a question, it ends the turn with a final message that says so; it never stops silently.
-
-### Reviewer
+Their markers and final-message rules are worker text, in `fragments/implementation.md` and `fragments/review.md`:
 
 ```text
+IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>
+IMPLEMENTATION_BLOCKED: <ID> REASON=<reason> REPORT=<path>
+BRIEF_REJECTED: <ID> REASON=<reason> REPORT=<path>
 REVIEW_COMPLETE: <ID> RESULT=<PASS|FAIL> REPORT=<path>
 REVIEW_INSUFFICIENT: <ID> REQUIRED_CAPABILITY=<capability> REASON=<reason> REPORT=<path>
 ```
-
-`REVIEW_INSUFFICIENT` marks a capability gap shown by the work itself (RC12), never a refusal on routing or model grounds.
-
-The review file still ends with its marker (RC8). After writing it, the reviewer ends its turn with a final message whose first line is the same exact marker line, followed by a short summary pointing to the review file; the Orchestrator receives that message, so the marker never appears only in the file. If the reviewer is blocked or has a question, it ends the turn with a final message that says so; it never stops silently.
 
 ### Planner (planning)
 

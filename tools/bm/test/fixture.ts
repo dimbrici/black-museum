@@ -40,6 +40,7 @@ export const FIXTURE_TREE: Record<string, FixtureFile> = {
   'framework/helpers/check_family.py': { content: 'print("family")\n' },
   'framework/helpers/review_snapshot.py': { content: 'print("snapshot")\n' },
   'framework/helpers/merge_package.py': { content: 'print("merge")\n' },
+  'framework/helpers/build_brief.py': { content: 'print("brief")\n' },
   'framework/helpers/relay-lib.sh': { content: '#!/bin/sh\nrelay() { :; }\n', mode: 0o755 },
   'framework/helpers/relay-template.sh': { content: '#!/bin/sh\ntemplate() { :; }\n', mode: 0o755 },
   'README.md': { content: '# readme\n' },
@@ -372,6 +373,7 @@ export const ROUTING_FILE = '.planning/orch/roles/models.yaml';
 // (the routing seed and the record are asserted separately because both are
 // special-cased).
 export const EXPECTED_INSTALLED = [
+  '.planning/orch/roles/build_brief.py',
   '.planning/orch/roles/check_family.py',
   '.planning/orch/roles/check_report.py',
   '.planning/orch/roles/executor.md',

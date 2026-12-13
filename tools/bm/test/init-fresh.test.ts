@@ -105,7 +105,7 @@ test('init: the run explains itself before writing, and a repeat run changes not
 
     const second = runCli(repoArgs('init', project, framework.repo), cliEnv(os.tmpdir()));
     assert.equal(second.code, 0, second.stdout);
-    assert.match(second.stdout, /^init: 0 written, 15 unchanged, 0 retired /m);
+    assert.match(second.stdout, /^init: 0 written, 16 unchanged, 0 retired /m);
     assert.equal(fs.readFileSync(path.join(project, INIT_RECORD), 'utf8'), recordBytes);
   } finally {
     cleanup(root);
