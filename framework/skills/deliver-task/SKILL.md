@@ -13,7 +13,7 @@ This skill defines the Architect's work with the Planner and execution packages.
 Standalone, non-feature refactors — large one-time structural changes not triggered by a feature — follow the Refactor variant below, which reuses this lifecycle's roles, review contract,
 ledger, and correction loop.
 
-This lifecycle is the Full delivery weight (`house-rules`, Classify and route, Delivery weight). Light work skips it: one worker does the task and tests plus the repository checks are the proof.
+This lifecycle is the Full delivery weight (`house-rules`, Classify and route, Delivery weight). Light work skips it: one worker does the task and tests plus the repository checks are the proof. Light work goes from `IMPLEMENTING` straight to `ACCEPTED`: the Orchestrator accepts it on the worker's report once the tests and repository checks named there have passed, and the ledger links that report as the evidence.
 
 ## Plan
 
@@ -169,7 +169,7 @@ Repeated failure, a design/scope change, or newly exposed ambiguity escalates to
 
 ## States and task ledger
 
-Execution states: `PLANNING` (when Planner work is needed; see `house-rules`, Classify and route, and Briefs above), `READY`, `AUTHORIZED`, `IMPLEMENTING`, `READY_FOR_REVIEW`, `REVIEWING`, `ACCEPTED`, `AWAITING_INTEGRATION` (accepted, worktree branch not yet merged — the resting state of a `pending` merge), `INTEGRATED` (step 11 done), `BLOCKED`, `ESCALATED`. `ACCEPTED` alone is not a finished package: a worktree package is finished only at `INTEGRATED`. The Orchestrator keeps a lean task ledger in `.planning/ledger` — package, state, date, report link — recording every package state transition through to `INTEGRATED` (a worktree package is finished there, not at `ACCEPTED`). Only the Orchestrator writes it; all other roles read. It sits alongside the decision log and the spec artifact (`.planning/decisions`, `.planning/specs`) and never amends them. Decision-item transitions are recorded in the same ledger by item ID (decision doc, States).
+Execution states: `PLANNING` (when Planner work is needed; see `house-rules`, Classify and route, and Briefs above), `READY`, `AUTHORIZED`, `IMPLEMENTING`, `READY_FOR_REVIEW`, `REVIEWING`, `ACCEPTED`, `AWAITING_INTEGRATION` (accepted, worktree branch not yet merged — the resting state of a `pending` merge), `INTEGRATED` (step 11 done), `BLOCKED`, `ESCALATED`. Light work never enters `READY_FOR_REVIEW` or `REVIEWING` (see the top of this skill). `ACCEPTED` alone is not a finished package: a worktree package is finished only at `INTEGRATED`. The Orchestrator keeps a lean task ledger in `.planning/ledger` — package, state, date, report link — recording every package state transition through to `INTEGRATED` (a worktree package is finished there, not at `ACCEPTED`). Only the Orchestrator writes it; all other roles read. It sits alongside the decision log and the spec artifact (`.planning/decisions`, `.planning/specs`) and never amends them. Decision-item transitions are recorded in the same ledger by item ID (decision doc, States).
 
 ## Markers
 
@@ -247,8 +247,8 @@ is introduced.
 2. **Gate.** The complexity gate in `code-factory` (`references/anti-overengineering.md`) reviews the plan and may REJECT it. Reject speculative, architecture-
    cosplay, or non-measurable refactors; a refactor that cannot state a measurable simplification does not
    proceed.
-3. **Authorize.** The human authorizes the refactor scope (owned paths) before any edit. A large refactor is
-   HIGH consequence by default. Initiation is a human call.
+3. **Authorize.** The human authorizes the refactor scope (owned paths) before any edit. Its risk is
+   classified like any other work (`house-rules`, Risk): size alone does not make it HIGH. Initiation is a human call.
 4. **Capture the baseline.** Record the baseline commit and a byte-identical `git status`, the full validation
    battery and its current result, and golden output for any behavior not covered by tests. This is the
    reference the whole refactor is measured against. (`refactor-code` pre-flight requires the same; where running tests is authorized, `measure-code` records
@@ -265,7 +265,7 @@ is introduced.
    checkout, and the final slice reproduces the captured baseline behavior (differential or golden evidence)
    — not merely passing targeted tests. A green run must never be obtained by weakening, skipping, deleting,
    or relaxing a test: behavior preservation is proved against the captured baseline, not an edited test.
-8. **Acceptance and merge.** A PASS completes the slice. Merge-back is an authorized Git action in a recorded
+8. **Acceptance and merge.** The final review's PASS completes the refactor (each slice's PASS, when the risk is HIGH). Merge-back is an authorized Git action in a recorded
    order, never an Orchestrator action, exactly as for worktree execution.
 
 ### Failure and rollback
