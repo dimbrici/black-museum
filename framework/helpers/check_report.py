@@ -22,6 +22,17 @@ Checks:
             the report has a "Spec coverage" heading whose section (up to the
             next heading of the same or higher level) mentions every ref: the
             heading text, or the path when there is none
+  tests-kept
+            the branch diff does not delete test files (test_*.py, *_test.py,
+            *_test.go, *.test.*, *.spec.*, or any tests/, test/, __tests__/
+            path), add skip/xfail/only markers on any added line, or remove
+            more assertion lines than it adds in a test file. Paths matching
+            the package's tests_may_change globs are exempt.
+  regression
+            (only when a contract row has regression_test) for each such row
+            the command, run in the base tree plus the branch's added or
+            changed test files, must fail; run in the branch head tree it
+            must pass. 600s limit per run.
   owned     every file changed on branch (base...branch) is owned and not protected
   secrets   no added secret file, no added line holding a secret (file:line only)
   re-review (only with --re-review) the report has an "Addressed findings" heading
@@ -31,8 +42,10 @@ Checks:
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import package_file
@@ -207,6 +220,149 @@ def delta_files(pkg, repo):
     return [l for l in res.stdout.splitlines() if l]
 
 
+TEST_NAME_RE = re.compile(r"(^test_.*\.py|_test\.py|_test\.go|\.test\.[^/]*|\.spec\.[^/]*)\Z")
+TEST_DIRS = ("tests", "test", "__tests__")
+SKIP_RE = re.compile(
+    r"@pytest\.mark\.skip|@pytest\.mark\.xfail|pytest\.skip\(|@unittest\.skip|self\.skipTest\("
+    r"|(?<![\w.])(?:it|test|describe|t)\.skip\(|(?<![\w.])x(?:it|describe)\("
+    r"|@Disabled|#\[ignore\]|\.only\("
+)
+ASSERT_TOKENS = ("assert", "expect(", "self.assert", "t.equal", "t.ok")
+RUN_TIMEOUT = 600
+
+
+def is_test_path(path):
+    parts = path.split("/")
+    return bool(TEST_NAME_RE.search(parts[-1])) or any(d in TEST_DIRS for d in parts[:-1])
+
+
+def _diff_lines(pkg, repo):
+    """Yield (path, lineno, sign, text) for each added or removed line."""
+    diff = git(repo, "diff", "-U0", "--no-color", "--no-renames", f"{pkg['base']}...{pkg['branch']}")
+    if diff.returncode != 0:
+        return None
+    out, cur, old, new = [], None, 0, 0
+    for line in diff.stdout.splitlines():
+        if line.startswith(("+++ b/", "--- a/")):
+            cur = line[6:]
+        elif line.startswith("@@"):
+            m = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", line)
+            old, new = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+        elif line.startswith("+") and cur:
+            out.append((cur, new, "+", line[1:]))
+            new += 1
+        elif line.startswith("-") and cur:
+            out.append((cur, old, "-", line[1:]))
+            old += 1
+    return out
+
+
+def _name_status(pkg, repo):
+    res = git(repo, "diff", "--name-status", "--no-renames", f"{pkg['base']}...{pkg['branch']}")
+    if res.returncode != 0:
+        return None
+    rows = []
+    for line in res.stdout.splitlines():
+        status, _, path = line.partition("\t")
+        if path:
+            rows.append((status[:1], path))
+    return rows
+
+
+def check_tests_kept(pkg, repo):
+    rows = _name_status(pkg, repo)
+    lines = _diff_lines(pkg, repo)
+    if rows is None or lines is None:
+        return False, f"cannot diff {pkg['base']}...{pkg['branch']}"
+    exempt = pkg.get("tests_may_change") or []
+    hits = []
+    for status, path in rows:
+        if status == "D" and is_test_path(path) and not package_file.owns(exempt, path):
+            hits.append(f"{path} (deleted test)")
+    removed, added = {}, {}
+    for path, lineno, sign, text in lines:
+        if package_file.owns(exempt, path):
+            continue
+        if sign == "+" and SKIP_RE.search(text):
+            hits.append(f"{path}:{lineno} (skip marker)")
+        if is_test_path(path) and any(tok in text for tok in ASSERT_TOKENS):
+            counts = added if sign == "+" else removed
+            counts[path] = counts.get(path, 0) + 1
+    for path in sorted(removed):
+        if removed[path] > added.get(path, 0):
+            hits.append(f"{path} (assertions removed: {removed[path]}, added: {added.get(path, 0)})")
+    if hits:
+        return False, "; ".join(hits)
+    return True, "no tests deleted, skipped or weakened"
+
+
+def _export(repo, rev, dest):
+    arc = subprocess.run(["git", "-C", repo, "archive", rev], capture_output=True, check=False)
+    if arc.returncode != 0:
+        return False
+    tar = subprocess.run(["tar", "-x", "-C", dest], input=arc.stdout, capture_output=True, check=False)
+    return tar.returncode == 0
+
+
+def _run_in(cmd, cwd):
+    try:
+        res = subprocess.run(["bash", "-c", cmd], cwd=cwd, capture_output=True, check=False, timeout=RUN_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return None
+    return res.returncode
+
+
+def _regression_row(pkg, repo, row, tests):
+    cmd = row["regression_test"]
+    sides = []
+    for side, rev, copy in (("base", pkg["base"], True), ("head", pkg["branch"], False)):
+        tmp = tempfile.mkdtemp(prefix="regression-")
+        try:
+            if not _export(repo, rev, tmp):
+                return f"{row['id']}: cannot export {rev}"
+            if copy:
+                for path in tests:
+                    blob = subprocess.run(
+                        ["git", "-C", repo, "show", f"{pkg['branch']}:{path}"], capture_output=True, check=False
+                    )
+                    if blob.returncode != 0:
+                        return f"{row['id']}: cannot read {path} from {pkg['branch']}"
+                    dest = os.path.join(tmp, path)
+                    os.makedirs(os.path.dirname(dest), exist_ok=True)
+                    with open(dest, "wb") as fh:
+                        fh.write(blob.stdout)
+            code = _run_in(cmd, tmp)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        if code is None:
+            return f"{row['id']}: timed out on {side}"
+        sides.append(code)
+    if sides[0] == 0:
+        return f"{row['id']}: passes on base, should fail"
+    if sides[1] != 0:
+        return f"{row['id']}: fails on head"
+    return None
+
+
+def check_regression(pkg, repo):
+    rows = _name_status(pkg, repo)
+    if rows is None:
+        return False, f"cannot diff {pkg['base']}...{pkg['branch']}"
+    tests = [p for st, p in rows if st in ("A", "M") and is_test_path(p)]
+    problems, good = [], []
+    for row in pkg["contract"]:
+        if not row.get("regression_test"):
+            continue
+        bad = _regression_row(pkg, repo, row, tests)
+        if bad:
+            problems.append(bad)
+        else:
+            good.append(f"{row['id']}: fails on base, passes on head")
+    if problems:
+        return False, "; ".join(problems)
+    return True, "; ".join(good)
+
+
 def check_owned(pkg, repo):
     files = delta_files(pkg, repo)
     if files is None:
@@ -278,6 +434,11 @@ def main(argv):
     results += [
         ("claims", check_claims(pkg, report_text)),
         ("specs", check_specs(pkg, repo, report_text)),
+        ("tests-kept", check_tests_kept(pkg, repo)),
+    ]
+    if any(row.get("regression_test") for row in pkg["contract"]):
+        results.append(("regression", check_regression(pkg, repo)))
+    results += [
         ("owned", check_owned(pkg, repo)),
         ("secrets", check_secrets(pkg, repo)),
     ]

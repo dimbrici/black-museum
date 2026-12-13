@@ -97,6 +97,21 @@ class PackageFileLoad(unittest.TestCase):
         self.assertTrue(any("skills" in p for p in probs))
         self.assertTrue(any("worktree" in p for p in probs))
 
+    def test_tests_may_change_and_regression_test(self):
+        base = BASE_PKG.format(id="T1", report="/r")
+        text = base.replace('evidence: "make test"}', 'evidence: "make test", regression_test: "make t"}')
+        pkg = package_file.load(self.path(text=text + "tests_may_change: [\"tests/old/**\"]\n"))
+        self.assertEqual(pkg["tests_may_change"], ["tests/old/**"])
+        self.assertEqual(pkg["contract"][0]["regression_test"], "make t")
+
+    def test_bad_tests_may_change_and_regression_test(self):
+        base = BASE_PKG.format(id="T1", report="/r")
+        probs = self.problems(base + "tests_may_change: tests/\n")
+        self.assertTrue(any("tests_may_change" in p for p in probs))
+        text = base.replace('evidence: "make test"}', 'evidence: "x", regression_test: 5}')
+        probs = self.problems(text)
+        self.assertTrue(any("regression_test" in p for p in probs))
+
     def spec_text(self, line):
         base = BASE_PKG.format(id="T1", report="/r")
         return re.sub(r"^specs:.*$", line, base, flags=re.MULTILINE)
