@@ -63,7 +63,7 @@ export REPO_ROOT
 # existing state keeps its legacy path).
 #
 # /tmp/orch is literal and NOT ${TMPDIR}: on macOS TMPDIR points into
-# /var/folders/..., while the Node side (extensions/lib/orch-home.mjs) builds its
+# /var/folders/..., while the relay's Node side builds its
 # path from the literal /tmp/orch. If the two disagreed, a relay would file its
 # inbox event where the Orchestrator's inbox watcher is not looking.
 if [ -z "${ORCH_HOME:-}" ] && [ -f "$REPO_ROOT/.planning/orch/orch-home" ]; then

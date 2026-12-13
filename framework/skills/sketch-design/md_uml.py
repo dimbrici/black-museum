@@ -8,13 +8,20 @@ adds one scanner, "framework", and hands the result to uml-viewer's own build():
   id      = <component>.<name>; component is the skill's `metadata.scope` (or `layer`) when declared,
             otherwise the file's directory under the root (skills, workflows, agents|roles, helpers)
   members = level-2 Markdown headings, YAML top-level keys, shell/Python functions,
-            and the files folded into a skill directory
+            exported TypeScript/JavaScript functions and constants, and the files folded
+            into a skill directory
+  code     = a .ts/.mjs file is a module like any other; a doc beside it with the same name
+            (watch.md next to watch.ts) joins the same module, and a `lib/` folder nests
+            under its parent (ext/lib/store.mjs is ext.lib.store)
   edge    = a literal reference to another module: its file name, `skills/<name>`,
             a back-ticked skill name, an entry of a role card's `skills:` list, or a role card
-            named by id (a back-ticked role id followed by "role card")
+            named by id (a back-ticked role id followed by "role card"), or a relative
+            import or `new URL("./x", import.meta.url)` in code. A file name that two
+            modules share (ledger.ts beside lib/ledger.ts) is ambiguous and is no reference
 
 Usage:
   python3 <sketch-design>/md_uml.py ROOT --uml-viewer DIR --policy P.json --out O.html [--ir IR.json] [--title T]
+      [--include DIR ...]   walk only these folders under ROOT
 """
 
 import argparse
@@ -22,7 +29,9 @@ import os
 import re
 import sys
 
-EXTS = (".md", ".yaml", ".yml", ".sh", ".py")
+EXTS = (".md", ".yaml", ".yml", ".sh", ".py", ".ts", ".mjs")
+CODE_EXTS = (".ts", ".mjs")
+NESTED_DIRS = ("templates", "legacy", "lib")
 SKIP_FILES = {"LICENSE", "README.md", "PROVENANCE.md"}
 
 
@@ -78,6 +87,9 @@ def members(rel, text):
         elif rel.endswith((".yaml", ".yml")):
             m = re.match(r"^([A-Za-z_][\w-]*):", ln)
             kind = "const"
+        elif rel.endswith(CODE_EXTS):
+            m = re.match(r"^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)", ln)
+            kind = "function"
         elif rel.endswith(".sh"):
             m = re.match(r"^([A-Za-z_][\w-]*)\s*\(\)\s*\{", ln)
             kind = "function"
@@ -99,12 +111,42 @@ class _Result:
         self.edges.append((src, dst))
 
 
+IMPORT_RE = re.compile(
+    r"""(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+|new\s+URL\(\s*)["'](\.{1,2}/[^"']+)["']""")
+
+
+CODE_TOKEN_RE = re.compile(
+    r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*.*?\*/""", re.DOTALL)
+
+
+def strip_comments(text):
+    """Code with its // and /* */ comments removed and its strings kept.
+
+    In code, a comment that names another file is a note, not a dependency; a string
+    that names it (an import, a path handed to spawn) is one. Prose files keep all text.
+    """
+    return CODE_TOKEN_RE.sub(lambda m: m.group(1) or "", text)
+
+
+def import_targets(rel, text):
+    """Repository-relative paths that a code file imports or resolves with a relative URL."""
+    here = os.path.dirname(rel)
+    return {os.path.normpath(os.path.join(here, spec)).replace(os.sep, "/")
+            for spec in IMPORT_RE.findall(text)}
+
+
 class _Walker:
-    def __init__(self, root):
+    def __init__(self, root, include=None):
         self.root = os.path.abspath(root)
+        self.include = include
 
     def files(self, exts):
-        for dirpath, dirnames, filenames in os.walk(self.root):
+        starts = [os.path.join(self.root, d) for d in self.include] if self.include else [self.root]
+        for start in starts:
+            yield from self._walk(start, exts)
+
+    def _walk(self, start, exts):
+        for dirpath, dirnames, filenames in os.walk(start):
             dirnames.sort()
             for fn in sorted(filenames):
                 if fn.endswith(exts):
@@ -112,7 +154,7 @@ class _Walker:
                     yield absf, os.path.relpath(absf, self.root)
 
 
-def scan(root, walker=None):
+def scan(root, walker=None, include=None):
     if SCANNERS_DIR:
         sys.path.insert(0, SCANNERS_DIR)
         import scanners  # uml-viewer's own module
@@ -121,15 +163,17 @@ def scan(root, walker=None):
     else:
         res = _Result()
     if walker is None:
-        walker = _Walker(root)
+        walker = _Walker(root, include)
     modules = {}  # module id -> {file, texts:[(rel,text)], stereotype}
     tokens = {}   # reference token -> module id
     roles = {}    # role id -> role card module id
+    by_path = {}  # repository-relative file path -> module id, for code imports
+    ambiguous = set()
 
     for absf, rel in walker.files(EXTS):
         rel = rel.replace(os.sep, "/")
         base = os.path.basename(rel)
-        if base in SKIP_FILES or "/evals/" in rel or "/tests/" in rel:
+        if base in SKIP_FILES or any(f"/{d}/" in "/" + rel for d in ("evals", "tests", "test")):
             continue
         with open(absf, encoding="utf-8", errors="replace") as fh:
             text = fh.read()
@@ -155,19 +199,28 @@ def scan(root, walker=None):
         fm = front_matter(text)
         comp = fm_value(fm, "scope") or fm_value(fm, "layer") or (parts[-2] if len(parts) > 1 else "root")
         sub = parts[-3] if len(parts) > 2 and parts[-3] not in ("framework",) else None
-        if sub and comp in ("templates", "legacy"):
+        if sub and comp in NESTED_DIRS:
             comp = sub + "." + comp
         name = slug(os.path.splitext(base)[0].replace("_AGENT", "").replace("_WORKFLOW", ""))
         mid = f"{comp}.{name}"
         stereo = {"agents": "role", "roles": "role", "workflows": "workflow", "helpers": "runtime"}.get(comp.split(".")[0])
         if ".templates" in comp or ".legacy" in comp:
             stereo = "template"
-        modules[mid] = {"file": rel, "texts": [(rel, text)], "stereotype": stereo, "name": name}
+        mod = modules.setdefault(mid, {"file": rel, "texts": [], "stereotype": stereo, "name": name})
+        mod["texts"].append((rel, text))
+        if rel.endswith(CODE_EXTS):
+            mod["file"] = rel  # the code, not its doc, is the module's main file
+        by_path[os.path.splitext(rel)[0]] = mid
+        by_path[rel] = mid
+        if tokens.get(base, mid) != mid:
+            ambiguous.add(base)
         tokens[base] = mid
         if stereo == "role":
             for rid in role_ids(name, text):
                 roles[rid] = mid
 
+    for base in ambiguous:
+        del tokens[base]
     tok_re = {t: re.compile(r"(?<![\w-])" + re.escape(t) + r"(?![\w-])") for t in tokens if t[0] != "\x00"}
     for mid, mod in modules.items():
         ops, seen = [], set()
@@ -176,11 +229,19 @@ def scan(root, walker=None):
                 ops.append({"name": rel.split("/", 2)[-1].split("/", 1)[-1], "line": 1, "kind": "const"})
             ops += [o for o in members(rel, text) if rel == mod["file"]]
             res.sources[rel] = text
+            if rel.endswith(CODE_EXTS):
+                text = strip_comments(text)
             for t, rx in tok_re.items():
                 tgt = tokens[t]
                 if tgt != mid and tgt not in seen and rx.search(text):
                     seen.add(tgt)
                     res.edge(mid, tgt)
+            if rel.endswith(CODE_EXTS):
+                for path in import_targets(rel, text):
+                    tgt = by_path.get(path) or by_path.get(os.path.splitext(path)[0])
+                    if tgt and tgt != mid and tgt not in seen:
+                        seen.add(tgt)
+                        res.edge(mid, tgt)
             for rid in role_refs(text):
                 tgt = roles.get(rid)
                 if tgt and tgt != mid and tgt not in seen:
@@ -210,12 +271,13 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--ir")
     ap.add_argument("--title")
+    ap.add_argument("--include", action="append", help="walk only this folder under ROOT (repeatable)")
     a = ap.parse_args()
     SCANNERS_DIR = os.path.join(os.path.abspath(a.uml_viewer), "scripts")
     sys.path.insert(0, SCANNERS_DIR)
     import scanners
     import uml
-    scanners.SCANNERS["framework"] = scan
+    scanners.SCANNERS["framework"] = lambda root: scan(root, include=a.include)
     uml.build(a.root, os.path.abspath(a.policy), a.out, a.ir, False, True, a.title, ["framework"])
 
 

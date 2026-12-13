@@ -10,6 +10,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 
+// run-command.ts names this module when it starts a run; run-store never names it, so
+// the two cannot form a cycle.
+const RELAY_MODULE = join(import.meta.dirname, "..", "lib", "run-relay.mjs");
+
 import {
   FREE_EXTENSIONS,
   OVERLONG_CEILING,
@@ -207,7 +211,7 @@ describe("start", () => {
   });
 
   test("start arms one command relay for the run, and that relay leaves when the run is stopped", () => {
-    const run = startRun({ command: "sleep 30", cwd: root, env: { ...env, RUN_RELAY_POLL_MS: "100" }, relay: true });
+    const run = startRun({ command: "sleep 30", cwd: root, env: { ...env, RUN_RELAY_POLL_MS: "100" }, relay: RELAY_MODULE });
     // detach() opens relay.log at once, so wait for the relay's own first line.
     const armed = Date.now() + 6000;
     while (Date.now() < armed && !/armed for/.test(readText(join(run.dir, "relay.log")))) spawnSync("sleep", ["0.05"]);
@@ -216,6 +220,23 @@ describe("start", () => {
     const gone = Date.now() + 8000;
     while (Date.now() < gone && !/exit reason=stopped/.test(readText(join(run.dir, "relay.log")))) spawnSync("sleep", ["0.1"]);
     assert.match(readText(join(run.dir, "relay.log")), /exit reason=stopped/);
+  });
+
+  test("start runs the relay module the caller names, with the run folder as its argument", () => {
+    const fake = join(root, "fake-relay.mjs");
+    writeFileSync(fake, 'import { writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2] + "/fake-relay-ran", "yes");\n');
+    const run = startRun({ command: "true", cwd: root, env, relay: fake });
+    const marker = join(run.dir, "fake-relay-ran");
+    const deadline = Date.now() + 6000;
+    while (Date.now() < deadline && !existsSync(marker)) spawnSync("sleep", ["0.05"]);
+    assert.equal(readText(marker), "yes");
+  });
+
+  test("start without a relay path arms no relay", () => {
+    const run = startRun({ command: "true", cwd: root, env });
+    waitExit(run.dir);
+    spawnSync("sleep", ["0.3"]);
+    assert.equal(existsSync(join(run.dir, "relay.log")), false);
   });
 
   test("run ids sort and do not collide", () => {

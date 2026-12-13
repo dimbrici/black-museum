@@ -139,8 +139,8 @@ dependencies, and any red `violates` edge with why it is acceptable or what
 removes it. If the full interactive page was published, link it.
 
 If the repository has no scanner that fits (uml-viewer covers TypeScript,
-Python, Rust and Zig; `md_uml.py` covers this framework's Markdown, YAML and
-shell), say so in one line instead of drawing by hand. A change that touches no
+Python, Rust and Zig; `md_uml.py` covers this framework's Markdown, YAML,
+shell and pi extensions), say so in one line instead of drawing by hand. A change that touches no
 module boundary, such as a typo or one function body, skips the diagram; say so
 in one line and give the reason.
 

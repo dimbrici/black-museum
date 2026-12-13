@@ -7,6 +7,8 @@
  * detached command relay. The tool itself watches nothing: one module, one job.
  */
 
+import { fileURLToPath } from "node:url";
+
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { StringEnum } from "@earendil-works/pi-ai";
@@ -23,6 +25,9 @@ import {
 } from "./lib/run-store.mjs";
 
 const ACTIONS = ["start", "status", "extend", "stop"] as const;
+
+/** The detached command relay started for every run. */
+const RELAY_MODULE = fileURLToPath(new URL("./lib/run-relay.mjs", import.meta.url));
 
 function text(value: string) {
   return { content: [{ type: "text", text: value }], details: {} };
@@ -69,6 +74,7 @@ export default function (pi: ExtensionAPI) {
             cwd: ctx.cwd,
             stall: params.stall,
             overlong: params.overlong,
+            relay: RELAY_MODULE,
           });
           return text(
             [

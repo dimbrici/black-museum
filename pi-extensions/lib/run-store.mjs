@@ -63,8 +63,6 @@ const FORBIDDEN_COMMAND_WORDS = [
   "terraform",
 ];
 
-const RELAY_MODULE = join(import.meta.dirname, "run-relay.mjs");
-
 // --- paths and small file helpers --------------------------------------------
 
 /** Where run folders live: outside the repo, so `git status` stays clean. */
@@ -340,10 +338,13 @@ export function reportBlock(runDir) {
  * once. The command runs inside a subshell so an `exit` in its own text cannot
  * skip the `exit` file the wrapper writes after it.
  *
- * `relay: false` skips arming the relay. Tests use it to watch the run folder
- * without starting a watcher that would outlive them.
+ * `relay` is the path of the command relay module to start for the run, or left out
+ * to arm none. The caller names it (run-command.ts does) because the relay imports
+ * this module: if this module named the relay too, the two would depend on each
+ * other. Tests leave it out to watch the run folder without a watcher that would
+ * outlive them.
  */
-export function startRun({ command, cwd, stall, overlong, env = process.env, now = new Date(), relay = true }) {
+export function startRun({ command, cwd, stall, overlong, env = process.env, now = new Date(), relay }) {
   if (typeof command !== "string" || !command.trim()) throw new Error("start needs a command");
 
   const forbidden = forbiddenWordIn(command);
@@ -395,7 +396,7 @@ export function startRun({ command, cwd, stall, overlong, env = process.env, now
   if (!child.pid) throw new Error("could not start the command process");
   writeFileSync(join(dir, "pid"), `${child.pid}\n`, "utf8");
 
-  if (relay) detach(process.execPath, [RELAY_MODULE, dir], { cwd, env, logPath: join(dir, "relay.log") });
+  if (relay) detach(process.execPath, [relay, dir], { cwd, env, logPath: join(dir, "relay.log") });
 
   return { id, dir, owner, stall: checkedStall, overlong: checkedOverlong };
 }

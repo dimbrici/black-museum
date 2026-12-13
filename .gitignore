@@ -3,3 +3,6 @@ dist/
 node_modules/
 *.tgz
 __pycache__/
+
+# Local uml-viewer output; the rings live in framework/helpers/check_scope.py.
+.uml/

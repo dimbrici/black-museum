@@ -26,7 +26,7 @@ Paths under `.planning/orch/` below are relative to `<project>/` in repo mode an
 | `pi-extensions/**` | `~/.pi/agent/extensions/**` (machine-home mode only with `--allow-extensions-root`; entry files must travel beside `lib/`) |
 | `framework/helpers/check_scope.py` | Repository pre-commit check only; excluded from consumer payload |
 | `framework/helpers/tests/**` | Repository test suite only; excluded from consumer payload |
-| `.uml/policy.json` | Repository ring-boundary policy shared by `check_scope.py` and `sketch-design`; excluded from payload |
+| `.uml/` | Local uml-viewer output, not committed; `check_scope.py --write-policy .uml/policy.json` writes the ring policy for drawing the page |
 | `tools/bm/**` | Source for the `@dimbrici/bm` CLI (`dist/bm.js` is bundled at pack time) |
 | `tools/trial-runner/**` | Repository evaluation harness for isolated skill trials on Harbor; excluded from payload |
 | `docs/**` | Supporting documentation (including historical `docs/legacy/REVIEWER-BRIEF-template.md`); excluded from payload |

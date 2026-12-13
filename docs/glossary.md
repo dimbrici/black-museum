@@ -220,7 +220,7 @@ The command interpreter for helpers. Installed `start-agent.sh` launches roles; 
 
 ### Python 3 and PyYAML
 
-The interpreter and separately required YAML reader. Installed `routing_lookup.py` reads `models.yaml` (requires PyYAML); `resolve_skills.py` resolves role-card `skills:` front matter to `SKILL.md` paths (standard library only); `check_scope.py` enforces the four-ring dependency rule and acyclicity in pre-commit.
+The interpreter and separately required YAML reader. Installed `routing_lookup.py` reads `models.yaml` (requires PyYAML); `resolve_skills.py` resolves role-card `skills:` front matter to `SKILL.md` paths (standard library only); `check_scope.py` enforces the five-ring dependency rule and acyclicity in pre-commit.
 
 ### YAML
 

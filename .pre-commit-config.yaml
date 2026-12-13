@@ -160,10 +160,10 @@ repos:
         entry: .github/scripts/check-commit-message.sh
 
       # Enforce the four-ring dependency rule (portable < harness < roles < helpers)
-      # and acyclicity across framework/, sharing .uml/policy.json with the diagram.
+      # and acyclicity across framework/ and pi-extensions/; the rings live in check_scope.py.
       - id: framework-scope
         name: framework ring boundaries and acyclicity
         language: system
         pass_filenames: false
-        files: ^(framework/|\.uml/policy\.json$)
+        files: ^(framework/|pi-extensions/)
         entry: python3 framework/helpers/check_scope.py

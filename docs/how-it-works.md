@@ -138,7 +138,7 @@ For configuration with live-cluster effects, policy additionally requires bounde
 ## The control loop and completion signals
 
 The repeated control loop is: classify, check authority, assign, collect evidence, verify outcome, then accept, block, or escalate.
-The framework enforces four inward-only rings (`portable < harness < roles < helpers`) checked by [`check_scope.py`](../framework/helpers/check_scope.py) against [`.uml/policy.json`](../.uml/policy.json).
+The framework enforces five inward-only rings (`portable < harness < roles < helpers < pi-extensions`) checked by [`check_scope.py`](../framework/helpers/check_scope.py).
 [`orchdoc.ts`](../pi-extensions/orchdoc.ts) re-reads `orchestrator.md`, `house-rules/SKILL.md`, and its approval list into the Orchestrator's system prompt on every turn.
 The routing [assignment file](../framework/roles/models.yaml) selects replaceable model-service data, not role authority or risk policy.
 The [shared model lookup](../framework/helpers/routing_lookup.py) and [skill resolver](../framework/helpers/resolve_skills.py) supply model assignments and role-bound `--skill` paths to both launch paths (`start-agent.sh` and `orch_dispatch`).

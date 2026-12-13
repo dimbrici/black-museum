@@ -23,10 +23,10 @@ Use whichever uml-viewer the environment provides (a uml-viewer skill, or a chec
 ```bash
 python3 <uml-viewer>/scripts/uml.py REPO                 # code: writes REPO/.uml/policy.json and REPO/.uml/uml.html
 python3 md_uml.py ROOT --uml-viewer <uml-viewer> \
-        --policy P.json --out O.html                     # a Markdown/YAML/shell tree, such as an agent framework
+        --policy P.json --out O.html [--include DIR ...] # a Markdown/YAML/shell tree, such as an agent framework
 ```
 
-`md_uml.py` (beside this file) adds a `framework` scanner: one module per skill directory or other file, the component taken from `metadata.scope` when declared and otherwise from the directory, and an edge for every literal reference (a file name, `skills/<name>`, a back-ticked skill name, a role card's `skills:` entry).
+`md_uml.py` (beside this file) adds a `framework` scanner: one module per skill directory or other file, the component taken from `metadata.scope` when declared and otherwise from the directory, and an edge for every literal reference (a file name, `skills/<name>`, a back-ticked skill name, a role card's `skills:` entry). TypeScript and `.mjs` files are modules too: their relative imports are edges, a file name they hold in a string is an edge, and a name in a comment is not. A doc with the same name as a code file joins its module. `--include` limits the walk to the named folders under ROOT.
 
 Both scanners write the same IR JSON with `--ir`. `ir_to_mermaid.py` (beside this file) turns that IR into one Mermaid flowchart, for a PR body or any Markdown page that cannot embed the page:
 

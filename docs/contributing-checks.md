@@ -69,7 +69,7 @@ pull request, through the upstream `pre-commit/action`.
 | commit-message-guard | local, `.github/scripts/check-commit-message.sh`, commit-msg | no AI credit lines and no co-author trailer in any casing; the author, committer and signer are not an AI tool or agent |
 | conventional-pre-commit | compilerla/conventional-pre-commit, commit-msg | the commit message follows Conventional Commits |
 | branch-name | local, `.github/scripts/check-branch-name.sh`, pre-commit and pre-push | the branch starts with a Conventional Commit type, such as `feat/` or `fix/` |
-| framework-scope | local, `framework/helpers/check_scope.py`, pre-commit | enforces the four-ring dependency rule (`portable < harness < roles < helpers`) and zero cycles across `framework/`, reading `.uml/policy.json` |
+| framework-scope | local, `framework/helpers/check_scope.py`, pre-commit (local commits only; CI skips it) | enforces the five-ring dependency rule (`portable < harness < roles < helpers < pi-extensions`) and zero cycles across `framework/` and `pi-extensions/`; the rings are listed in the script |
 
 No hook parses JavaScript or TypeScript on its own. The test suite loads those files for
 real, which is stronger evidence than a syntax check, so `repo-tests` covers them.

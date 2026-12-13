@@ -1,5 +1,5 @@
-# Every pre-commit hook on every file, at the pre-commit stage and then at the
-# pre-push stage, which runs the test suites. Node must already be set up: the
+# Every pre-commit hook on every file but the local-only ring check, at the
+# pre-commit stage and then at the pre-push stage, which runs the test suites. Node must already be set up: the
 # markdownlint hook and the node --test suites run on the system node.
 name: Run the pre-commit hooks
 description: Run every hook at the pre-commit and pre-push stages, with cached hook environments.
@@ -16,8 +16,12 @@ runs:
         key: pre-commit-${{ runner.os }}-v1-${{ hashFiles('.pre-commit-config.yaml') }}
         restore-keys: pre-commit-${{ runner.os }}-v1-
 
+    # framework-scope (the ring check) is a development aid: it runs on local
+    # commits only, so CI skips it.
     - name: Hooks (pre-commit stage)
       uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd # v3.0.1
+      env:
+        SKIP: framework-scope
       with:
         extra_args: --all-files --show-diff-on-failure
 

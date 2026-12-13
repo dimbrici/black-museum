@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Enforce the four-ring dependency rule and acyclicity across framework/.
+"""Enforce the ring dependency rule and acyclicity across framework/ and pi-extensions/.
 
-Reads the ring ranking from `.uml/policy.json` (shared with the visual diagram)
-and runs the same `md_uml.scan()` scanner used by `sketch-design`, so the check
-and the diagram can never disagree.
+The rings, inner first: portable skills < harness skills < role cards < helpers <
+pi extensions. An inner ring never names an outer one.
+
+The rings are written here, in RINGS, so the check needs no policy file in the
+repository. It runs the same `md_uml.scan()` scanner used by `sketch-design`, and
+`--write-policy PATH` writes a uml-viewer policy with the same rings for drawing the
+page locally, so the check and the diagram can never disagree. `--policy PATH` checks
+against another ranking instead (the tests use it).
 
 Exit codes:
   0  0 unassigned modules, 0 outward references, 0 cycles
@@ -73,25 +78,63 @@ def find_cycles(nodes, edges):
     return sorted(cycles)
 
 
-def check(root, policy_path):
-    if not os.path.isdir(root):
-        sys.stderr.write(f"check_scope: root directory not found: {root}\n")
-        return 2
+DEFAULT_INCLUDE = ("framework", "pi-extensions")
+
+# Inner first. A module may name modules in its own ring or an inner one, never an outer one.
+RINGS = ("portable", "harness", "roles", "helpers", "pi-extensions")
+
+
+def viewer_policy():
+    """A uml-viewer policy with RINGS as its levels, for drawing the page locally."""
+    return {
+        "title": "black-museum framework",
+        "prefix": "",
+        "order": list(RINGS),
+        "levels": [[ring] for ring in RINGS],
+        "foreign": [],
+        "omit": [],
+        "exclude": [],
+        "proposals": [],
+    }
+
+
+def write_policy(path):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(viewer_policy(), fh, indent=2)
+        fh.write("\n")
+    print(f"check_scope: wrote {path}")
+    return 0
+
+
+def load_levels(policy_path):
+    """The ring ranking: RINGS, or the `levels` of the policy file at `policy_path`."""
+    if policy_path is None:
+        return viewer_policy()["levels"]
     try:
         with open(policy_path, encoding="utf-8") as fh:
             policy = json.load(fh)
     except (OSError, json.JSONDecodeError) as exc:
         sys.stderr.write(f"check_scope: cannot read policy {policy_path}: {exc}\n")
-        return 2
-
+        return None
     levels = policy.get("levels")
     if not isinstance(levels, list) or not levels:
         sys.stderr.write(f"check_scope: policy {policy_path} has no 'levels' list\n")
+        return None
+    return levels
+
+
+def check(root, policy_path=None, include=None):
+    if not os.path.isdir(root):
+        sys.stderr.write(f"check_scope: root directory not found: {root}\n")
+        return 2
+    levels = load_levels(policy_path)
+    if levels is None:
         return 2
 
     md_uml = load_scanner()
     md_uml.SCANNERS_DIR = None
-    res = md_uml.scan(root)
+    res = md_uml.scan(root, include=include)
 
     nodes = sorted(c["id"] for c in res.classes)
     edges = sorted(set(res.edges))
@@ -129,10 +172,16 @@ def check(root, policy_path):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Check framework ring boundaries and acyclicity.")
-    ap.add_argument("--root", default=os.path.join(REPO_ROOT, "framework"))
-    ap.add_argument("--policy", default=os.path.join(REPO_ROOT, ".uml", "policy.json"))
+    ap.add_argument("--root", help="folder to scan (default: the repository, limited to --include)")
+    ap.add_argument("--include", action="append", help="scan only this folder under --root (repeatable)")
+    ap.add_argument("--policy", help="check against this policy's levels instead of RINGS")
+    ap.add_argument("--write-policy", metavar="PATH", help="write a uml-viewer policy with RINGS and exit")
     args = ap.parse_args(argv)
-    return check(args.root, args.policy)
+    if args.write_policy:
+        return write_policy(args.write_policy)
+    if args.root is None:
+        return check(REPO_ROOT, args.policy, args.include or list(DEFAULT_INCLUDE))
+    return check(args.root, args.policy, args.include)
 
 
 if __name__ == "__main__":

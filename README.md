@@ -29,12 +29,12 @@ After `bm init`, edit `.planning/orch/roles/models.yaml` with your provider/mode
 ## How it fits together
 
 ```text
-  portable skills  <──  harness skills  <──  role cards + models.yaml  <──  helpers (runtime)
-  (know nothing of      (roles by id,        (identity, authority,          (launch, resolve
-   the harness)          ledger, briefs)      YAML skills: bindings)         skills, scope check)
+  portable skills  <──  harness skills  <──  role cards + models.yaml  <──  helpers (runtime)  <──  pi extensions
+  (know nothing of      (roles by id,        (identity, authority,          (launch, resolve        (tools and hooks
+   the harness)          ledger, briefs)      YAML skills: bindings)         skills, scope check)    inside pi)
 ```
 
-Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_scope.py) verifies this graph against [`.uml/policy.json`](.uml/policy.json) on every commit.
+Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_scope.py) verifies this graph on every commit; the rings are listed in the script itself.
 
 | Layer | Location | What it owns |
 | --- | --- | --- |
