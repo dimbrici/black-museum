@@ -270,6 +270,8 @@ class StartAgentWiring(unittest.TestCase):
                 "--",
                 "--model",
                 "test-provider/test-model",
+                "--orch-role",
+                "implementation",
                 "--thinking",
                 "high",
                 "--skill",
