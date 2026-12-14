@@ -304,6 +304,8 @@ def test_start_agent_passes_model_thinking_and_resolved_skill_flags(w):
             "test-provider/test-model",
             "--orch-role",
             "implementation",
+            "--name",
+            "t1_exec",
             "--thinking",
             "high",
             "--skill",
