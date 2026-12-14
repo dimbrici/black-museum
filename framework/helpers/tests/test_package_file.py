@@ -239,3 +239,36 @@ class TestCli:
 
     def test_usage(self):
         assert run_script("package_file.py").returncode == 2
+
+
+def refactor_text(block):
+    return BASE_PKG.format(id="T1", report="/r") + "refactor:\n" + "".join(f"  {l}\n" for l in block)
+
+
+def test_refactor_loads(repo):
+    pkg = package_file.load(path(repo, text=refactor_text(['metric: "edges"', 'measure: "echo 3"'])))
+    assert pkg["refactor"] == {"metric": "edges", "measure": "echo 3"}
+    pkg = package_file.load(
+        path(repo, text=refactor_text(["metric: m", "measure: x", "direction: higher", 'golden: ["a", "b"]']))
+    )
+    assert pkg["refactor"]["direction"] == "higher"
+
+
+def test_refactor_problems(repo):
+    cases = {
+        "metric": ["measure: x"],
+        "measure": ["metric: m"],
+    }
+    for word, block in cases.items():
+        assert any(f"refactor: {word}" in p for p in problems(repo, refactor_text(block)))
+    base = ["metric: m", "measure: x"]
+    for extra, needle in (
+        (["direction: sideways"], "direction"),
+        (["golden: [1]"], "golden"),
+        (['golden: [""]'], "golden"),
+        (["golden: a"], "golden"),
+        (["bogus: 1"], "bogus"),
+    ):
+        assert any(needle in p for p in problems(repo, refactor_text(base + extra))), extra
+    assert any("refactor" in p for p in problems(repo, BASE_PKG.format(id="T1", report="/r") + "refactor: yes\n"))
+    assert any("metric" in p for p in problems(repo, refactor_text(['metric: ""', "measure: x"])))

@@ -567,3 +567,22 @@ def test_regression_cleans_temp_dirs(kept):
     kept.reg("false")
     kept.run_check()
     assert set(glob.glob(os.path.join(tempfile.gettempdir(), "regression-*"))) == before
+
+
+def test_baseline_ok(kept):
+    kept.write_pkg("refactor:\n  metric: top-level entries\n  measure: 'ls | wc -l'\n  direction: higher\n")
+    res = kept.run_check()
+    assert res.returncode == 0, res.stdout
+    assert "ok baseline: " in res.stdout and "(higher is better)" in res.stdout
+    assert res.stdout.index("ok tests-kept") < res.stdout.index("ok baseline") < res.stdout.index("ok owned")
+
+
+def test_baseline_metric_not_improved(kept):
+    kept.write_pkg("refactor:\n  metric: lines\n  measure: 'echo 4'\n")
+    res = kept.assert_fail("baseline")
+    assert "lines: 4 -> 4 (lower is better)" in res.stdout
+    assert "not ready" in res.stdout
+
+
+def test_no_baseline_line_without_refactor(env):
+    assert "baseline" not in env.run_check().stdout

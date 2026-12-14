@@ -33,6 +33,9 @@ Checks:
             the command, run in the base tree plus the branch's added or
             changed test files, must fail; run in the branch head tree it
             must pass. 600s limit per run.
+  baseline  (only when the package has a refactor block) check_baseline.py: the
+            checks and golden commands behave the same on base and head, and
+            the metric is strictly better on the head
   owned     every file changed on branch (base...branch) is owned and not protected
   secrets   no added secret file, no added line holding a secret (file:line only)
   re-review (only with --re-review) the report has an "Addressed findings" heading
@@ -48,6 +51,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_baseline
 import package_file
 
 USAGE = "usage: check_report.py <repo> <ID> [--re-review] [--no-agent]"
@@ -228,7 +232,6 @@ SKIP_RE = re.compile(
     r"|@Disabled|#\[ignore\]|\.only\("
 )
 ASSERT_TOKENS = ("assert", "expect(", "self.assert", "t.equal", "t.ok")
-RUN_TIMEOUT = 600
 
 
 def is_test_path(path):
@@ -296,29 +299,13 @@ def check_tests_kept(pkg, repo):
     return True, "no tests deleted, skipped or weakened"
 
 
-def _export(repo, rev, dest):
-    arc = subprocess.run(["git", "-C", repo, "archive", rev], capture_output=True, check=False)
-    if arc.returncode != 0:
-        return False
-    tar = subprocess.run(["tar", "-x", "-C", dest], input=arc.stdout, capture_output=True, check=False)
-    return tar.returncode == 0
-
-
-def _run_in(cmd, cwd):
-    try:
-        res = subprocess.run(["bash", "-c", cmd], cwd=cwd, capture_output=True, check=False, timeout=RUN_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        return None
-    return res.returncode
-
-
 def _regression_row(pkg, repo, row, tests):
     cmd = row["regression_test"]
     sides = []
     for side, rev, copy in (("base", pkg["base"], True), ("head", pkg["branch"], False)):
         tmp = tempfile.mkdtemp(prefix="regression-")
         try:
-            if not _export(repo, rev, tmp):
+            if not check_baseline.export_tree(repo, rev, tmp):
                 return f"{row['id']}: cannot export {rev}"
             if copy:
                 for path in tests:
@@ -331,7 +318,7 @@ def _regression_row(pkg, repo, row, tests):
                     os.makedirs(os.path.dirname(dest), exist_ok=True)
                     with open(dest, "wb") as fh:
                         fh.write(blob.stdout)
-            code = _run_in(cmd, tmp)
+            code = check_baseline.run_in(cmd, tmp)[0]
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         if code is None:
@@ -438,6 +425,8 @@ def main(argv):
     ]
     if any(row.get("regression_test") for row in pkg["contract"]):
         results.append(("regression", check_regression(pkg, repo)))
+    if "refactor" in pkg:
+        results.append(("baseline", check_baseline.check(pkg, repo)))
     results += [
         ("owned", check_owned(pkg, repo)),
         ("secrets", check_secrets(pkg, repo)),
