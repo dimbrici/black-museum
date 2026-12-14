@@ -229,7 +229,7 @@ Ignored: `*.py` globs, `--dry-run` flags, `v1.2.3` versions, https://example.com
 
 
 def test_worked_example(tmp_path):
-    """The example in the drift-check PR and the check-drift skill."""
+    """The worked example in the drift-check PR body."""
     repo = make_repo(tmp_path)
     write(os.path.join(repo, "src", "billing", "invoice.py"),
           "def load_invoice(path):\n    return path\n\n\ndef total(lines):\n    return sum(lines)\n")
