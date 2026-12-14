@@ -42,6 +42,7 @@ export const FIXTURE_TREE: Record<string, FixtureFile> = {
   'framework/helpers/merge_package.py': { content: 'print("merge")\n' },
   'framework/helpers/build_brief.py': { content: 'print("brief")\n' },
   'framework/helpers/choose_route.py': { content: 'print("route")\n' },
+  'framework/helpers/check_plan.py': { content: 'print("plan")\n' },
   'framework/helpers/relay-lib.sh': { content: '#!/bin/sh\nrelay() { :; }\n', mode: 0o755 },
   'framework/helpers/relay-template.sh': { content: '#!/bin/sh\ntemplate() { :; }\n', mode: 0o755 },
   'README.md': { content: '# readme\n' },
@@ -376,6 +377,7 @@ export const ROUTING_FILE = '.planning/orch/roles/models.yaml';
 export const EXPECTED_INSTALLED = [
   '.planning/orch/roles/build_brief.py',
   '.planning/orch/roles/check_family.py',
+  '.planning/orch/roles/check_plan.py',
   '.planning/orch/roles/check_report.py',
   '.planning/orch/roles/choose_route.py',
   '.planning/orch/roles/executor.md',
