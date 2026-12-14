@@ -269,7 +269,7 @@ def start_reviewer(w, *extra, risk=None):
     env = dict(os.environ)
     env["PATH"] = f"{w.bin}:{env.get('PATH', '')}"
     return subprocess.run(
-        [os.path.join(w.roles, "start-agent.sh"), "reviewer", "t1_rev", "p1", *extra],
+        [os.path.join(w.roles, "start-agent.sh"), "reviewer", "example-reviewer", "p1", *extra],
         env=env,
         cwd=repo,
         capture_output=True,
@@ -282,7 +282,7 @@ def test_start_agent_passes_model_thinking_and_resolved_skill_flags(w):
     env = dict(os.environ)
     env["PATH"] = f"{w.bin}:{env.get('PATH', '')}"
     res = subprocess.run(
-        [os.path.join(w.roles, "start-agent.sh"), "implementation", "t1_exec", "p1"],
+        [os.path.join(w.roles, "start-agent.sh"), "implementation", "example-executor", "p1"],
         env=env,
         capture_output=True,
         text=True,
@@ -294,7 +294,7 @@ def test_start_agent_passes_model_thinking_and_resolved_skill_flags(w):
     assert argv == [
             "agent",
             "start",
-            "t1_exec",
+            "example-executor",
             "--kind",
             "pi",
             "--pane",
@@ -305,7 +305,7 @@ def test_start_agent_passes_model_thinking_and_resolved_skill_flags(w):
             "--orch-role",
             "implementation",
             "--name",
-            "t1_exec",
+            "example-executor",
             "--thinking",
             "high",
             "--skill",
@@ -321,7 +321,7 @@ def test_start_agent_fails_closed_when_bound_skill_is_missing(w):
     env = dict(os.environ)
     env["PATH"] = f"{w.bin}:{env.get('PATH', '')}"
     res = subprocess.run(
-        [os.path.join(w.roles, "start-agent.sh"), "implementation", "t1_exec", "p1"],
+        [os.path.join(w.roles, "start-agent.sh"), "implementation", "example-executor", "p1"],
         env=env,
         capture_output=True,
         text=True,
