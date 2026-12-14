@@ -208,3 +208,39 @@ def test_partial_path_matches_the_end_of_a_repo_path(tmp_path):
     spec(repo, "`deep/b.md`, `deep/` and `other/b.md`\n")
     res = run(repo)
     assert missing(res) == ["MISSING path .planning/specs/s.md:1 other/b.md: no such file or directory"]
+
+
+EXAMPLE_SPEC = """# Billing
+
+## Invoices
+
+Invoices are read by `load_invoice()` in `src/billing/invoice.py`.
+The total is computed by `total()` (see `src/billing/invoice.py:5-6`).
+Discounts are applied by `apply_discount()` in `src/billing/discount.py`.
+The rounding rule lives at `src/billing/invoice.py:40`.
+Export formats are described in [the export spec](export.md).
+
+```python
+# fenced code is skipped: `src/not/checked.py`
+```
+
+Ignored: `*.py` globs, `--dry-run` flags, `v1.2.3` versions, https://example.com links.
+"""
+
+
+def test_worked_example(tmp_path):
+    """The example in the drift-check PR and the check-drift skill."""
+    repo = make_repo(tmp_path)
+    write(os.path.join(repo, "src", "billing", "invoice.py"),
+          "def load_invoice(path):\n    return path\n\n\ndef total(lines):\n    return sum(lines)\n")
+    commit_all(repo, "billing")
+    spec(repo, EXAMPLE_SPEC, name="billing.md")
+    res = run(repo)
+    assert res.returncode == 1
+    assert missing(res) == [
+        "MISSING symbol .planning/specs/billing.md:7 apply_discount(): not found in tracked code",
+        "MISSING path .planning/specs/billing.md:7 src/billing/discount.py: no such file or directory",
+        "MISSING path .planning/specs/billing.md:8 src/billing/invoice.py:40: file has 6 lines",
+        "MISSING path .planning/specs/billing.md:9 export.md: no such file or directory",
+    ]
+    assert "check_spec_refs: 4 missing of 8 references in" in res.stdout
