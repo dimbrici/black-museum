@@ -74,7 +74,7 @@ Settled work comes in two weights, chosen by risk.
 Settled work runs on one of three delivery routes, named for the risk the delivery is run at, and picked at dispatch from the package's risk tier, whether it is one of several packages, and the size of the implementation model.
 Low risk: one worker does it, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a reviewer.
 Medium risk: one fresh reviewer reads the package, the report and the diff, and answers with reproducible findings or OK; one fix cycle at most.
-High risk (risk tier HIGH, several packages, or raised by the human) follows the steps below.
+High risk (risk tier HIGH, several packages, or raised by the human) follows the steps below, and starts with a plan check: code checks the package's paths and commands, and a fresh reviewer reads the plan back before any code is written.
 The route is never below the risk tier, so LOW-tier work on a small model runs on the medium-risk route.
 
 A Planner is required only when the work must be split into multiple acceptance packages.

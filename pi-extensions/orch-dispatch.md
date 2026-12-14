@@ -116,6 +116,7 @@ session's cwd.
 | `package` | implementation, reviewer | — | Package id (`.planning/ledger/<id>.package.yaml`). The brief is built from it by `build_brief.py`, beside the report (`<report>.brief.md`, or `<report>.fix<N>.brief.md`), and the build picks the skills to attach and the delivery route (low, medium or high risk), which the output reports. A reviewer dispatch for a low-risk package is refused. For a review it also checks model families for HIGH risk and records the tree for `orch_check_review`. |
 | `fixCycle` | — | — | Implementation only: fix cycle 1–3. Needs `findings`. |
 | `findings` | — | — | Recorded findings path, for a fix cycle or a re-review. |
+| `readback` | — | `false` | Reviewer only, high-risk route: the read-back of the plan before implementation. A high-risk implementation dispatch is refused until the plan check passes and the ledger's last `## Plan checked` section says `result: match`. |
 | `briefPath` | other roles | — | Path to the brief file whose **contents** are submitted. Refused for implementation and reviewer, whose brief is built. |
 | `reportPath` | ✅ | — | The report the relay waits for. |
 | `marker` | ✅ | — | Marker string that must appear in that report. |

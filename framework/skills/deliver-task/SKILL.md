@@ -55,6 +55,10 @@ Briefs stay concise: commands may be chosen within the authorized scope and reco
 
 ## Start
 
+### High-risk plan check
+
+On the high-risk route nothing is implemented until the plan has been checked. First, code: `orch_dispatch` refuses the implementation dispatch when an owned path's directory, a protected path, a check command or a `regression_test` command does not exist. Then a fresh reviewer reads the plan back: dispatch the reviewer role with the package id and `readback`. It writes, in about ten lines, what will be built and what done looks like, lists each mismatch with the code, and ends with `READBACK_COMPLETE: <ID> RESULT=<MATCH|MISMATCH>`. The Orchestrator compares that with the package objective. When both agree and the result is MATCH, it appends a `## Plan checked` ledger section with `result: match` and the read-back path; the implementation dispatch is refused until the last such section says so. A mismatch or a failed check goes back to whoever wrote the package, and a corrected contract is a new package (Briefs, Defective packages). Fix cycles skip the plan check.
+
 ### Worktree-isolated execution
 
 Migration-style streams that must not disturb a live or in-flight workstream run one Git worktree per acceptance package, under a stated path, branched from a human-authorized checkpoint commit, with scope limited to listed paths. The Orchestrator authorizes and dispatches this worktree-per-package execution within the human-authorized Git boundary; the assigned worker performs the Git mutations. Worktrees are separate checkouts and never touch live systems or in-flight runs. The Orchestrator never creates, disposes, or switches worktrees, and never performs Git mutations by hand. Merge-back is the package's **closing step**, never an independent assignment: it runs through `orch_merge_back` after the package is `ACCEPTED`, in the recorded order (main document, Guardrails). Worktree creation and merge-back are Git actions: separate explicit authorization, per the main document — which step 11's `auto` mode may supply **in advance** for a stated scope.
@@ -118,7 +122,7 @@ The markers each role emits are below.
 
 ### Executor and Reviewer
 
-Their markers and final-message rules are worker text, in `fragments/implementation.md` and `fragments/review.md`:
+Their markers and final-message rules are worker text, in `fragments/implementation.md`, `fragments/review.md` and `fragments/readback.md`:
 
 ```text
 IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>
@@ -126,6 +130,7 @@ IMPLEMENTATION_BLOCKED: <ID> REASON=<reason> REPORT=<path>
 BRIEF_REJECTED: <ID> REASON=<reason> REPORT=<path>
 REVIEW_COMPLETE: <ID> RESULT=<PASS|FAIL> REPORT=<path>
 REVIEW_INSUFFICIENT: <ID> REQUIRED_CAPABILITY=<capability> REASON=<reason> REPORT=<path>
+READBACK_COMPLETE: <ID> RESULT=<MATCH|MISMATCH> REPORT=<path>
 ```
 
 ### Planner (planning)
