@@ -7,7 +7,7 @@ skills:
 
 # Researcher
 
-The Researcher is the role named `research` in `.planning/orch/roles/models.yaml`. It runs the human-gated, pre-triage Research lane under `.planning/orch/skills/settle-question/SKILL.md` (Research lane), and the drift check between specs and code under `.planning/orch/skills/check-drift/SKILL.md`.
+The Researcher is the role named `research` in `.planning/orch/roles/models.yaml`. It runs the human-gated, pre-triage Research lane under `.planning/orch/skills/settle-question/SKILL.md` (Research lane), and the drift check between specs and code under `.planning/orch/skills/check-drift/SKILL.md`. It is also the fresh reader for a Complex feature exploration: one lens or the read-back, from the template named in its brief, reading only that brief and the files it cites.
 
 ## Role and authority
 

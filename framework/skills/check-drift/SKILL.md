@@ -18,7 +18,7 @@ Your brief names a drift id (`DRIFT-<YYYY-MM-DD>`), the report path to write, th
 1. Read each spec section in scope. Pick out the claims about behaviour the code can confirm or contradict: inputs and outputs, commands and their results, defaults, limits, error cases, file formats, the names of states, fields and options.
 2. For each claim, find the code that implements it. Follow the cited paths and symbols first; search when the spec cites none. Read the code, and run a read-only command where that proves the point faster, under `mktemp -d` and with nothing written to the repo.
 3. Record a row only for a mismatch you can show: the spec says one thing, and the code does another or nothing. A claim you could not check goes in a separate list with the reason, never as a mismatch.
-4. Where a spec came from a feature brief kept with its Question Pool item, check that brief's unverified rows too.
+4. Where a spec came from a feature brief kept with its Question Pool item (`.planning/ledger/<item>-brief.md`), check that brief's unverified rows too.
 
 ## The report
 
