@@ -131,13 +131,13 @@ repos:
       # The suites test the tracked relay library (framework/helpers/relay-lib.sh).
       - id: repo-tests
         name: extension, framework-helper, and repository-check test suites
-        language: system
+        language: python
+        additional_dependencies: [pytest==8.4.2, pyyaml==6.0.2]
         pass_filenames: false
         stages: [pre-push, manual]
         entry: >-
           bash -c 'node --test --test-timeout=60000 pi-extensions/test/*.test.mjs .github/tests/*.test.mjs &&
-          python3 -m unittest discover -s framework/helpers/tests &&
-          python3 -m unittest discover -s framework/skills/sketch-design/tests'
+          python3 -m pytest -q -p no:cacheprovider framework/helpers/tests framework/skills/sketch-design/tests'
 
       # Branch names start with a Conventional Commit type (feat/, fix/, ...). At the
       # pre-commit stage this checks the current branch; at the pre-push stage, the

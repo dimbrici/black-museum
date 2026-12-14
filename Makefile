@@ -19,8 +19,7 @@ fix:
 ## The test suite alone.
 test:
 	node --test --test-timeout=60000 pi-extensions/test/*.test.mjs .github/tests/*.test.mjs
-	python3 -m unittest discover -s framework/helpers/tests -v
-	python3 -m unittest discover -s framework/skills/sketch-design/tests -v
+	python3 -m pytest -v -p no:cacheprovider framework/helpers/tests framework/skills/sketch-design/tests
 
 ## Enable the hooks in this clone (pre-commit, commit-msg and pre-push stages).
 hooks:
