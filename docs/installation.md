@@ -57,6 +57,24 @@ Uninstall with:
 npm rm -g @dimbrici/bm
 ```
 
+## Optional pi packages
+
+A machine-home install that is given extension authority also installs optional pi packages, with `pi install`, into your personal pi settings:
+
+```bash
+bm install --identity current-ref --allow-extensions-root
+```
+
+| Package | What it does | Installed by default |
+| --- | --- | --- |
+| `meter` | [pi-meter](https://github.com/dimbrici/pi-meter) records what each pi session costs. | yes |
+
+- `--without meter` removes it and `--with meter` adds it back. Both flags can be repeated and need `--allow-extensions-root`.
+- `bm` remembers the flags you gave in `~/.pi/agent/orch/framework/package-choices.json`, so later installs keep your choice.
+- Without `--allow-extensions-root`, the run reports each package as deferred.
+- The list and the pinned versions are the `bm.piPackages` table in this project's `package.json`. A new pin reaches you with `bm upgrade` followed by `bm install`.
+- This step needs `pi` on `PATH`.
+
 ## Requirements
 
 - `bm` needs `node >= 22`; `init`, `check` and `diff` exit 3 (`prerequisite`) on an older runtime and name the upgrade.

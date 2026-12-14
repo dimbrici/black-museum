@@ -23,6 +23,14 @@
   "bin": {
     "bm": "dist/bm.js"
   },
+  "bm": {
+    "piPackages": {
+      "meter": {
+        "source": "git:github.com/dimbrici/pi-meter@v0.1.0",
+        "default": true
+      }
+    }
+  },
   "files": [
     "dist/",
     ".bm-framework.json",

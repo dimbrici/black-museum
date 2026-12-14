@@ -7,7 +7,7 @@ This reference maps editable files in this repository to where `bm` installs the
 `bm` supports two distinct installation modes (implemented in [`tools/bm/map.ts`](../tools/bm/map.ts)):
 
 1. **Repo mode (`bm init`, `bm check`, `bm diff`) — offline.** Installs the framework payload directly into one consumer repository under `<project>/.planning/orch/`, records owned files in `<project>/.planning/orch/init-record.json`, and seeds `<project>/.planning/orch/roles/models.yaml` once. Repo mode never touches `~/.pi/agent/extensions/` or `<project>/.pi/`.
-2. **Machine-home mode (`bm install`, `bm check`) — fetches from a git remote.** Installs the framework payload into `~/.pi/agent/orch/framework/.planning/orch/`. When given explicit Gate 1 authority (`--allow-extensions-root`), it also installs `pi-extensions/**` into `~/.pi/agent/extensions/**`.
+2. **Machine-home mode (`bm install`, `bm check`) — fetches from a git remote.** Installs the framework payload into `~/.pi/agent/orch/framework/.planning/orch/`. When given explicit Gate 1 authority (`--allow-extensions-root`), it also installs `pi-extensions/**` into `~/.pi/agent/extensions/**`, then installs the [optional pi packages](installation.md#optional-pi-packages) with `pi install`.
 
 ## Source-to-installed placement map
 

@@ -21,6 +21,7 @@ import {
   readInstallRecord,
   type CheckIdentity,
 } from './inspect.ts';
+import { checkFlags, installPackages, readPiPackages, type PiPackage } from './packages.ts';
 import { formatCheck, planApply, listLimit } from './plan.ts';
 import {
   INSTALLED_FRAMEWORK_MARKER,
@@ -72,6 +73,10 @@ function readPackageJson(root: string): PackageJson {
   return JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as PackageJson;
 }
 
+function piPackages(): PiPackage[] {
+  return readPiPackages(readPackageJson(packageRoot()));
+}
+
 export function defaultFramework(env: NodeJS.ProcessEnv = process.env): string {
   const fromEnv = env.BM_FRAMEWORK;
   if (fromEnv !== undefined && fromEnv !== '') return fromEnv;
@@ -93,6 +98,8 @@ type Options = {
   frameworkRepo: string;
   identity: CheckIdentity;
   allowExtensionsRoot: boolean;
+  withPackages: string[];
+  withoutPackages: string[];
   keepOldCopies: boolean;
   dryRun: boolean;
   overwrite: boolean;
@@ -143,6 +150,9 @@ export function usage(): string[] {
     '  --allow-extensions-root write the gated extensions root (Gate 1, QP-009 / T248).',
     '                          Without this the root is inspected and deferred;',
     '                          install never touches it and check still reports its drift.',
+    '  --with <package>        install: add an optional pi package (repeatable)',
+    '  --without <package>     install: remove it (repeatable). Both are remembered',
+    '                          and need --allow-extensions-root.',
     '  --keep-old             keep the .old copies left by a replaced root',
     '  --fault <point>        test only: after-resolve | before-checkout | after-root:<id>',
     '',
@@ -180,6 +190,8 @@ function defaultOptions(verb: Verbs, overrides: Partial<Options> = {}): Options 
     frameworkRepo: '',
     identity: null as unknown as CheckIdentity,
     allowExtensionsRoot: false,
+    withPackages: [],
+    withoutPackages: [],
     keepOldCopies: false,
     dryRun: false,
     overwrite: false,
@@ -216,6 +228,15 @@ function parseUpgradeArgs(args: string[]): Options {
     }
   }
   return options;
+}
+
+function checkPackageFlags(options: Options): void {
+  if (options.withPackages.length + options.withoutPackages.length === 0) return;
+  if (options.verb !== 'install') throw new BmError('usage', '--with and --without belong to install');
+  if (!options.allowExtensionsRoot) {
+    throw new BmError('usage', '--with and --without need --allow-extensions-root: a package is code pi runs');
+  }
+  checkFlags(piPackages(), { with: options.withPackages, without: options.withoutPackages });
 }
 
 export function parseArgs(argv: string[]): Options {
@@ -284,6 +305,14 @@ export function parseArgs(argv: string[]): Options {
       case '--allow-extensions-root':
         options.allowExtensionsRoot = true;
         break;
+      case '--with':
+        options.withPackages.push(takeValue(argv, i, arg));
+        i += 1;
+        break;
+      case '--without':
+        options.withoutPackages.push(takeValue(argv, i, arg));
+        i += 1;
+        break;
       case '--keep-old':
         options.keepOldCopies = true;
         break;
@@ -301,6 +330,7 @@ export function parseArgs(argv: string[]): Options {
   }
 
   if (options.help) return options;
+  checkPackageFlags(options);
   if (isRepoMode(options)) {
     // Repo mode: one consumer repository, no remote, no machine home.
     if (options.remote !== '') {
@@ -447,6 +477,19 @@ async function runUpgradeVerb(options: Options): Promise<number> {
   }
 }
 
+// Runs after the framework files are in place, so a failure here leaves a
+// consistent home and a rerun only repeats the packages.
+function runPackages(options: Options): void {
+  installPackages({
+    packages: piPackages(),
+    flags: { with: options.withPackages, without: options.withoutPackages },
+    home: options.home,
+    project: options.project,
+    authorised: options.allowExtensionsRoot,
+    sink: (line) => print([line]),
+  });
+}
+
 function stagingDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'bm-stage-'));
 }
@@ -577,6 +620,7 @@ export async function main(argv: string[]): Promise<number> {
       }
       planLines.push(`install: no changes; every owned destination matches sha=${resolved.shortSha}`);
       print(planLines);
+      runPackages(options);
       return 0;
     }
     print(planLines);
@@ -606,6 +650,7 @@ export async function main(argv: string[]): Promise<number> {
     if (applied.recordPath !== null) reportLines.push(`record: ${applied.recordPath}`);
     reportLines.push(`install: complete sha=${resolved.shortSha}`);
     print(reportLines);
+    runPackages(options);
     return 0;
   } catch (error) {
     return exitCodeFor(reportError(error));
