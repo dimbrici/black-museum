@@ -57,7 +57,7 @@ Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.p
 | Defect branch: direct brief deficient after self-check; no in-place patch; Planner rework and Orchestrator gate | EXEC, Briefs, Defective direct briefs. Executor rejection, a Reviewer finding traced to the brief, or Orchestrator discovery can each start it. The Orchestrator records the wrong call through its existing ledger responsibility. This is not a correction cycle. The return edge ends at Planner authorship and then the same gate. |
 | Correction briefs are the built brief plus the findings path | EXEC, Briefs, Corrections and lifecycle step 9; `fragments/implementation-fix.md`. No new instructions, findings content, or scope. Built briefs cover execution-lane work only, not Planner or decision-side briefs (EXEC, Briefs). |
 | Implementation agent: fresh, one bounded assignment, edits in scope, never reviews itself | EXEC:34 |
-| Independent Reviewer (Full weight only): fresh, read-only, different model family for HIGH risk; PASS or FAIL, never repairs | ORCH:15; EXEC:56-57 |
+| Independent Reviewer (medium- and high-risk routes; a findings-only check on medium risk): fresh, read-only, different model family for HIGH risk; PASS or FAIL, never repairs | ORCH:15; EXEC:56-57 |
 | PASS accepted by the Orchestrator completes the package; dependents unlock | EXEC:74 |
 | FAIL -> bounded revision loop (correctable same-scope mistake only) | EXEC:60 |
 | Evidence gate: a reproduction recorded before any cycle | EXEC:61 |

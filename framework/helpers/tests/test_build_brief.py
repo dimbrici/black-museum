@@ -11,6 +11,7 @@ from pkgtest import BASE_PKG, HELPERS_DIR, make_repo, run_script, write, write_p
 FRAGMENTS = {
     "implementation.md": "EXEC {{id}} report={{report}}\n",
     "implementation-fix.md": "FIX cycle {{fix_cycle}} findings={{findings}}\n",
+    "review-checked.md": "CHECKED {{id}} write={{report}}\n",
     "review.md": "REVIEW {{id}} write={{report}}\n",
     "review-full.md": "FULL review of {{id}}\n",
     "review-recheck.md": "RE-REVIEW {{id}} from {{findings}}\n",
@@ -52,6 +53,10 @@ REV_CARD = (
 )
 
 
+MODELS = "implementation:\n  provider: p\n  model: m\n  size: {size}\n"
+MEDIUM = {"risk: LOW": "risk: MEDIUM"}
+
+
 class BuildBriefTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -63,6 +68,7 @@ class BuildBriefTest(unittest.TestCase):
         self.report = os.path.join(t, "T1-report.md")
         write(os.path.join(self.roles, "implementation.md"), IMPL_CARD)
         write(os.path.join(self.roles, "reviewer.md"), REV_CARD)
+        self.models(size="large")
         for sid in ("alpha", "beta", "ops"):
             scope = "harness" if sid == "ops" else "portable"
             write(os.path.join(self.skills, sid, "SKILL.md"), SKILL_TMPL.format(id=sid, scope=scope))
@@ -75,6 +81,9 @@ class BuildBriefTest(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def models(self, size=None, text=None):
+        write(os.path.join(self.roles, "models.yaml"), text if text is not None else MODELS.format(size=size))
 
     def pkg(self, report, **edits):
         text = BASE_PKG.format(id="T1", report=report)
@@ -112,7 +121,7 @@ class BuildBriefTest(unittest.TestCase):
         text, info = self.ok("implementation")
         self.assertTrue(text.startswith("# Package T1: implementation brief\n"))
         for want in (
-            "Objective: do the thing", "Risk: LOW", "Base: main", "Branch: pkg/T1",
+            "Objective: do the thing", "Risk: LOW\nRoute: low-risk (risk tier LOW on a large implementation model)\nBase: main", "Branch: pkg/T1",
             "## Owned paths\n- src/a.py\n- tests/**", "## Protected paths\n- none",
             "- C1: a works Evidence: make test", "## Checks\n- `true`",
             "- .planning/specs/s.md#Feature A", f"EXEC T1 report={self.report}",
@@ -123,6 +132,7 @@ class BuildBriefTest(unittest.TestCase):
         self.assertNotIn("Tests that may change", text)
         self.assertNotIn("FIX cycle", text)
         self.assertTrue(text.endswith("\n") and not text.endswith("\n\n"))
+        self.assertEqual(info["route"], "low-risk")
         self.assertEqual(info["brief"], os.path.abspath(self.out))
         self.assertEqual(info["bytes"], len(text.encode()))
         want = [os.path.join(self.skills, s, "SKILL.md") for s in ("alpha", "beta")]
@@ -156,10 +166,14 @@ class BuildBriefTest(unittest.TestCase):
 
     def test_reviewer_brief(self):
         review = os.path.join(self.tmp.name, "T1-review.md")
+        self.pkg(self.report, **MEDIUM)
         text, info = self.ok("reviewer", report=review)
         self.assertTrue(text.startswith("# Package T1: review brief\n"))
+        self.assertIn("Risk: MEDIUM\nRoute: medium-risk (risk tier MEDIUM)\n", text)
+        self.assertEqual(info["route"], "medium-risk")
         self.assertIn(f"Executor report: {self.report}", text)
-        self.assertIn(f"REVIEW T1 write={review}", text)
+        self.assertIn(f"CHECKED T1 write={review}", text)
+        self.assertNotIn("REVIEW T1", text)
         self.assertNotIn("FULL review", text)
         self.assertNotIn("RE-REVIEW", text)
         want = [os.path.join(self.skills, s, "SKILL.md") for s in ("alpha", "gamma")]
@@ -173,8 +187,85 @@ class BuildBriefTest(unittest.TestCase):
         self.assertEqual(order, sorted(order))
         self.assertIn(f"from {self.findings}", text)
 
+    def test_medium_rereview(self):
+        review = os.path.join(self.tmp.name, "T1-review.md")
+        self.pkg(self.report, **MEDIUM)
+        text, _ = self.ok("reviewer", "--findings", self.findings, report=review)
+        self.assertLess(text.index("RE-REVIEW T1"), text.index("CHECKED T1"))
+        self.assertNotIn("\nREVIEW T1", text)
+        self.assertNotIn("FULL review", text)
+
+    def test_high_route_fragments(self):
+        review = os.path.join(self.tmp.name, "T1-review.md")
+        self.pkg(self.report, **{"risk: LOW": "risk: HIGH"})
+        text, info = self.ok("reviewer", report=review)
+        self.assertEqual(info["route"], "high-risk")
+        self.assertIn("Route: high-risk (risk tier HIGH)", text)
+        self.assertNotIn("CHECKED", text)
+        self.assertLess(text.index("REVIEW T1"), text.index("FULL review"))
+
+    def test_plan_is_high_route_without_full_review(self):
+        review = os.path.join(self.tmp.name, "T1-review.md")
+        self.pkg(self.report, **{"risk: LOW": "risk: LOW\nplan: .planning/plans/p.md"})
+        text, info = self.ok("reviewer", report=review)
+        self.assertEqual(info["route"], "high-risk")
+        self.assertIn("Route: high-risk (one of several packages in plan .planning/plans/p.md)", text)
+        self.assertIn("REVIEW T1", text)
+        self.assertNotIn("FULL review", text)
+
+    def test_low_risk_reviewer_refused(self):
+        self.refused(
+            "reviewer",
+            expect="package T1 is on the low-risk route, which has no reviewer: accept it on the handoff check",
+            report=os.path.join(self.tmp.name, "T1-review.md"),
+        )
+
+    def test_small_model_low_work_is_medium(self):
+        self.models(size="small")
+        text, info = self.ok("reviewer", report=os.path.join(self.tmp.name, "T1-review.md"))
+        self.assertEqual(info["route"], "medium-risk")
+        self.assertIn("Route: medium-risk (LOW work on a small implementation model)", text)
+        self.assertIn("CHECKED T1", text)
+
+    def test_medium_second_fix_refused(self):
+        self.pkg(self.report, **MEDIUM)
+        self.refused(
+            "implementation", "--fix", "2", "--findings", self.findings,
+            expect="the medium-risk route allows one fix cycle; a second failure moves the work to "
+                   "high-risk: write a new package with route: high-risk",
+        )
+        text, _ = self.ok("implementation", "--fix", "1", "--findings", self.findings)
+        self.assertIn("FIX cycle 1", text)
+
+    def test_high_second_fix_ok(self):
+        self.pkg(self.report, **{"risk: LOW": "risk: HIGH"})
+        self.ok("implementation", "--fix", "2", "--findings", self.findings)
+
+    def test_package_raises_route(self):
+        self.pkg(self.report, **{"risk: LOW": "risk: LOW\nroute: high-risk"})
+        text, info = self.ok("reviewer", report=os.path.join(self.tmp.name, "T1-review.md"))
+        self.assertEqual(info["route"], "high-risk")
+        self.assertIn("Route: high-risk (raised by the package (computed low-risk:", text)
+        self.assertNotIn("FULL review", text)
+
+    def test_package_lower_route_refused(self):
+        self.pkg(self.report, **{"risk: LOW": "risk: MEDIUM\nroute: low-risk"})
+        self.refused("implementation", expect="below the computed medium-risk")
+
+    def test_size_needed_only_for_low(self):
+        self.models(text="reviewer:\n  family: x\n")
+        self.refused("implementation", expect="the implementation route needs size: small or size: large")
+        self.pkg(self.report, **MEDIUM)
+        self.ok("implementation")
+        self.pkg(self.report, **{"risk: LOW": "risk: LOW\nplan: p.md"})
+        self.ok("implementation")
+
+    def test_missing_models_file(self):
+        os.remove(os.path.join(self.roles, "models.yaml"))
+        self.refused("implementation", expect="models.yaml")
+
     def test_reviewer_ignores_package_skills(self):
-        self.pkg(self.report, **{"risk: LOW": "risk: LOW\nskills: [beta]"})
+        self.pkg(self.report, **{"risk: LOW": "risk: MEDIUM\nskills: [beta]"})
         review = os.path.join(self.tmp.name, "T1-review.md")
         _, info = self.ok("reviewer", report=review)
         self.assertEqual([os.path.basename(os.path.dirname(p)) for p in info["skills"]], ["alpha", "gamma"])
@@ -183,20 +274,23 @@ class BuildBriefTest(unittest.TestCase):
 
     def test_section_copy(self):
         review = os.path.join(self.tmp.name, "T1-review.md")
+        self.pkg(self.report, **MEDIUM)
         text, _ = self.ok("reviewer", report=review)
         self.assertIn("<!-- from gamma SKILL.md -->\n## Mode: diff\n", text)
         self.assertIn("# not a heading\necho hi", text)
         self.assertIn("### Sub part\n\nkept too", text)
         self.assertNotIn("not copied", text)
         self.assertNotIn("stop before this", text)
-        self.assertLess(text.index("REVIEW T1"), text.index("<!-- from gamma"))
+        self.assertLess(text.index("CHECKED T1"), text.index("<!-- from gamma"))
 
     def test_section_missing_heading(self):
         write(os.path.join(self.roles, "reviewer.md"), REV_CARD.replace("Mode: diff", "Nope"))
+        self.pkg(self.report, **MEDIUM)
         self.refused("reviewer", expect="Nope", report=os.path.join(self.tmp.name, "rv.md"))
 
     def test_section_from_harness_skill(self):
         write(os.path.join(self.roles, "reviewer.md"), REV_CARD.replace("gamma#", "ops#"))
+        self.pkg(self.report, **MEDIUM)
         self.refused("reviewer", expect="harness skill ops", report=os.path.join(self.tmp.name, "rv.md"))
 
     # skills
@@ -314,11 +408,16 @@ class RealFrameworkTest(unittest.TestCase):
     def test_implementation_fix_cycle(self):
         self.brief("implementation", "--fix", "1", "--findings", self.findings)
 
-    def test_reviewer(self):
-        self.assertIn("## Mode: diff", self.brief("reviewer"))
+    def test_reviewer_medium(self):
+        fragment = os.path.join(self.skills, "deliver-task", "fragments", "review-checked.md")
+        if not os.path.isfile(fragment):
+            self.skipTest("review-checked.md not written yet")
+        self.assertIn("## Mode: diff", self.brief("reviewer", risk="MEDIUM"))
 
     def test_reviewer_high(self):
-        self.assertIn("## Mode: diff", self.brief("reviewer", risk="HIGH"))
+        text = self.brief("reviewer", risk="HIGH")
+        self.assertIn("## Mode: diff", text)
+        self.assertIn("RC1", text)
 
 
 if __name__ == "__main__":

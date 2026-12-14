@@ -517,6 +517,7 @@ export default function (pi: ExtensionAPI) {
       const route = await routeFor(pi, cwd, params.role);
       let skills: string[];
       let briefPath: string;
+      let deliveryRoute: string | undefined;
       if (plan.build) {
         // Implementation and review briefs are built from the package file and the
         // deliver-task fragments; the build also picks the skills to attach.
@@ -526,6 +527,7 @@ export default function (pi: ExtensionAPI) {
         if (!result?.brief || !Array.isArray(result.skills)) throw new Error(`build_brief gave no brief: ${built.stdout.trim()}`);
         briefPath = result.brief;
         skills = result.skills;
+        deliveryRoute = typeof result.route === "string" ? result.route : undefined;
       } else {
         briefPath = absolute(cwd, params.briefPath!);
         skills = await skillsFor(pi, cwd, params.role);
@@ -743,6 +745,7 @@ export default function (pi: ExtensionAPI) {
         `  assigned model : ${route.provider}/${route.model}  thinking=${route.thinking ?? "inherited"}`,
         `  session model  : ${model ?? "(not recorded yet)"}  -> ${modelOk}`,
         `  skills         : ${skills.map((p) => basename(dirname(p))).join(", ")}`,
+        ...(deliveryRoute ? [`  route          : ${deliveryRoute} (record it in the ledger)`] : []),
         `  pane           : ${pane}${tab ? `   tab=${tab}` : ""}`,
         `  brief          : ${briefPath} (${briefBytes} bytes)`,
         `  prompt         : ${promptNote ? `rejected: ${promptNote}` : "submitted"}${retried ? " (after one retry)" : ""}`,
@@ -769,6 +772,7 @@ export default function (pi: ExtensionAPI) {
           assignedModel: route.model,
           assignedThinking: route.thinking ?? null,
           skills,
+          route: deliveryRoute ?? null,
           sessionModel: model ?? null,
           modelConfirmed: modelOk === "ok",
           pane,

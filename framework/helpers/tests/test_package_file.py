@@ -87,9 +87,24 @@ class PackageFileLoad(unittest.TestCase):
         self.assertTrue(self.problems("id: [unclosed\n"))
 
     def test_optional_fields(self):
-        text = BASE_PKG.format(id="T1", report="/r") + "worktree: ../wt/T1\nexecutor: t1-exec\nskills: [code-factory]\nroute: full\nprotected_paths: [src/x.py]\n"
+        text = BASE_PKG.format(id="T1", report="/r") + "worktree: ../wt/T1\nexecutor: t1-exec\nskills: [code-factory]\nroute: high-risk\nplan: .planning/plans/p.md\nprotected_paths: [src/x.py]\n"
         pkg = package_file.load(self.path(text=text))
         self.assertEqual(pkg["worktree"], "../wt/T1")
+        self.assertEqual(pkg["route"], "high-risk")
+        self.assertEqual(pkg["plan"], ".planning/plans/p.md")
+
+    def test_route_enum(self):
+        self.assertEqual(package_file.ROUTES, ("low-risk", "medium-risk", "high-risk"))
+        base = BASE_PKG.format(id="T1", report="/r")
+        for route in package_file.ROUTES:
+            self.assertEqual(package_file.load(self.path(text=base + f"route: {route}\n"))["route"], route)
+        probs = self.problems(base + "route: full\n")
+        self.assertIn("route must be one of low-risk|medium-risk|high-risk, got 'full'", probs)
+
+    def test_plan_must_be_non_empty_string(self):
+        base = BASE_PKG.format(id="T1", report="/r")
+        for bad in ('""', "5"):
+            self.assertTrue(any("plan" in p for p in self.problems(base + f"plan: {bad}\n")))
 
     def test_bad_optional_types(self):
         text = BASE_PKG.format(id="T1", report="/r") + "skills: code-factory\nworktree: 5\n"

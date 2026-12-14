@@ -9,7 +9,13 @@ substitution there), the role's fragments from <skills-dir>/deliver-task/fragmen
 ({{id}}, {{report}}, {{fix_cycle}}, {{findings}} are the only placeholders), then
 the sections the role card lists in `brief_sections` (`<skill-id>#<heading>`).
 
-Prints {"brief", "bytes", "skills"} as JSON; the skills are the SKILL.md files to
+The route (low-risk, medium-risk, high-risk) comes from choose_route.py, using
+models.yaml next to the role cards; it is shown in the header and sets the review
+fragments: medium-risk gets review-checked.md, high-risk gets review.md (plus
+review-full.md for risk tier HIGH), low-risk has no reviewer. The medium-risk route
+allows one fix cycle.
+
+Prints {"brief", "bytes", "skills", "route"} as JSON; the skills are the SKILL.md files to
 attach whole. Relative --report, --findings and --out paths are
 resolved against <repo>. Any problem: `build_brief: ...` on stderr, exit 2, nothing written.
 Defaults: roles dir is this script's directory, skills dir is ../skills.
@@ -21,6 +27,7 @@ import os
 import re
 import sys
 
+import choose_route
 import package_file
 import resolve_skills
 
@@ -41,6 +48,13 @@ def read(path):
             return fh.read()
     except OSError as exc:
         raise Refuse(f"cannot read {path}: {exc.strerror}")
+
+
+def check_route(args, route):
+    if args.role == "reviewer" and route == "low-risk":
+        raise Refuse(f"package {args.package} is on the low-risk route, which has no reviewer: accept it on the handoff check")
+    if args.role == "implementation" and route == "medium-risk" and (args.fix or 0) > 1:
+        raise Refuse("the medium-risk route allows one fix cycle; a second failure moves the work to high-risk: write a new package with route: high-risk")
 
 
 def check_flags(args, pkg):
@@ -125,10 +139,10 @@ def bullets(items):
     return "\n".join(f"- {i}" for i in items)
 
 
-def header(pkg, role):
+def header(pkg, role, route):
     kind = "implementation" if role == "implementation" else "review"
     lines = [f"# Package {pkg['id']}: {kind} brief", ""]
-    lines += [f"Objective: {pkg['objective']}", f"Risk: {pkg['risk']}", f"Base: {pkg['base']}", f"Branch: {pkg['branch']}"]
+    lines += [f"Objective: {pkg['objective']}", f"Risk: {pkg['risk']}", f"Route: {route}", f"Base: {pkg['base']}", f"Branch: {pkg['branch']}"]
     if pkg.get("worktree"):
         lines.append(f"Worktree: {pkg['worktree']}")
     if role == "reviewer":
@@ -166,11 +180,13 @@ def fragment(skills_dir, name, values):
     return PLACEHOLDER_RE.sub(sub, text).strip("\n")
 
 
-def fragment_names(args, pkg):
+def fragment_names(args, pkg, route):
     if args.role == "implementation":
         return (["implementation-fix.md"] if args.fix else []) + ["implementation.md"]
-    names = (["review-recheck.md"] if args.findings else []) + ["review.md"]
-    return names + (["review-full.md"] if pkg["risk"] == "HIGH" else [])
+    names = ["review-recheck.md"] if args.findings else []
+    if route == "medium-risk":
+        return names + ["review-checked.md"]
+    return names + ["review.md"] + (["review-full.md"] if pkg["risk"] == "HIGH" else [])
 
 
 def build(args):
@@ -181,6 +197,11 @@ def build(args):
     except package_file.PackageError as exc:
         raise Refuse("; ".join(exc.problems))
     check_flags(args, pkg)
+    try:
+        route, reason = choose_route.choose(pkg, choose_route.load_models(os.path.join(args.roles_dir, "models.yaml")))
+    except choose_route.RouteError as exc:
+        raise Refuse(str(exc))
+    check_route(args, route)
 
     cards = resolve_skills.load_role_cards(args.roles_dir)
     if args.role not in cards:
@@ -190,12 +211,12 @@ def build(args):
 
     values = {"id": pkg["id"], "report": args.report, "findings": args.findings,
               "fix_cycle": None if args.fix is None else str(args.fix)}
-    parts = [header(pkg, args.role)]
-    parts += [fragment(args.skills_dir, n, values) for n in fragment_names(args, pkg)]
+    parts = [header(pkg, args.role, f"{route} ({reason})")]
+    parts += [fragment(args.skills_dir, n, values) for n in fragment_names(args, pkg, route)]
     for skill_id, heading in brief_sections(card_path):
         path, text = skill_text(args.skills_dir, skill_id)
         parts.append(f"<!-- from {skill_id} SKILL.md -->\n" + copy_section(text, heading, path))
-    return "\n\n".join(parts) + "\n", [os.path.abspath(p) for p in skills]
+    return "\n\n".join(parts) + "\n", [os.path.abspath(p) for p in skills], route
 
 
 def main(argv):
@@ -211,7 +232,7 @@ def main(argv):
     ap.add_argument("--skills-dir", default=os.path.join(HERE, "..", "skills"))
     args = ap.parse_args(argv)
     try:
-        brief, skills = build(args)
+        brief, skills, route = build(args)
         out = os.path.abspath(os.path.join(args.repo, args.out))
         os.makedirs(os.path.dirname(out), exist_ok=True)
         with open(out, "w", encoding="utf-8") as fh:
@@ -219,7 +240,7 @@ def main(argv):
     except Refuse as exc:
         sys.stderr.write(f"build_brief: {exc}\n")
         return 2
-    print(json.dumps({"brief": out, "bytes": len(brief.encode()), "skills": skills}))
+    print(json.dumps({"brief": out, "bytes": len(brief.encode()), "skills": skills, "route": route}))
     return 0
 
 

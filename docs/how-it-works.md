@@ -71,8 +71,11 @@ A known first consumer belongs with its helper when scope, authorization, depend
 Different permissions, ownership, security boundaries, objectives, or unresolved decisions can require a split.
 
 Settled work comes in two weights, chosen by risk.
-Light work, the default, is bounded, clear and offline-testable with no HIGH trigger: one worker does it, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a separate reviewer.
-Full work is HIGH-risk, split into several packages, or asked by the human to be reviewed independently; it follows the steps below.
+Settled work runs on one of three delivery routes, named for the risk the delivery is run at, and picked at dispatch from the package's risk tier, whether it is one of several packages, and the size of the implementation model.
+Low risk: one worker does it, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a reviewer.
+Medium risk: one fresh reviewer reads the package, the report and the diff, and answers with reproducible findings or OK; one fix cycle at most.
+High risk (risk tier HIGH, several packages, or raised by the human) follows the steps below.
+The route is never below the risk tier, so LOW-tier work on a small model runs on the medium-risk route.
 
 A Planner is required only when the work must be split into multiple acceptance packages.
 Otherwise, the Orchestrator writes the package file itself, and may still call a Planner when the contract is hard to get right.
@@ -83,7 +86,7 @@ A direct package found deficient after that check goes to a Planner for a new pa
 A Planner's specification doubt gets one clarification round with the Architect; a genuinely new decision returns to the Question Pool.
 
 Before dispatch, the Orchestrator checks baseline, owned paths, authorization, acceptance requirements, and service readiness.
-Each package file names the spec sections it implements, or says why there are none. Every report answers them in a Spec coverage section, and the handoff check refuses work whose report skips a cited section, on Light and Full work alike. On Full work the reviewer also reads those sections and blocks on a requirement the code misses or no contract row covers.
+Each package file names the spec sections it implements, or says why there are none. Every report answers them in a Spec coverage section, and the handoff check refuses work whose report skips a cited section, on every route. On the medium- and high-risk routes the reviewer also reads those sections and blocks on a requirement the code misses or no contract row covers.
 The Executor implements only its brief, records checks and assumptions, and reports its committed work.
 An impossible or contradictory brief stops work; it is not permission to redesign.
 The Orchestrator checks report completeness, commit existence, clean worktree, and worker state before review dispatch.
