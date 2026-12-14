@@ -16,6 +16,10 @@ card's skill list; build_brief refuses others), tests_may_change
 (list of globs, owns semantics: test files exempt from the tests-kept check).
 A contract item may also carry regression_test: a shell command that must fail
 on the base tree and pass on the branch head.
+refactor: {metric, measure, direction, golden}: the package is a refactor. metric names
+what must improve; measure is a shell command whose last non-empty stdout line is a number;
+direction is lower (default) or higher, the better way; golden lists shell commands whose
+stdout and exit code must be identical on base and head. Unknown keys inside it are an error.
 Unknown top-level keys are an error.
 
 owns(owned_paths, relpath): an entry ending in "/" is a directory prefix; an
@@ -38,7 +42,9 @@ RISKS = ("LOW", "MEDIUM", "HIGH")
 ROUTES = ("low-risk", "medium-risk", "high-risk")
 REQUIRED = ("id", "objective", "risk", "base", "branch", "owned_paths", "contract", "checks", "report")
 SPEC_KEYS = ("specs", "specs_none")
-OPTIONAL = ("route", "plan", "worktree", "protected_paths", "executor", "skills", "tests_may_change")
+OPTIONAL = ("route", "plan", "worktree", "protected_paths", "executor", "skills", "tests_may_change", "refactor")
+REFACTOR_KEYS = ("metric", "measure", "direction", "golden")
+DIRECTIONS = ("lower", "higher")
 SUFFIX = ".package.yaml"
 
 
@@ -54,6 +60,19 @@ def _str(value):
 
 def _str_list(value):
     return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
+
+
+def _refactor_problems(block):
+    if not isinstance(block, dict):
+        return ["refactor must be a mapping of metric, measure, direction, golden"]
+    probs = [f"refactor: {k} must be a non-empty string" for k in ("metric", "measure") if not _str(block.get(k))]
+    if block.get("direction", "lower") not in DIRECTIONS:
+        probs.append(f"refactor: direction must be one of {'|'.join(DIRECTIONS)}, got {block['direction']!r}")
+    golden = block.get("golden", [])
+    if not isinstance(golden, list) or not all(_str(g) for g in golden):
+        probs.append("refactor: golden must be a list of non-empty strings")
+    probs += [f"refactor: unknown key {k}" for k in sorted(set(block) - set(REFACTOR_KEYS), key=str)]
+    return probs
 
 
 def split_spec(ref):
@@ -138,6 +157,9 @@ def load(path):
     for key in ("protected_paths", "skills", "tests_may_change"):
         if key in data and not (data[key] == [] or _str_list(data[key])):
             probs.append(f"{key} must be a list of strings")
+
+    if "refactor" in data:
+        probs += _refactor_problems(data["refactor"])
 
     contract = data.get("contract")
     if contract not in (None, "", []):

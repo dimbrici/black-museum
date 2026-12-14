@@ -36,6 +36,7 @@ const ORCH = path.join(FRAMEWORK_HOME, '.planning/orch');
 // The complete content table a full install must produce, as home-relative paths.
 const EXPECTED_INSTALL = [
   `${ORCH}/roles/build_brief.py`,
+  `${ORCH}/roles/check_baseline.py`,
   `${ORCH}/roles/check_family.py`,
   `${ORCH}/roles/check_plan.py`,
   `${ORCH}/roles/check_report.py`,

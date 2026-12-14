@@ -5,7 +5,7 @@ Regenerate: `node ~/.pi/agent/skills/reladraw/dist/cli.js workflows-overview.rel
 The layout is computed by the Reladraw engine from placement sentences ("below X", "right of Y"). No coordinates are written by hand.
 
 Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.planning/orch/skills/deliver-task/SKILL.md`,
-**DEC** = `.planning/orch/skills/settle-question/SKILL.md`, **REF** = the Refactor variant of `.planning/orch/skills/deliver-task/SKILL.md`,
+**DEC** = `.planning/orch/skills/settle-question/SKILL.md`, **REF** = the Refactor packages section of `.planning/orch/skills/deliver-task/SKILL.md`,
 **DISPATCH** = `pi-extensions/orch-dispatch.md`, **ROUTE** = `.planning/orch/roles/models.yaml`.
 
 > Note: Line numbers in the tables below (such as `ORCH:48` or `EXEC:88`) are historical pre-port audit receipts from before the workflows and shared rules moved into `house-rules`, `settle-question`, and `deliver-task`. Current canonical rules live under the matching section headings of those skills and `framework/roles/orchestrator.md`.
@@ -65,17 +65,17 @@ Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.p
 | Cap of three cycles | EXEC:66 |
 | ESCALATE: cap reached, no progress, disagreement, scope/design change, newly exposed ambiguity, irreversible step; stop reason recorded in the ledger | EXEC:69-70 |
 
-### Refactoring workflow (steps 1-8)
+### Refactor packages
+
+The diagram's refactoring column still shows the old eight-step refactor variant; it is due a redraw. A standalone refactor is now an ordinary package with a `refactor` block:
 
 | Node | Source |
 |---|---|
-| 1 Diagnose and scope (`review-structure` discover mode) | REF:31-34 |
-| 2 Gate: `code-factory` (`references/anti-overengineering.md`) may REJECT | REF:35-37 |
-| 3 Human authorizes scope; risk classified like any other work | REF:38-40 |
-| 4 Capture baseline (commit, git status, battery, golden output) | REF:41-42 |
-| 5 Behavior-preserving slices; `refactor-code` per slice | REF:43-45 |
-| 6-7 One fresh reviewer at the end (per slice only for HIGH risk); full battery green at each slice | REF:46-54 |
-| 8 Final PASS completes the refactor (each slice's PASS for HIGH risk); merge-back is an authorized Git action run with `orch_merge_back` | REF:55-56; ORCH:11 |
+| Diagnose (`review-structure`), gate (`code-factory`), human authorizes owned paths | REF (Entry) |
+| `refactor` block: metric, measure command, direction, golden commands; no metric, no start | REF (Contract) |
+| Handoff check runs battery, golden and measure on base and head; base green, results equal, metric better | REF (Proof) |
+| Route chosen by risk and size like any package | REF; EXEC (routes) |
+| A step that breaks behaviour is reverted, not patched forward | REF (Failure) |
 
 ## Roles, independence, relay, states
 

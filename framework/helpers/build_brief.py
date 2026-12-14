@@ -20,6 +20,10 @@ empty and the ledger .planning/ledger/<ID>.md has a last "## Plan checked" secti
 the line `result: match`. `--readback` (reviewer, high-risk only, no --findings) builds
 the read-back brief instead of a review brief: header, readback.md, no brief_sections.
 
+A package with a `refactor` block adds a Refactor block to the header (metric, direction,
+measure and golden commands), implementation-refactor.md after implementation.md, and
+review-refactor.md after the review fragments (not for --readback).
+
 Prints {"brief", "bytes", "skills", "route"} as JSON; the skills are the SKILL.md files to
 attach whole. Relative --report, --findings and --out paths are
 resolved against <repo>. Any problem: `build_brief: ...` on stderr, exit 2, nothing written.
@@ -190,6 +194,14 @@ def header(pkg, role, route, readback=False):
     ]
     if pkg.get("tests_may_change"):
         blocks.append(("Tests that may change", bullets(pkg["tests_may_change"])))
+    if "refactor" in pkg:
+        ref = pkg["refactor"]
+        golden = ", ".join(f"`{g}`" for g in ref.get("golden") or []) or "none"
+        blocks.append(("Refactor", bullets([
+            f"Metric: {ref['metric']} ({ref.get('direction', 'lower')} is better)",
+            f"Measure: `{ref['measure']}`",
+            f"Golden: {golden}",
+        ])))
     return "\n".join(lines) + "".join(f"\n\n## {title}\n{body}" for title, body in blocks)
 
 
@@ -211,11 +223,14 @@ def fragment_names(args, pkg, route):
     if args.readback:
         return ["readback.md"]
     if args.role == "implementation":
-        return (["implementation-fix.md"] if args.fix else []) + ["implementation.md"]
+        return (["implementation-fix.md"] if args.fix else []) + ["implementation.md"] + (
+            ["implementation-refactor.md"] if "refactor" in pkg else [])
     names = ["review-recheck.md"] if args.findings else []
     if route == "medium-risk":
-        return names + ["review-checked.md"]
-    return names + ["review.md"] + (["review-full.md"] if pkg["risk"] == "HIGH" else [])
+        names += ["review-checked.md"]
+    else:
+        names += ["review.md"] + (["review-full.md"] if pkg["risk"] == "HIGH" else [])
+    return names + (["review-refactor.md"] if "refactor" in pkg else [])
 
 
 def build(args):

@@ -15,6 +15,8 @@ FRAGMENTS = {
     "review.md": "REVIEW {{id}} write={{report}}\n",
     "review-full.md": "FULL review of {{id}}\n",
     "review-recheck.md": "RE-REVIEW {{id}} from {{findings}}\n",
+    "implementation-refactor.md": "REFACTOR-IMPL {{id}}\n",
+    "review-refactor.md": "REFACTOR-REVIEW {{id}}\n",
     "readback.md": "READBACK {{id}} to={{report}}\n",
 }
 SKILL_TMPL = "---\nname: {id}\nmetadata:\n  scope: {scope}\n---\n\n# {id}\n\nbody of {id}\n"
@@ -143,12 +145,12 @@ class Real:
         self.findings = os.path.join(tmp, "findings.md")
         write(self.findings, "x\n")
 
-    def brief(self, role, *extra, risk="LOW", readback=False):
+    def brief(self, role, *extra, risk="LOW", readback=False, refactor=""):
         os.makedirs(os.path.join(self.repo, "src"), exist_ok=True)
         os.makedirs(os.path.join(self.repo, "tests"), exist_ok=True)
         if risk == "HIGH" and role == "implementation" and not extra:
             write(os.path.join(self.repo, ".planning", "ledger", "T1.md"), "## Plan checked\nresult: match\n")
-        text = BASE_PKG.format(id="T1", report=self.report).replace("risk: LOW", f"risk: {risk}")
+        text = BASE_PKG.format(id="T1", report=self.report).replace("risk: LOW", f"risk: {risk}") + refactor
         write_package(self.repo, "T1", text=text)
         report = self.report if role == "implementation" else os.path.join(self.tmp, "rv.md")
         out = os.path.join(self.tmp, "out", "b.md")
@@ -586,3 +588,67 @@ def test_reviewer_high(real):
     text = real.brief("reviewer", risk="HIGH")
     assert "## Mode: diff" in text
     assert "RC1" in text
+
+
+REFACTOR = (
+    'metric: "check_scope edges"\nmeasure: "echo 106"\ngolden: ["cat a", "cat b"]\n'
+)
+
+
+def refactor_pkg(env, block=REFACTOR, **edits):
+    text = BASE_PKG.format(id="T1", report=env.report)
+    for old, new in edits.items():
+        text = text.replace(old.replace("__", " "), new)
+    write_package(env.repo, "T1", text=text + "refactor:\n" + "".join(f"  {l}\n" for l in block.splitlines()))
+
+
+def test_refactor_header(env):
+    refactor_pkg(env)
+    text, _ = env.ok("implementation")
+    assert "## Refactor\n- Metric: check_scope edges (lower is better)\n- Measure: `echo 106`\n" in text
+    assert "- Golden: `cat a`, `cat b`" in text
+    refactor_pkg(env, 'metric: m\nmeasure: x\ndirection: higher')
+    text, _ = env.ok("implementation")
+    assert "(higher is better)" in text and "- Golden: none" in text
+
+
+def test_refactor_implementation_fragment(env):
+    refactor_pkg(env)
+    text, _ = env.ok("implementation")
+    assert text.index("EXEC T1") < text.index("REFACTOR-IMPL T1")
+    text, _ = env.ok("implementation", "--fix", "1", "--findings", env.findings)
+    assert "REFACTOR-IMPL T1" in text
+
+
+def test_refactor_review_fragment(env):
+    review = os.path.join(env.tmp, "T1-review.md")
+    refactor_pkg(env, **MEDIUM)
+    text, _ = env.ok("reviewer", report=review)
+    assert text.index("CHECKED T1") < text.index("REFACTOR-REVIEW T1")
+    assert "REFACTOR-IMPL" not in text
+    refactor_pkg(env, **HIGH)
+    text, _ = env.ok("reviewer", report=review)
+    assert text.index("FULL review") < text.index("REFACTOR-REVIEW T1")
+
+
+def test_refactor_not_in_readback(env):
+    refactor_pkg(env, **HIGH)
+    text, _ = env.ok("reviewer", "--readback", report=os.path.join(env.tmp, "rb.md"))
+    assert "READBACK T1" in text and "REFACTOR-REVIEW" not in text
+
+
+def test_no_refactor_no_fragment_or_block(env):
+    text, _ = env.ok("implementation")
+    assert "REFACTOR" not in text and "## Refactor" not in text
+    env.pkg(env.report, **MEDIUM)
+    text, _ = env.ok("reviewer", report=os.path.join(env.tmp, "rv.md"))
+    assert "REFACTOR" not in text
+
+
+def test_real_refactor_fragments(real):
+    refactor = "refactor:\n  metric: m\n  measure: echo 1\n"
+    text = real.brief("implementation", refactor=refactor)
+    assert "This package is a refactor" in text and "## Refactor" in text
+    text = real.brief("reviewer", risk="MEDIUM", refactor=refactor)
+    assert "This package is a refactor" in text
+    assert "This package is a refactor" not in real.brief("reviewer", "--readback", risk="HIGH", refactor=refactor)

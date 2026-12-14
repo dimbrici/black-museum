@@ -1,6 +1,6 @@
 ---
 name: deliver-task
-description: Delivery of settled work - planning briefs, executor start, independent review, the bounded fix loop, acceptance and merge-back, ledger states, and a refactor variant for standalone behaviour-preserving refactors. Use for any settled task.
+description: Delivery of settled work - planning briefs, executor start, independent review, the bounded fix loop, acceptance and merge-back, ledger states, and refactor packages for standalone behaviour-preserving refactors. Use for any settled task.
 metadata:
   scope: harness
 ---
@@ -10,8 +10,7 @@ metadata:
 Settled work only. Unsettled questions go to decision work first.
 Control-plane invariants (authorization, risk; routing stays with the Orchestrator) live in the `house-rules` skill (`.planning/orch/skills/house-rules/SKILL.md`).
 This skill defines the Architect's work with the Planner and execution packages.
-Standalone, non-feature refactors — large one-time structural changes not triggered by a feature — follow the Refactor variant below, which reuses this lifecycle's roles, review contract,
-ledger, and correction loop.
+A standalone refactor is an ordinary package with a `refactor` block (Refactor packages, below).
 
 This lifecycle is the high-risk route (`house-rules`, Classify and route, Delivery route); the medium-risk route uses parts of it. `orch_dispatch` reports each package's route, and the Orchestrator records it in the ledger with the `IMPLEMENTING` section. Low-risk work skips review: one worker does the task, and it goes from `IMPLEMENTING` straight to `ACCEPTED` once the tests and repository checks named in its report have passed and `orch_check_handoff` says ready, which includes the report's Spec coverage section (Briefs). The ledger links that report as the evidence. Medium-risk work gets one checked review (Review) and at most one fix cycle; it never enters the RC criteria or a second cycle.
 
@@ -47,9 +46,9 @@ Workers do not read this skill. `orch_dispatch` builds each implementation and r
 
 **Never in a package file:** routing, model, provider or family content; hand-typed commit hashes (the reviewer captures the commit itself, and a mismatch with the report is baseline drift); verdict language or expected findings; refusal authority on routing grounds; anything that overrides executor worktree isolation or reviewer read-only.
 
-Briefs stay concise: commands may be chosen within the authorized scope and recorded in the report; architecture is settled by the human-facing workflow. Before dispatch, the Orchestrator verifies baseline, scope, authorization, risk route, acceptance criteria, and provider readiness (Routing in the main document). `orch_dispatch` takes the package id for every implementation and review dispatch; for a review for HIGH-risk work it refuses a reviewer route of the same model family as the implementation route, and it records the tree for `orch_check_review` (Review). Before a review is dispatched, `orch_check_handoff` must say ready (with `reReview` in a correction cycle). It checks the marker, the head commit named in the report, a clean worktree, an idle or gone executor, a claim per contract row, the spec coverage (below), that no test was weakened (Fix), that each `regression_test` fails on the base and passes on the branch, that only owned paths changed, and that no secret was added. Two things stay with the Orchestrator: the report raises no open contract doubt, and no revision cycle is running in that worktree.
+Briefs stay concise: commands may be chosen within the authorized scope and recorded in the report; architecture is settled by the human-facing workflow. Before dispatch, the Orchestrator verifies baseline, scope, authorization, risk route, acceptance criteria, and provider readiness (Routing in the main document). `orch_dispatch` takes the package id for every implementation and review dispatch; for a review for HIGH-risk work it refuses a reviewer route of the same model family as the implementation route, and it records the tree for `orch_check_review` (Review). Before a review is dispatched, `orch_check_handoff` must say ready (with `reReview` in a correction cycle). It checks the marker, the head commit named in the report, a clean worktree, an idle or gone executor, a claim per contract row, the spec coverage (below), that no test was weakened (Fix), that each `regression_test` fails on the base and passes on the branch, for a refactor package that behaviour and metric hold against the base (Refactor packages), that only owned paths changed, and that no secret was added. Two things stay with the Orchestrator: the report raises no open contract doubt, and no revision cycle is running in that worktree.
 
-**Package file.** Before dispatch, the Orchestrator creates `.planning/ledger/<ID>.package.yaml` once with `ledger_update`: `id`, `objective`, `risk`, `base`, `branch`, optional `worktree`, `owned_paths`, optional `protected_paths`, `contract` rows (`id`, `claim`, `evidence`), `checks` (the battery), `report`, and optional `executor`, `route` and `skills` (which may only narrow the executor card's skill list). A contract row for a bug fix may carry `regression_test`, a command that must fail on the old code and pass on the new. Paths where tests may legitimately change are listed in `tests_may_change`. It also names the spec sections the package implements, in `specs` (`.planning/specs/<file>.md#<heading>`), or says why there are none, in `specs_none`; a package file without one of them is refused. The handoff check and the merge read it. A change of contract is a new package id, not an edit.
+**Package file.** Before dispatch, the Orchestrator creates `.planning/ledger/<ID>.package.yaml` once with `ledger_update`: `id`, `objective`, `risk`, `base`, `branch`, optional `worktree`, `owned_paths`, optional `protected_paths`, `contract` rows (`id`, `claim`, `evidence`), `checks` (the battery), `report`, and optional `executor`, `route` and `skills` (which may only narrow the executor card's skill list). A contract row for a bug fix may carry `regression_test`, a command that must fail on the old code and pass on the new. Paths where tests may legitimately change are listed in `tests_may_change`. A standalone refactor adds a `refactor` block (Refactor packages). It also names the spec sections the package implements, in `specs` (`.planning/specs/<file>.md#<heading>`), or says why there are none, in `specs_none`; a package file without one of them is refused. The handoff check and the merge read it. A change of contract is a new package id, not an edit.
 
 **Spec coverage.** Every executor report has a `Spec coverage` section. For each section named in `specs` it lists the requirements the change touches and the evidence for each (test, command, `path:line`). The handoff check refuses a report whose section does not name every cited spec section, or a cited section that does not exist. The contract rows come from those sections; a requirement in a cited section that no row covers is a brief defect, found by the reviewer on the medium- and high-risk routes (step 6).
 
@@ -141,76 +140,13 @@ TASK_CONTRACT_READY: <ID> ARTIFACT=<path>
 
 The marker line is the first line of the Planner's final message, followed by a short summary pointing to the artifact; the Orchestrator receives that message when the turn ends. If the Planner is blocked or has a question, it ends the turn with a final message that says so; it never stops silently.
 
-## Refactor variant
+## Refactor packages
 
-Standalone, non-feature refactors — large one-time structural changes not triggered by a feature — follow this variant. It is for a large, one-time structural refactor that is **not** triggered by a feature package. Feature-driven
-refactoring stays in the sections above and rides the same lifecycle as the
-feature it serves. This variant reuses the same roles, routes, review contract, ledger, and correction
-loop as ordinary execution; only the trigger and the acceptance evidence differ.
-Control-plane invariants live in the `house-rules` skill (`.planning/orch/skills/house-rules/SKILL.md`).
+A standalone refactor (a structural change with no new behaviour, not part of a feature) is an ordinary package with a `refactor` block. It follows this lifecycle, on the route its risk and size choose like any other package; size alone does not make it HIGH.
 
-### When this variant applies
+- **Entry.** `review-structure` (discover mode, boundaries mode when the change crosses packages, layers or ownership) diagnoses the target, and the complexity gate in `code-factory` (`references/anti-overengineering.md`) may reject the plan. The human authorizes the owned paths before any edit. A backlog entry is not authorization.
+- **Contract.** The `refactor` block names one `metric` that must improve, the `measure` command that prints it as a number, its `direction` (`lower` by default), and optional `golden` commands whose output must not change. Use `measure-code` numbers where crapper, dryer and mutator are installed; otherwise a module or edge count from a structure scan. A refactor that cannot name its metric does not start. The diagnosis's not-to-change list becomes `protected_paths`, and the `checks` are the battery that proves behaviour.
+- **Proof.** `orch_check_handoff` runs the battery and the golden commands on the base and on the branch head, and the measure on both: the base must be green, the results must match, and the metric must be strictly better on the head. The reviewer then judges what code cannot: structure changed rather than moved, no scope creep, no abstraction the metric does not pay for.
+- **Failure.** A step that breaks behaviour is reverted to the last green commit, not patched forward. Everything else follows Fix and Finish above.
 
-- The human asks for a structural change to existing code with no new behavior.
-- A diagnosis (`review-structure` in discover or boundaries mode, or a structural finding) proposes
-  a refactor, and the human accepts it as worth doing on its own.
-- A technical-debt backlog item is the entry point for a standalone refactor: diagnosis at Step 1 turns
-  the accepted item into a scoped refactor plan and execution package. A backlog entry or selection is not
-  edit authorization; the human must still authorize scope at Step 3. The Orchestrator tracks item state in
-  `.planning/ledger`; the Architect's proposed content register remains subject to the
-  Orchestrator's ruling.
-
-It does **not** apply to a refactor that is part of delivering a feature (in-scope work in that feature's
-package) or to a direction that is still open (route to decision work first). No new role or route
-is introduced.
-
-### Difference from feature packages
-
-- There is no feature spec and no new behavior to build.
-- The acceptance criterion is **behavior unchanged plus measurable simplification**. The burden of proof is
-  behavior preservation: existing tests, captured golden/differential evidence, and the invariants named in
-  diagnosis.
-- Because the whole point is to change structure without changing behavior, a slipped behavior change is
-  the primary failure mode and scope creep (unrelated cleanup) is the secondary one.
-
-### Steps
-
-1. **Diagnose and scope.** `review-structure` in discover mode names the target, symptom, root cause,
-   blast radius, invariants, risk, the not-to-change list, and the smallest boundary; its boundaries mode
-   applies when the change crosses packages, layers, or ownership. The result is a refactor plan report (a working
-   artifact, never canonical).
-2. **Gate.** The complexity gate in `code-factory` (`references/anti-overengineering.md`) reviews the plan and may REJECT it. Reject speculative, architecture-
-   cosplay, or non-measurable refactors; a refactor that cannot state a measurable simplification does not
-   proceed.
-3. **Authorize.** The human authorizes the refactor scope (owned paths) before any edit. Its risk is
-   classified like any other work (`house-rules`, Risk): size alone does not make it HIGH. Initiation is a human call.
-4. **Capture the baseline.** Record the baseline commit and a byte-identical `git status`, the full validation
-   battery and its current result, and golden output for any behavior not covered by tests. This is the
-   reference the whole refactor is measured against. (`refactor-code` pre-flight requires the same; where running tests is authorized, `measure-code` records
-   the baseline numbers.)
-5. **Split into coherent slices.** Break the plan into small, independently reviewable, behavior-preserving
-   slices that each leave the tree green. Per slice, `refactor-code` runs small change → format/lint →
-   compile/type-check → targeted tests.
-6. **Check behavior preservation once, at the end.** Each slice is proved by step 7's battery as it
-   lands. One fresh Independent Reviewer then checks the whole refactor, or each slice when the risk is
-   HIGH, and verifies: the named invariants hold; no behavior change slipped in; the claimed simplification actually happened (structure
-   changed, not merely moved); no unrelated cleanup or scope creep; and no unjustified new abstraction,
-   indirection, or configuration. This variant specifies the behavior-preservation checks.
-7. **Full battery at slice end.** Each accepted slice leaves the full validation battery green from a clean
-   checkout, and the final slice reproduces the captured baseline behavior (differential or golden evidence)
-   — not merely passing targeted tests. A green run must never be obtained by weakening, skipping, deleting,
-   or relaxing a test: behavior preservation is proved against the captured baseline, not an edited test.
-8. **Acceptance and merge.** The final review's PASS completes the refactor (each slice's PASS, when the risk is HIGH). Merge-back is an authorized Git action run with `orch_merge_back`,
-   exactly as for worktree execution.
-
-### Failure and rollback
-
-A slice that breaks behavior is reverted to the last known-green baseline, not patched further forward;
-revert is an authorized Git action. A correctable same-scope mistake follows the bounded revision loop in
-Fix (step 9) above. A design or scope change, a repeated failure, or newly exposed ambiguity
-escalates like any other execution work.
-
-### Markers and ledger
-
-Reuse the execution markers. Add `REFACTOR_BASELINE_CAPTURED: <ID> COMMIT=<sha> REPORT=<path>` after step 4.
-Package states, the ledger, and the one-writer rules are unchanged from the sections above.
+A refactor that a feature needs stays inside that feature's package and needs no `refactor` block.
