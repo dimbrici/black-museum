@@ -123,3 +123,29 @@ def test_missing_file(tmp_path, capsys):
 def test_usage_error(capsys):
     assert check_gate.main([]) == 2
     assert capsys.readouterr().err.startswith("check_gate: ")
+
+
+WORKED_EXAMPLE = """# Feature Brief: F7
+## 2. Ground truth and claim ledger
+
+| ID | Claim or assumption | Route | Affects choice | Impact if wrong | How to verify |
+| --- | --- | --- | --- | --- | --- |
+| C1 | Settings live in `config.yaml` | `documented: src/config.py:12` | yes | wrong store | read it |
+| C2 | npm allows scoped bins | `unverified: web_search failed (no network)` | yes | packaging breaks | check npm docs |
+| C3 | Users run one machine | `stated-by-human` | no | sync needed | ask |
+
+## 4. Recommendation
+- Gate check: PASS
+- Recommended direction: Direction A
+"""
+
+
+def test_worked_example(tmp_path, capsys):
+    """The worked example in the explore-feature PR body."""
+    code, out, _ = run(tmp_path, capsys, WORKED_EXAMPLE)
+    assert code == 1
+    assert out == [
+        "gate: BLOCKED C2",
+        "mismatch: brief says PASS, the ledger says BLOCKED",
+        "mismatch: a direction is recommended while the gate is BLOCKED",
+    ]
