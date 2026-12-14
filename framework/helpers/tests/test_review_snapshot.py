@@ -1,116 +1,124 @@
 import os
 import sys
-import tempfile
-import unittest
+from types import SimpleNamespace
+
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from pkgtest import BASE_PKG, commit_all, make_repo, run_script, write, write_package
 
 
-class ReviewSnapshot(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        t = self.tmp.name
-        self.repo = make_repo(t)
-        self.report = os.path.join(self.repo, "reports", "T1.md")
-        write(os.path.join(self.repo, "src", "a.py"), "x = 1\n")
-        write(os.path.join(self.repo, "src", "other.py"), "y = 1\n")
-        commit_all(self.repo)
-        self.snap = os.path.join(t, "snap.json")
-        self.pkg("LOW")
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def pkg(self, risk):
-        text = BASE_PKG.format(id="T1", report=self.report).replace("risk: LOW", f"risk: {risk}")
-        write_package(self.repo, "T1", text=text)
-
-    def take(self):
-        res = run_script("review_snapshot.py", self.repo, "T1", "take", self.snap)
-        self.assertEqual(res.returncode, 0, res.stderr)
-
-    def compare(self):
-        return run_script("review_snapshot.py", self.repo, "T1", "compare", self.snap)
-
-    def test_unchanged(self):
-        self.take()
-        res = self.compare()
-        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertEqual(res.stdout.strip(), "review_snapshot: unchanged (1 files)")
-
-    def test_modified_owned_file(self):
-        self.take()
-        write(os.path.join(self.repo, "src", "a.py"), "x = 2\n")
-        res = self.compare()
-        self.assertEqual(res.returncode, 1)
-        self.assertIn("changed: src/a.py", res.stdout)
-        self.assertIn("status changed", res.stdout)
-
-    def test_new_untracked_owned_file(self):
-        self.take()
-        write(os.path.join(self.repo, "tests", "new.py"), "z\n")
-        res = self.compare()
-        self.assertEqual(res.returncode, 1)
-        self.assertIn("added: tests/new.py", res.stdout)
-
-    def test_removed_owned_file(self):
-        self.take()
-        os.remove(os.path.join(self.repo, "src", "a.py"))
-        res = self.compare()
-        self.assertIn("removed: src/a.py", res.stdout)
-
-    def test_head_moved(self):
-        self.take()
-        write(os.path.join(self.repo, "src", "other.py"), "y = 2\n")
-        commit_all(self.repo)
-        res = self.compare()
-        self.assertEqual(res.returncode, 1)
-        self.assertIn("HEAD moved", res.stdout)
-
-    def test_high_risk_catches_unowned_change(self):
-        self.take()
-        write(os.path.join(self.repo, "src", "other.py"), "y = 3\n")
-        # LOW: the status line differs, but no file hash does
-        self.assertNotIn("changed: src/other.py", self.compare().stdout)
-        self.pkg("HIGH")
-        write(os.path.join(self.repo, "src", "other.py"), "y = 1\n")
-        self.take()
-        write(os.path.join(self.repo, "src", "other.py"), "y = 4\n")
-        res = self.compare()
-        self.assertEqual(res.returncode, 1)
-        self.assertIn("changed: src/other.py", res.stdout)
-
-    def test_low_risk_ignores_unowned_file_hash(self):
-        self.take()
-        write(os.path.join(self.repo, "notes.txt"), "n\n")
-        self.assertNotIn("notes.txt:", self.compare().stdout)
-        self.assertNotIn("added: notes.txt", self.compare().stdout)
-
-    def test_planning_changes_ignored(self):
-        self.pkg("HIGH")
-        self.take()
-        write(os.path.join(self.repo, ".planning", "ledger", "extra.md"), "n\n")
-        write(os.path.join(self.repo, ".planning", "specs", "s.md"), "# changed\n")
-        res = self.compare()
-        self.assertEqual(res.returncode, 0, res.stdout)
-
-    def test_report_inside_tree_ignored(self):
-        self.pkg("HIGH")
-        self.take()
-        write(self.report, "IMPLEMENTATION_READY_FOR_REVIEW: T1\n")
-        res = self.compare()
-        self.assertEqual(res.returncode, 0, res.stdout)
-
-    def test_errors(self):
-        self.assertEqual(run_script("review_snapshot.py", self.repo, "T1").returncode, 2)
-        self.assertEqual(run_script("review_snapshot.py", self.repo, "T1", "bogus", self.snap).returncode, 2)
-        self.assertEqual(run_script("review_snapshot.py", self.repo, "NOPE", "take", self.snap).returncode, 2)
-        self.assertEqual(self.compare().returncode, 2)
-        write(self.snap, "not json")
-        self.assertEqual(self.compare().returncode, 2)
+@pytest.fixture
+def review(tmp_path):
+    t = str(tmp_path)
+    repo = make_repo(t)
+    report = os.path.join(repo, "reports", "T1.md")
+    write(os.path.join(repo, "src", "a.py"), "x = 1\n")
+    write(os.path.join(repo, "src", "other.py"), "y = 1\n")
+    commit_all(repo)
+    snap = os.path.join(t, "snap.json")
+    ctx = SimpleNamespace(repo=repo, report=report, snap=snap)
+    pkg(ctx, "LOW")
+    return ctx
 
 
-if __name__ == "__main__":
-    unittest.main()
+def pkg(ctx, risk):
+    text = BASE_PKG.format(id="T1", report=ctx.report).replace("risk: LOW", f"risk: {risk}")
+    write_package(ctx.repo, "T1", text=text)
+
+
+def take(ctx):
+    res = run_script("review_snapshot.py", ctx.repo, "T1", "take", ctx.snap)
+    assert res.returncode == 0, res.stderr
+
+
+def compare(ctx):
+    return run_script("review_snapshot.py", ctx.repo, "T1", "compare", ctx.snap)
+
+
+def test_unchanged(review):
+    take(review)
+    res = compare(review)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.stdout.strip() == "review_snapshot: unchanged (1 files)"
+
+
+def test_modified_owned_file(review):
+    take(review)
+    write(os.path.join(review.repo, "src", "a.py"), "x = 2\n")
+    res = compare(review)
+    assert res.returncode == 1
+    assert "changed: src/a.py" in res.stdout
+    assert "status changed" in res.stdout
+
+
+def test_new_untracked_owned_file(review):
+    take(review)
+    write(os.path.join(review.repo, "tests", "new.py"), "z\n")
+    res = compare(review)
+    assert res.returncode == 1
+    assert "added: tests/new.py" in res.stdout
+
+
+def test_removed_owned_file(review):
+    take(review)
+    os.remove(os.path.join(review.repo, "src", "a.py"))
+    res = compare(review)
+    assert "removed: src/a.py" in res.stdout
+
+
+def test_head_moved(review):
+    take(review)
+    write(os.path.join(review.repo, "src", "other.py"), "y = 2\n")
+    commit_all(review.repo)
+    res = compare(review)
+    assert res.returncode == 1
+    assert "HEAD moved" in res.stdout
+
+
+def test_high_risk_catches_unowned_change(review):
+    take(review)
+    write(os.path.join(review.repo, "src", "other.py"), "y = 3\n")
+    # LOW: the status line differs, but no file hash does
+    assert "changed: src/other.py" not in compare(review).stdout
+    pkg(review, "HIGH")
+    write(os.path.join(review.repo, "src", "other.py"), "y = 1\n")
+    take(review)
+    write(os.path.join(review.repo, "src", "other.py"), "y = 4\n")
+    res = compare(review)
+    assert res.returncode == 1
+    assert "changed: src/other.py" in res.stdout
+
+
+def test_low_risk_ignores_unowned_file_hash(review):
+    take(review)
+    write(os.path.join(review.repo, "notes.txt"), "n\n")
+    assert "notes.txt:" not in compare(review).stdout
+    assert "added: notes.txt" not in compare(review).stdout
+
+
+def test_planning_changes_ignored(review):
+    pkg(review, "HIGH")
+    take(review)
+    write(os.path.join(review.repo, ".planning", "ledger", "extra.md"), "n\n")
+    write(os.path.join(review.repo, ".planning", "specs", "s.md"), "# changed\n")
+    res = compare(review)
+    assert res.returncode == 0, res.stdout
+
+
+def test_report_inside_tree_ignored(review):
+    pkg(review, "HIGH")
+    take(review)
+    write(review.report, "IMPLEMENTATION_READY_FOR_REVIEW: T1\n")
+    res = compare(review)
+    assert res.returncode == 0, res.stdout
+
+
+def test_errors(review):
+    assert run_script("review_snapshot.py", review.repo, "T1").returncode == 2
+    assert run_script("review_snapshot.py", review.repo, "T1", "bogus", review.snap).returncode == 2
+    assert run_script("review_snapshot.py", review.repo, "NOPE", "take", review.snap).returncode == 2
+    assert compare(review).returncode == 2
+    write(review.snap, "not json")
+    assert compare(review).returncode == 2

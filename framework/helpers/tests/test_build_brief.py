@@ -1,8 +1,8 @@
 import json
 import os
 import sys
-import tempfile
-import unittest
+
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -59,10 +59,9 @@ MEDIUM = {"risk: LOW": "risk: MEDIUM"}
 HIGH = {"risk: LOW": "risk: HIGH"}
 
 
-class BuildBriefTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        t = self.tmp.name
+class BriefEnv:
+    def __init__(self, t):
+        self.t = t
         self.repo = make_repo(t)
         os.makedirs(os.path.join(self.repo, "src"))
         os.makedirs(os.path.join(self.repo, "tests"))
@@ -83,9 +82,6 @@ class BuildBriefTest(unittest.TestCase):
         write(self.findings, "finding 1\n")
         self.pkg(self.report)
 
-    def tearDown(self):
-        self.tmp.cleanup()
-
     def ledger(self, *sections):
         text = "# T1\n" + "".join(f"\n## {h}\n{b}\n" for h, b in sections)
         write(os.path.join(self.repo, ".planning", "ledger", "T1.md"), text)
@@ -97,7 +93,7 @@ class BuildBriefTest(unittest.TestCase):
         text = BASE_PKG.format(id="T1", report=report)
         for old, new in edits.items():
             old = old.replace("__", " ")
-            self.assertIn(old, text)
+            assert old in text
             text = text.replace(old, new)
         write_package(self.repo, "T1", text=text)
 
@@ -111,347 +107,399 @@ class BuildBriefTest(unittest.TestCase):
 
     def ok(self, role, *extra, **kw):
         res = self.build(role, *extra, **kw)
-        self.assertEqual(res.returncode, 0, res.stderr)
+        assert res.returncode == 0, res.stderr
         with open(self.out, encoding="utf-8") as fh:
             return fh.read(), json.loads(res.stdout)
 
     def refused(self, role, *extra, expect="", **kw):
         res = self.build(role, *extra, **kw)
-        self.assertEqual(res.returncode, 2, res.stdout)
-        self.assertIn("build_brief: ", res.stderr)
-        self.assertIn(expect, res.stderr)
-        self.assertFalse(os.path.exists(self.out))
+        assert res.returncode == 2, res.stdout
+        assert "build_brief: " in res.stderr
+        assert expect in res.stderr
+        assert not os.path.exists(self.out)
         return res
 
-    # layout and happy paths
 
-    def test_implementation_brief(self):
-        text, info = self.ok("implementation")
-        self.assertTrue(text.startswith("# Package T1: implementation brief\n"))
-        for want in (
-            "Objective: do the thing", "Risk: LOW\nRoute: low-risk (risk tier LOW on a large implementation model)\nBase: main", "Branch: pkg/T1",
-            "## Owned paths\n- src/a.py\n- tests/**", "## Protected paths\n- none",
-            "- C1: a works Evidence: make test", "## Checks\n- `true`",
-            "- .planning/specs/s.md#Feature A", f"EXEC T1 report={self.report}",
-        ):
-            self.assertIn(want, text)
-        self.assertNotIn("Worktree:", text)
-        self.assertNotIn("Executor report:", text)
-        self.assertNotIn("Tests that may change", text)
-        self.assertNotIn("FIX cycle", text)
-        self.assertTrue(text.endswith("\n") and not text.endswith("\n\n"))
-        self.assertEqual(info["route"], "low-risk")
-        self.assertEqual(info["brief"], os.path.abspath(self.out))
-        self.assertEqual(info["bytes"], len(text.encode()))
-        want = [os.path.join(self.skills, s, "SKILL.md") for s in ("alpha", "beta")]
-        self.assertEqual(info["skills"], want)
-
-    def test_optional_header_parts(self):
-        self.pkg(
-            self.report,
-            **{
-                "risk: LOW": "risk: LOW\nworktree: /srv/wt\nprotected_paths: [lib/]\ntests_may_change: [\"t/**\"]",
-                "{id: C1, claim: \"a works\", evidence: \"make test\"}":
-                    "{id: C1, claim: \"a works\", evidence: \"make test\", regression_test: \"pytest -k c1\"}",
-                "specs: [\".planning/specs/s.md#Feature A\"]": "specs_none: \"no spec\"",
-            },
-        )
-        text, _ = self.ok("implementation")
-        self.assertIn("Worktree: /srv/wt", text)
-        self.assertIn("## Protected paths\n- lib/", text)
-        self.assertIn("Regression test: `pytest -k c1`", text)
-        self.assertIn("## Spec sections\nNone: no spec", text)
-        self.assertIn("## Tests that may change\n- t/**", text)
-
-    def test_header_is_not_substituted(self):
-        self.pkg(self.report, **{"do the thing": "keep {{id}} raw"})
-        text, _ = self.ok("implementation")
-        self.assertIn("Objective: keep {{id}} raw", text)
-
-    def test_fix_cycle(self):
-        text, _ = self.ok("implementation", "--fix", "2", "--findings", self.findings)
-        self.assertIn(f"FIX cycle 2 findings={self.findings}\n\nEXEC T1", text)
-
-    def test_reviewer_brief(self):
-        review = os.path.join(self.tmp.name, "T1-review.md")
-        self.pkg(self.report, **MEDIUM)
-        text, info = self.ok("reviewer", report=review)
-        self.assertTrue(text.startswith("# Package T1: review brief\n"))
-        self.assertIn("Risk: MEDIUM\nRoute: medium-risk (risk tier MEDIUM)\n", text)
-        self.assertEqual(info["route"], "medium-risk")
-        self.assertIn(f"Executor report: {self.report}", text)
-        self.assertIn(f"CHECKED T1 write={review}", text)
-        self.assertNotIn("REVIEW T1", text)
-        self.assertNotIn("FULL review", text)
-        self.assertNotIn("RE-REVIEW", text)
-        want = [os.path.join(self.skills, s, "SKILL.md") for s in ("alpha", "gamma")]
-        self.assertEqual(info["skills"], want)
-
-    def test_reviewer_high_and_rereview(self):
-        review = os.path.join(self.tmp.name, "T1-review.md")
-        self.pkg(self.report, **{"risk: LOW": "risk: HIGH"})
-        text, _ = self.ok("reviewer", "--findings", self.findings, report=review)
-        order = [text.index(s) for s in ("RE-REVIEW T1", "REVIEW T1", "FULL review")]
-        self.assertEqual(order, sorted(order))
-        self.assertIn(f"from {self.findings}", text)
-
-    def test_medium_rereview(self):
-        review = os.path.join(self.tmp.name, "T1-review.md")
-        self.pkg(self.report, **MEDIUM)
-        text, _ = self.ok("reviewer", "--findings", self.findings, report=review)
-        self.assertLess(text.index("RE-REVIEW T1"), text.index("CHECKED T1"))
-        self.assertNotIn("\nREVIEW T1", text)
-        self.assertNotIn("FULL review", text)
-
-    def test_high_route_fragments(self):
-        review = os.path.join(self.tmp.name, "T1-review.md")
-        self.pkg(self.report, **{"risk: LOW": "risk: HIGH"})
-        text, info = self.ok("reviewer", report=review)
-        self.assertEqual(info["route"], "high-risk")
-        self.assertIn("Route: high-risk (risk tier HIGH)", text)
-        self.assertNotIn("CHECKED", text)
-        self.assertLess(text.index("REVIEW T1"), text.index("FULL review"))
-
-    def test_plan_is_high_route_without_full_review(self):
-        review = os.path.join(self.tmp.name, "T1-review.md")
-        self.pkg(self.report, **{"risk: LOW": "risk: LOW\nplan: .planning/plans/p.md"})
-        text, info = self.ok("reviewer", report=review)
-        self.assertEqual(info["route"], "high-risk")
-        self.assertIn("Route: high-risk (one of several packages in plan .planning/plans/p.md)", text)
-        self.assertIn("REVIEW T1", text)
-        self.assertNotIn("FULL review", text)
-
-    def test_low_risk_reviewer_refused(self):
-        self.refused(
-            "reviewer",
-            expect="package T1 is on the low-risk route, which has no reviewer: accept it on the handoff check",
-            report=os.path.join(self.tmp.name, "T1-review.md"),
-        )
-
-    def test_small_model_low_work_is_medium(self):
-        self.models(size="small")
-        text, info = self.ok("reviewer", report=os.path.join(self.tmp.name, "T1-review.md"))
-        self.assertEqual(info["route"], "medium-risk")
-        self.assertIn("Route: medium-risk (LOW work on a small implementation model)", text)
-        self.assertIn("CHECKED T1", text)
-
-    def test_medium_second_fix_refused(self):
-        self.pkg(self.report, **MEDIUM)
-        self.refused(
-            "implementation", "--fix", "2", "--findings", self.findings,
-            expect="the medium-risk route allows one fix cycle; a second failure moves the work to "
-                   "high-risk: write a new package with route: high-risk",
-        )
-        text, _ = self.ok("implementation", "--fix", "1", "--findings", self.findings)
-        self.assertIn("FIX cycle 1", text)
-
-    def test_high_second_fix_ok(self):
-        self.pkg(self.report, **{"risk: LOW": "risk: HIGH"})
-        self.ok("implementation", "--fix", "2", "--findings", self.findings)
-
-    def test_package_raises_route(self):
-        self.pkg(self.report, **{"risk: LOW": "risk: LOW\nroute: high-risk"})
-        text, info = self.ok("reviewer", report=os.path.join(self.tmp.name, "T1-review.md"))
-        self.assertEqual(info["route"], "high-risk")
-        self.assertIn("Route: high-risk (raised by the package (computed low-risk:", text)
-        self.assertNotIn("FULL review", text)
-
-    def test_package_lower_route_refused(self):
-        self.pkg(self.report, **{"risk: LOW": "risk: MEDIUM\nroute: low-risk"})
-        self.refused("implementation", expect="below the computed medium-risk")
-
-    def test_size_needed_only_for_low(self):
-        self.models(text="reviewer:\n  family: x\n")
-        self.refused("implementation", expect="the implementation route needs size: small or size: large")
-        self.pkg(self.report, **MEDIUM)
-        self.ok("implementation")
-        self.pkg(self.report, **{"risk: LOW": "risk: LOW\nplan: p.md"})
-        self.ledger(("Plan checked", "result: match"))
-        self.ok("implementation")
-
-    def test_missing_models_file(self):
-        os.remove(os.path.join(self.roles, "models.yaml"))
-        self.refused("implementation", expect="models.yaml")
-
-    def test_reviewer_ignores_package_skills(self):
-        self.pkg(self.report, **{"risk: LOW": "risk: MEDIUM\nskills: [beta]"})
-        review = os.path.join(self.tmp.name, "T1-review.md")
-        _, info = self.ok("reviewer", report=review)
-        self.assertEqual([os.path.basename(os.path.dirname(p)) for p in info["skills"]], ["alpha", "gamma"])
-
-    # high-risk plan check and read-back
-
-    MISSING = "high-risk package T1 needs a '## Plan checked' ledger section with 'result: match' (from the read-back) before implementation"
-
-    def test_readback_brief(self):
-        self.pkg(self.report, **HIGH)
-        review = os.path.join(self.tmp.name, "T1-readback.md")
-        text, info = self.ok("reviewer", "--readback", report=review)
-        self.assertTrue(text.startswith("# Package T1: read-back brief\n"))
-        self.assertIn(f"READBACK T1 to={review}", text)
-        for no in ("REVIEW T1", "FULL review", "CHECKED", "## Mode: diff", "<!-- from"):
-            self.assertNotIn(no, text)
-        self.assertEqual(info["route"], "high-risk")
-
-    def test_readback_refusals(self):
-        review = os.path.join(self.tmp.name, "T1-readback.md")
-        self.pkg(self.report, **MEDIUM)
-        self.refused("reviewer", "--readback", expect="the read-back is only for the high-risk route", report=review)
-        self.pkg(self.report, **HIGH)
-        self.refused("implementation", "--readback", expect="--readback is for the reviewer role")
-        self.refused("reviewer", "--readback", "--findings", self.findings, expect="--findings", report=review)
-        self.refused("reviewer", "--readback", expect="report", report=self.report)
-
-    def test_high_implementation_needs_ledger(self):
-        self.pkg(self.report, **HIGH)
-        self.refused("implementation", expect=self.MISSING)
-        self.ledger(("Plan checked", "result: mismatch"))
-        self.refused("implementation", expect=self.MISSING)
-        self.ledger(("Other", "result: match"))
-        self.refused("implementation", expect=self.MISSING)
-        self.ledger(("Plan checked", "notes\n  result: match  "))
-        text, _ = self.ok("implementation")
-        self.assertIn("EXEC T1", text)
-
-    def test_last_plan_checked_wins(self):
-        self.pkg(self.report, **HIGH)
-        self.ledger(("Plan checked", "result: match"), ("Plan checked (again)", "result: mismatch"))
-        self.refused("implementation", expect=self.MISSING)
-        self.ledger(("Plan checked", "result: mismatch"), ("Plan checked (again)", "result: match"))
-        self.ok("implementation")
-
-    def test_high_implementation_plan_check_fails(self):
-        self.pkg(self.report, **HIGH)
-        self.ledger(("Plan checked", "result: match"))
-        os.rmdir(os.path.join(self.repo, "src"))
-        self.refused("implementation", expect="plan check failed: owned path src/a.py: src does not exist")
-
-    def test_high_fix_skips_plan_checks(self):
-        self.pkg(self.report, **HIGH)
-        os.rmdir(os.path.join(self.repo, "src"))
-        self.ok("implementation", "--fix", "1", "--findings", self.findings)
-
-    def test_medium_implementation_needs_no_ledger(self):
-        self.pkg(self.report, **MEDIUM)
-        os.rmdir(os.path.join(self.repo, "src"))
-        self.ok("implementation")
-
-    # sections
-
-    def test_section_copy(self):
-        review = os.path.join(self.tmp.name, "T1-review.md")
-        self.pkg(self.report, **MEDIUM)
-        text, _ = self.ok("reviewer", report=review)
-        self.assertIn("<!-- from gamma SKILL.md -->\n## Mode: diff\n", text)
-        self.assertIn("# not a heading\necho hi", text)
-        self.assertIn("### Sub part\n\nkept too", text)
-        self.assertNotIn("not copied", text)
-        self.assertNotIn("stop before this", text)
-        self.assertLess(text.index("CHECKED T1"), text.index("<!-- from gamma"))
-
-    def test_section_missing_heading(self):
-        write(os.path.join(self.roles, "reviewer.md"), REV_CARD.replace("Mode: diff", "Nope"))
-        self.pkg(self.report, **MEDIUM)
-        self.refused("reviewer", expect="Nope", report=os.path.join(self.tmp.name, "rv.md"))
-
-    def test_section_from_harness_skill(self):
-        write(os.path.join(self.roles, "reviewer.md"), REV_CARD.replace("gamma#", "ops#"))
-        self.pkg(self.report, **MEDIUM)
-        self.refused("reviewer", expect="harness skill ops", report=os.path.join(self.tmp.name, "rv.md"))
-
-    # skills
-
-    def test_package_skills_narrow(self):
-        self.pkg(self.report, **{"risk: LOW": "risk: LOW\nskills: [beta, alpha]"})
-        _, info = self.ok("implementation")
-        self.assertEqual([os.path.basename(os.path.dirname(p)) for p in info["skills"]], ["beta", "alpha"])
-
-    def test_package_skill_not_allowed(self):
-        self.pkg(self.report, **{"risk: LOW": "risk: LOW\nskills: [gamma]"})
-        self.refused("implementation", expect="gamma")
-
-    def test_harness_skill_in_card(self):
-        write(os.path.join(self.roles, "implementation.md"), IMPL_CARD.replace("beta", "ops"))
-        self.refused("implementation", expect="harness skill ops is never passed to a worker")
-
-    def test_missing_skill_file(self):
-        os.remove(os.path.join(self.skills, "beta", "SKILL.md"))
-        self.refused("implementation", expect="beta")
-
-    # placeholders
-
-    def test_unknown_placeholder(self):
-        write(os.path.join(self.skills, "deliver-task", "fragments", "implementation.md"), "hi {{who}}\n")
-        self.refused("implementation", expect="implementation.md")
-        self.assertIn("who", self.build("implementation").stderr)
-
-    def test_placeholder_value_missing(self):
-        write(os.path.join(self.skills, "deliver-task", "fragments", "implementation.md"), "see {{findings}}\n")
-        self.refused("implementation", expect="findings")
-
-    # flags
-
-    def test_bad_role(self):
-        self.refused("planner", expect="role")
-
-    def test_implementation_report_must_match(self):
-        self.refused("implementation", expect="report", report=os.path.join(self.tmp.name, "other.md"))
-
-    def test_relative_report_matches_after_normpath(self):
-        self.pkg("notes/T1-report.md")
-        self.ok("implementation", report="notes/../notes/T1-report.md")
-
-    def test_reviewer_report_must_differ(self):
-        self.refused("reviewer", expect="report")
-
-    def test_fix_rules(self):
-        for n in ("0", "4"):
-            self.refused("implementation", "--fix", n, "--findings", self.findings, expect="fix")
-        self.refused("implementation", "--fix", "1", expect="findings")
-        self.refused("implementation", "--findings", self.findings, expect="fix")
-        rv = os.path.join(self.tmp.name, "rv.md")
-        self.refused("reviewer", "--fix", "1", "--findings", self.findings, expect="fix", report=rv)
-
-    def test_findings_must_exist(self):
-        self.refused("implementation", "--fix", "1", "--findings", "nope.md", expect="nope.md")
-
-    def test_relative_findings_joined_onto_repo(self):
-        write(os.path.join(self.repo, "f.md"), "x\n")
-        text, _ = self.ok("implementation", "--fix", "1", "--findings", "f.md")
-        self.assertIn("findings=f.md", text)
-
-    def test_relative_out_joined_onto_repo(self):
-        res = run_script(
-            "build_brief.py", self.repo, "T1", "implementation", "--report", self.report,
-            "--out", "briefs/T1.brief.md", "--roles-dir", self.roles, "--skills-dir", self.skills,
-        )
-        self.assertEqual(res.returncode, 0, res.stderr)
-        out = os.path.join(self.repo, "briefs", "T1.brief.md")
-        self.assertTrue(os.path.isfile(out))
-        self.assertEqual(json.loads(res.stdout)["brief"], os.path.abspath(out))
-
-    def test_unknown_package(self):
-        res = run_script(
-            "build_brief.py", self.repo, "NOPE", "implementation", "--report", self.report,
-            "--out", self.out, "--roles-dir", self.roles, "--skills-dir", self.skills,
-        )
-        self.assertEqual(res.returncode, 2)
-        self.assertFalse(os.path.exists(self.out))
+@pytest.fixture
+def env(tmp_path):
+    return BriefEnv(str(tmp_path))
 
 
-class RealFrameworkTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.repo = make_repo(self.tmp.name)
+# layout and happy paths
+
+
+def test_implementation_brief(env):
+    text, info = env.ok("implementation")
+    assert text.startswith("# Package T1: implementation brief\n")
+    for want in (
+        "Objective: do the thing", "Risk: LOW\nRoute: low-risk (risk tier LOW on a large implementation model)\nBase: main", "Branch: pkg/T1",
+        "## Owned paths\n- src/a.py\n- tests/**", "## Protected paths\n- none",
+        "- C1: a works Evidence: make test", "## Checks\n- `true`",
+        "- .planning/specs/s.md#Feature A", f"EXEC T1 report={env.report}",
+    ):
+        assert want in text
+    assert "Worktree:" not in text
+    assert "Executor report:" not in text
+    assert "Tests that may change" not in text
+    assert "FIX cycle" not in text
+    assert text.endswith("\n") and not text.endswith("\n\n")
+    assert info["route"] == "low-risk"
+    assert info["brief"] == os.path.abspath(env.out)
+    assert info["bytes"] == len(text.encode())
+    want = [os.path.join(env.skills, s, "SKILL.md") for s in ("alpha", "beta")]
+    assert info["skills"] == want
+
+
+def test_optional_header_parts(env):
+    env.pkg(
+        env.report,
+        **{
+            "risk: LOW": "risk: LOW\nworktree: /srv/wt\nprotected_paths: [lib/]\ntests_may_change: [\"t/**\"]",
+            "{id: C1, claim: \"a works\", evidence: \"make test\"}":
+                "{id: C1, claim: \"a works\", evidence: \"make test\", regression_test: \"pytest -k c1\"}",
+            "specs: [\".planning/specs/s.md#Feature A\"]": "specs_none: \"no spec\"",
+        },
+    )
+    text, _ = env.ok("implementation")
+    assert "Worktree: /srv/wt" in text
+    assert "## Protected paths\n- lib/" in text
+    assert "Regression test: `pytest -k c1`" in text
+    assert "## Spec sections\nNone: no spec" in text
+    assert "## Tests that may change\n- t/**" in text
+
+
+def test_header_is_not_substituted(env):
+    env.pkg(env.report, **{"do the thing": "keep {{id}} raw"})
+    text, _ = env.ok("implementation")
+    assert "Objective: keep {{id}} raw" in text
+
+
+def test_fix_cycle(env):
+    text, _ = env.ok("implementation", "--fix", "2", "--findings", env.findings)
+    assert f"FIX cycle 2 findings={env.findings}\n\nEXEC T1" in text
+
+
+def test_reviewer_brief(env):
+    review = os.path.join(env.t, "T1-review.md")
+    env.pkg(env.report, **MEDIUM)
+    text, info = env.ok("reviewer", report=review)
+    assert text.startswith("# Package T1: review brief\n")
+    assert "Risk: MEDIUM\nRoute: medium-risk (risk tier MEDIUM)\n" in text
+    assert info["route"] == "medium-risk"
+    assert f"Executor report: {env.report}" in text
+    assert f"CHECKED T1 write={review}" in text
+    assert "REVIEW T1" not in text
+    assert "FULL review" not in text
+    assert "RE-REVIEW" not in text
+    want = [os.path.join(env.skills, s, "SKILL.md") for s in ("alpha", "gamma")]
+    assert info["skills"] == want
+
+
+def test_reviewer_high_and_rereview(env):
+    review = os.path.join(env.t, "T1-review.md")
+    env.pkg(env.report, **{"risk: LOW": "risk: HIGH"})
+    text, _ = env.ok("reviewer", "--findings", env.findings, report=review)
+    order = [text.index(s) for s in ("RE-REVIEW T1", "REVIEW T1", "FULL review")]
+    assert order == sorted(order)
+    assert f"from {env.findings}" in text
+
+
+def test_medium_rereview(env):
+    review = os.path.join(env.t, "T1-review.md")
+    env.pkg(env.report, **MEDIUM)
+    text, _ = env.ok("reviewer", "--findings", env.findings, report=review)
+    assert text.index("RE-REVIEW T1") < text.index("CHECKED T1")
+    assert "\nREVIEW T1" not in text
+    assert "FULL review" not in text
+
+
+def test_high_route_fragments(env):
+    review = os.path.join(env.t, "T1-review.md")
+    env.pkg(env.report, **{"risk: LOW": "risk: HIGH"})
+    text, info = env.ok("reviewer", report=review)
+    assert info["route"] == "high-risk"
+    assert "Route: high-risk (risk tier HIGH)" in text
+    assert "CHECKED" not in text
+    assert text.index("REVIEW T1") < text.index("FULL review")
+
+
+def test_plan_is_high_route_without_full_review(env):
+    review = os.path.join(env.t, "T1-review.md")
+    env.pkg(env.report, **{"risk: LOW": "risk: LOW\nplan: .planning/plans/p.md"})
+    text, info = env.ok("reviewer", report=review)
+    assert info["route"] == "high-risk"
+    assert "Route: high-risk (one of several packages in plan .planning/plans/p.md)" in text
+    assert "REVIEW T1" in text
+    assert "FULL review" not in text
+
+
+def test_low_risk_reviewer_refused(env):
+    env.refused(
+        "reviewer",
+        expect="package T1 is on the low-risk route, which has no reviewer: accept it on the handoff check",
+        report=os.path.join(env.t, "T1-review.md"),
+    )
+
+
+def test_small_model_low_work_is_medium(env):
+    env.models(size="small")
+    text, info = env.ok("reviewer", report=os.path.join(env.t, "T1-review.md"))
+    assert info["route"] == "medium-risk"
+    assert "Route: medium-risk (LOW work on a small implementation model)" in text
+    assert "CHECKED T1" in text
+
+
+def test_medium_second_fix_refused(env):
+    env.pkg(env.report, **MEDIUM)
+    env.refused(
+        "implementation", "--fix", "2", "--findings", env.findings,
+        expect="the medium-risk route allows one fix cycle; a second failure moves the work to "
+               "high-risk: write a new package with route: high-risk",
+    )
+    text, _ = env.ok("implementation", "--fix", "1", "--findings", env.findings)
+    assert "FIX cycle 1" in text
+
+
+def test_high_second_fix_ok(env):
+    env.pkg(env.report, **{"risk: LOW": "risk: HIGH"})
+    env.ok("implementation", "--fix", "2", "--findings", env.findings)
+
+
+def test_package_raises_route(env):
+    env.pkg(env.report, **{"risk: LOW": "risk: LOW\nroute: high-risk"})
+    text, info = env.ok("reviewer", report=os.path.join(env.t, "T1-review.md"))
+    assert info["route"] == "high-risk"
+    assert "Route: high-risk (raised by the package (computed low-risk:" in text
+    assert "FULL review" not in text
+
+
+def test_package_lower_route_refused(env):
+    env.pkg(env.report, **{"risk: LOW": "risk: MEDIUM\nroute: low-risk"})
+    env.refused("implementation", expect="below the computed medium-risk")
+
+
+def test_size_needed_only_for_low(env):
+    env.models(text="reviewer:\n  family: x\n")
+    env.refused("implementation", expect="the implementation route needs size: small or size: large")
+    env.pkg(env.report, **MEDIUM)
+    env.ok("implementation")
+    env.pkg(env.report, **{"risk: LOW": "risk: LOW\nplan: p.md"})
+    env.ledger(("Plan checked", "result: match"))
+    env.ok("implementation")
+
+
+def test_missing_models_file(env):
+    os.remove(os.path.join(env.roles, "models.yaml"))
+    env.refused("implementation", expect="models.yaml")
+
+
+def test_reviewer_ignores_package_skills(env):
+    env.pkg(env.report, **{"risk: LOW": "risk: MEDIUM\nskills: [beta]"})
+    review = os.path.join(env.t, "T1-review.md")
+    _, info = env.ok("reviewer", report=review)
+    assert [os.path.basename(os.path.dirname(p)) for p in info["skills"]] == ["alpha", "gamma"]
+
+
+# high-risk plan check and read-back
+
+
+MISSING = "high-risk package T1 needs a '## Plan checked' ledger section with 'result: match' (from the read-back) before implementation"
+
+
+def test_readback_brief(env):
+    env.pkg(env.report, **HIGH)
+    review = os.path.join(env.t, "T1-readback.md")
+    text, info = env.ok("reviewer", "--readback", report=review)
+    assert text.startswith("# Package T1: read-back brief\n")
+    assert f"READBACK T1 to={review}" in text
+    for no in ("REVIEW T1", "FULL review", "CHECKED", "## Mode: diff", "<!-- from"):
+        assert no not in text
+    assert info["route"] == "high-risk"
+
+
+def test_readback_refusals(env):
+    review = os.path.join(env.t, "T1-readback.md")
+    env.pkg(env.report, **MEDIUM)
+    env.refused("reviewer", "--readback", expect="the read-back is only for the high-risk route", report=review)
+    env.pkg(env.report, **HIGH)
+    env.refused("implementation", "--readback", expect="--readback is for the reviewer role")
+    env.refused("reviewer", "--readback", "--findings", env.findings, expect="--findings", report=review)
+    env.refused("reviewer", "--readback", expect="report", report=env.report)
+
+
+def test_high_implementation_needs_ledger(env):
+    env.pkg(env.report, **HIGH)
+    env.refused("implementation", expect=MISSING)
+    env.ledger(("Plan checked", "result: mismatch"))
+    env.refused("implementation", expect=MISSING)
+    env.ledger(("Other", "result: match"))
+    env.refused("implementation", expect=MISSING)
+    env.ledger(("Plan checked", "notes\n  result: match  "))
+    text, _ = env.ok("implementation")
+    assert "EXEC T1" in text
+
+
+def test_last_plan_checked_wins(env):
+    env.pkg(env.report, **HIGH)
+    env.ledger(("Plan checked", "result: match"), ("Plan checked (again)", "result: mismatch"))
+    env.refused("implementation", expect=MISSING)
+    env.ledger(("Plan checked", "result: mismatch"), ("Plan checked (again)", "result: match"))
+    env.ok("implementation")
+
+
+def test_high_implementation_plan_check_fails(env):
+    env.pkg(env.report, **HIGH)
+    env.ledger(("Plan checked", "result: match"))
+    os.rmdir(os.path.join(env.repo, "src"))
+    env.refused("implementation", expect="plan check failed: owned path src/a.py: src does not exist")
+
+
+def test_high_fix_skips_plan_checks(env):
+    env.pkg(env.report, **HIGH)
+    os.rmdir(os.path.join(env.repo, "src"))
+    env.ok("implementation", "--fix", "1", "--findings", env.findings)
+
+
+def test_medium_implementation_needs_no_ledger(env):
+    env.pkg(env.report, **MEDIUM)
+    os.rmdir(os.path.join(env.repo, "src"))
+    env.ok("implementation")
+
+
+# sections
+
+
+def test_section_copy(env):
+    review = os.path.join(env.t, "T1-review.md")
+    env.pkg(env.report, **MEDIUM)
+    text, _ = env.ok("reviewer", report=review)
+    assert "<!-- from gamma SKILL.md -->\n## Mode: diff\n" in text
+    assert "# not a heading\necho hi" in text
+    assert "### Sub part\n\nkept too" in text
+    assert "not copied" not in text
+    assert "stop before this" not in text
+    assert text.index("CHECKED T1") < text.index("<!-- from gamma")
+
+
+def test_section_missing_heading(env):
+    write(os.path.join(env.roles, "reviewer.md"), REV_CARD.replace("Mode: diff", "Nope"))
+    env.pkg(env.report, **MEDIUM)
+    env.refused("reviewer", expect="Nope", report=os.path.join(env.t, "rv.md"))
+
+
+def test_section_from_harness_skill(env):
+    write(os.path.join(env.roles, "reviewer.md"), REV_CARD.replace("gamma#", "ops#"))
+    env.pkg(env.report, **MEDIUM)
+    env.refused("reviewer", expect="harness skill ops", report=os.path.join(env.t, "rv.md"))
+
+
+# skills
+
+
+def test_package_skills_narrow(env):
+    env.pkg(env.report, **{"risk: LOW": "risk: LOW\nskills: [beta, alpha]"})
+    _, info = env.ok("implementation")
+    assert [os.path.basename(os.path.dirname(p)) for p in info["skills"]] == ["beta", "alpha"]
+
+
+def test_package_skill_not_allowed(env):
+    env.pkg(env.report, **{"risk: LOW": "risk: LOW\nskills: [gamma]"})
+    env.refused("implementation", expect="gamma")
+
+
+def test_harness_skill_in_card(env):
+    write(os.path.join(env.roles, "implementation.md"), IMPL_CARD.replace("beta", "ops"))
+    env.refused("implementation", expect="harness skill ops is never passed to a worker")
+
+
+def test_missing_skill_file(env):
+    os.remove(os.path.join(env.skills, "beta", "SKILL.md"))
+    env.refused("implementation", expect="beta")
+
+
+# placeholders
+
+
+def test_unknown_placeholder(env):
+    write(os.path.join(env.skills, "deliver-task", "fragments", "implementation.md"), "hi {{who}}\n")
+    env.refused("implementation", expect="implementation.md")
+    assert "who" in env.build("implementation").stderr
+
+
+def test_placeholder_value_missing(env):
+    write(os.path.join(env.skills, "deliver-task", "fragments", "implementation.md"), "see {{findings}}\n")
+    env.refused("implementation", expect="findings")
+
+
+# flags
+
+
+def test_bad_role(env):
+    env.refused("planner", expect="role")
+
+
+def test_implementation_report_must_match(env):
+    env.refused("implementation", expect="report", report=os.path.join(env.t, "other.md"))
+
+
+def test_relative_report_matches_after_normpath(env):
+    env.pkg("notes/T1-report.md")
+    env.ok("implementation", report="notes/../notes/T1-report.md")
+
+
+def test_reviewer_report_must_differ(env):
+    env.refused("reviewer", expect="report")
+
+
+def test_fix_rules(env):
+    for n in ("0", "4"):
+        env.refused("implementation", "--fix", n, "--findings", env.findings, expect="fix")
+    env.refused("implementation", "--fix", "1", expect="findings")
+    env.refused("implementation", "--findings", env.findings, expect="fix")
+    rv = os.path.join(env.t, "rv.md")
+    env.refused("reviewer", "--fix", "1", "--findings", env.findings, expect="fix", report=rv)
+
+
+def test_findings_must_exist(env):
+    env.refused("implementation", "--fix", "1", "--findings", "nope.md", expect="nope.md")
+
+
+def test_relative_findings_joined_onto_repo(env):
+    write(os.path.join(env.repo, "f.md"), "x\n")
+    text, _ = env.ok("implementation", "--fix", "1", "--findings", "f.md")
+    assert "findings=f.md" in text
+
+
+def test_relative_out_joined_onto_repo(env):
+    res = run_script(
+        "build_brief.py", env.repo, "T1", "implementation", "--report", env.report,
+        "--out", "briefs/T1.brief.md", "--roles-dir", env.roles, "--skills-dir", env.skills,
+    )
+    assert res.returncode == 0, res.stderr
+    out = os.path.join(env.repo, "briefs", "T1.brief.md")
+    assert os.path.isfile(out)
+    assert json.loads(res.stdout)["brief"] == os.path.abspath(out)
+
+
+def test_unknown_package(env):
+    res = run_script(
+        "build_brief.py", env.repo, "NOPE", "implementation", "--report", env.report,
+        "--out", env.out, "--roles-dir", env.roles, "--skills-dir", env.skills,
+    )
+    assert res.returncode == 2
+    assert not os.path.exists(env.out)
+
+
+class RealEnv:
+    def __init__(self, t):
+        self.t = t
+        self.repo = make_repo(t)
         fw = os.path.dirname(HELPERS_DIR)
         self.roles = os.path.join(fw, "roles")
         self.skills = os.path.join(fw, "skills")
-        self.report = os.path.join(self.tmp.name, "T1-report.md")
-        self.findings = os.path.join(self.tmp.name, "findings.md")
+        self.report = os.path.join(self.t, "T1-report.md")
+        self.findings = os.path.join(self.t, "findings.md")
         write(self.findings, "x\n")
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def brief(self, role, *extra, risk="LOW", readback=False):
         os.makedirs(os.path.join(self.repo, "src"), exist_ok=True)
@@ -460,44 +508,51 @@ class RealFrameworkTest(unittest.TestCase):
             write(os.path.join(self.repo, ".planning", "ledger", "T1.md"), "## Plan checked\nresult: match\n")
         text = BASE_PKG.format(id="T1", report=self.report).replace("risk: LOW", f"risk: {risk}")
         write_package(self.repo, "T1", text=text)
-        report = self.report if role == "implementation" else os.path.join(self.tmp.name, "rv.md")
-        out = os.path.join(self.tmp.name, "out", "b.md")
+        report = self.report if role == "implementation" else os.path.join(self.t, "rv.md")
+        out = os.path.join(self.t, "out", "b.md")
         res = run_script(
             "build_brief.py", self.repo, "T1", role, "--report", report, "--out", out,
             "--roles-dir", self.roles, "--skills-dir", self.skills, *extra,
         )
-        self.assertEqual(res.returncode, 0, res.stderr)
+        assert res.returncode == 0, res.stderr
         with open(out, encoding="utf-8") as fh:
             text = fh.read()
-        self.assertNotIn("{{", text)
+        assert "{{" not in text
         return text
 
-    def test_implementation(self):
-        self.brief("implementation")
 
-    def test_implementation_fix_cycle(self):
-        self.brief("implementation", "--fix", "1", "--findings", self.findings)
-
-    def test_reviewer_medium(self):
-        fragment = os.path.join(self.skills, "deliver-task", "fragments", "review-checked.md")
-        if not os.path.isfile(fragment):
-            self.skipTest("review-checked.md not written yet")
-        self.assertIn("## Mode: diff", self.brief("reviewer", risk="MEDIUM"))
-
-    def test_implementation_high(self):
-        self.assertIn("Route: high-risk", self.brief("implementation", risk="HIGH"))
-
-    def test_readback(self):
-        fragment = os.path.join(self.skills, "deliver-task", "fragments", "readback.md")
-        if not os.path.isfile(fragment):
-            self.skipTest("readback.md not written yet")
-        self.assertIn("read-back brief", self.brief("reviewer", "--readback", risk="HIGH"))
-
-    def test_reviewer_high(self):
-        text = self.brief("reviewer", risk="HIGH")
-        self.assertIn("## Mode: diff", text)
-        self.assertIn("RC1", text)
+@pytest.fixture
+def real(tmp_path):
+    return RealEnv(str(tmp_path))
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_implementation(real):
+    real.brief("implementation")
+
+
+def test_implementation_fix_cycle(real):
+    real.brief("implementation", "--fix", "1", "--findings", real.findings)
+
+
+def test_reviewer_medium(real):
+    fragment = os.path.join(real.skills, "deliver-task", "fragments", "review-checked.md")
+    if not os.path.isfile(fragment):
+        pytest.skip("review-checked.md not written yet")
+    assert "## Mode: diff" in real.brief("reviewer", risk="MEDIUM")
+
+
+def test_implementation_high(real):
+    assert "Route: high-risk" in real.brief("implementation", risk="HIGH")
+
+
+def test_readback(real):
+    fragment = os.path.join(real.skills, "deliver-task", "fragments", "readback.md")
+    if not os.path.isfile(fragment):
+        pytest.skip("readback.md not written yet")
+    assert "read-back brief" in real.brief("reviewer", "--readback", risk="HIGH")
+
+
+def test_reviewer_high(real):
+    text = real.brief("reviewer", risk="HIGH")
+    assert "## Mode: diff" in text
+    assert "RC1" in text
