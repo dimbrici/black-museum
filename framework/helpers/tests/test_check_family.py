@@ -1,7 +1,7 @@
 import os
 import sys
-import tempfile
-import unittest
+
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -15,50 +15,54 @@ SAME = DIFFERENT.replace("family: deepseek", "family:  GPT ")
 NO_FAMILY = "implementation:\n  provider: p\n  model: m1\n  family: gpt\nreviewer:\n  provider: q\n  model: m2\n"
 
 
-class CheckFamily(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.repo = make_repo(self.tmp.name)
-        self.models = os.path.join(self.tmp.name, "models.yaml")
-
-    def tearDown(self):
-        self.tmp.cleanup()
+class Fam:
+    def __init__(self, tmp):
+        self.tmp = str(tmp)
+        self.repo = make_repo(self.tmp)
+        self.models = os.path.join(self.tmp, "models.yaml")
 
     def run_check(self, models, risk="LOW", pkg_id="T1"):
         write(self.models, models)
-        report = os.path.join(self.tmp.name, "r.md")
+        report = os.path.join(self.tmp, "r.md")
         text = BASE_PKG.format(id="T1", report=report).replace("risk: LOW", f"risk: {risk}")
         write_package(self.repo, "T1", text=text)
         return run_script("check_family.py", self.models, self.repo, pkg_id)
 
-    def test_low_risk_allows_same_family(self):
-        res = self.run_check(SAME, "LOW")
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("same family allowed", res.stdout)
 
-    def test_high_different_family_ok(self):
-        res = self.run_check(DIFFERENT, "HIGH")
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("check_family: ok", res.stdout)
-
-    def test_high_same_family_refused(self):
-        res = self.run_check(SAME, "HIGH")
-        self.assertEqual(res.returncode, 3)
-        self.assertIn("equals the executor family", res.stderr)
-
-    def test_high_missing_family_refused(self):
-        res = self.run_check(NO_FAMILY, "HIGH")
-        self.assertEqual(res.returncode, 3)
-        self.assertIn("needs `family`", res.stderr)
-
-    def test_missing_package_is_usage_error(self):
-        write(self.models, DIFFERENT)
-        res = run_script("check_family.py", self.models, self.repo, "NOPE")
-        self.assertEqual(res.returncode, 2)
-
-    def test_wrong_arg_count(self):
-        self.assertEqual(run_script("check_family.py").returncode, 2)
+@pytest.fixture
+def fam(tmp_path):
+    return Fam(tmp_path)
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_low_risk_allows_same_family(fam):
+    res = fam.run_check(SAME, "LOW")
+    assert res.returncode == 0, res.stderr
+    assert "same family allowed" in res.stdout
+
+
+def test_high_different_family_ok(fam):
+    res = fam.run_check(DIFFERENT, "HIGH")
+    assert res.returncode == 0, res.stderr
+    assert "check_family: ok" in res.stdout
+
+
+def test_high_same_family_refused(fam):
+    res = fam.run_check(SAME, "HIGH")
+    assert res.returncode == 3
+    assert "equals the executor family" in res.stderr
+
+
+def test_high_missing_family_refused(fam):
+    res = fam.run_check(NO_FAMILY, "HIGH")
+    assert res.returncode == 3
+    assert "needs `family`" in res.stderr
+
+
+def test_missing_package_is_usage_error(fam):
+    write(fam.models, DIFFERENT)
+    res = run_script("check_family.py", fam.models, fam.repo, "NOPE")
+    assert res.returncode == 2
+
+
+def test_wrong_arg_count(fam):
+    assert run_script("check_family.py").returncode == 2

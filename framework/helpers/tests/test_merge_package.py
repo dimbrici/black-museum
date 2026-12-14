@@ -1,7 +1,8 @@
 import os
+import re
 import sys
-import tempfile
-import unittest
+
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -18,21 +19,11 @@ from pkgtest import (
 AUTH = "## Merge authorized\n\nscope: pkg/T1 -> main\n"
 
 
-class MergePackage(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        t = self.tmp.name
-        self.repo = make_repo(t)
-        self.report = os.path.join(t, "T1-report.md")
-        git(self.repo, "checkout", "-q", "-b", "pkg/T1")
-        write(os.path.join(self.repo, "src", "a.py"), "x = 1\n")
-        commit_all(self.repo)
-        git(self.repo, "checkout", "-q", "main")
-        self.write_pkg()
-        self.ledger("## ACCEPTED\n\nreviewed\n\n" + AUTH)
-
-    def tearDown(self):
-        self.tmp.cleanup()
+class Env:
+    def __init__(self, tmp):
+        self.tmp = str(tmp)
+        self.repo = make_repo(self.tmp)
+        self.report = os.path.join(self.tmp, "T1-report.md")
 
     def write_pkg(self, checks='["true"]'):
         text = BASE_PKG.format(id="T1", report=self.report).replace('checks: ["true"]', f"checks: {checks}")
@@ -53,166 +44,198 @@ class MergePackage(unittest.TestCase):
     def assert_refused(self, code, text):
         before = self.head()
         res = self.run_merge()
-        self.assertEqual(res.returncode, code, res.stdout + res.stderr)
-        self.assertIn(text, res.stderr)
-        self.assertEqual(self.head(), before)
-        self.assertEqual(self.status(), "")
+        assert res.returncode == code, res.stdout + res.stderr
+        assert text in res.stderr
+        assert self.head() == before
+        assert self.status() == ""
         return res
 
-    def test_check_that_writes_a_file_before_the_merge_is_refused(self):
-        self.write_pkg(checks='["touch stray.txt"]')
-        res = self.run_merge()
-        self.assertEqual(res.returncode, 3, res.stdout + res.stderr)
-        self.assertIn("checks changed the tree", res.stderr)
-        self.assertEqual(git(self.repo, "log", "-1", "--format=%s").stdout.strip(), "init")
 
-    def test_check_that_edits_a_file_after_the_merge_is_refused(self):
-        self.write_pkg(checks='["test ! -f src/a.py || echo changed >> README.md"]')
-        before = self.head()
-        res = self.run_merge()
-        self.assertEqual(res.returncode, 3, res.stdout + res.stderr)
-        self.assertIn("checks changed the tree", res.stderr)
-        self.assertEqual(self.head(), before)
-        self.assertFalse(os.path.exists(os.path.join(self.repo, ".git", "MERGE_HEAD")))
-
-    def test_ledger_and_package_files_do_not_count_as_dirty(self):
-        self.assertIn("?? .planning/", git(self.repo, "status", "--porcelain").stdout)
-        self.assertEqual(self.run_merge().returncode, 0)
-
-    def test_clean_merge(self):
-        res = self.run_merge()
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertRegex(res.stdout, r"MERGED: T1 COMMIT=[0-9a-f]{40}")
-        self.assertEqual(res.stdout.split("COMMIT=")[1].strip(), self.head())
-        self.assertTrue(os.path.isfile(os.path.join(self.repo, "src", "a.py")))
-        msg = git(self.repo, "log", "-1", "--format=%s").stdout.strip()
-        self.assertEqual(msg, "merge(T1): pkg/T1 into main")
-        self.assertEqual(len(git(self.repo, "rev-list", "--parents", "-1", "HEAD").stdout.split()), 3)
-        self.assertEqual(git(self.repo, "branch", "--list", "pkg/T1").stdout.strip(), "pkg/T1")
-
-    def test_awaiting_integration_state_ok(self):
-        self.ledger("## ACCEPTED\n\nx\n\n## AWAITING_INTEGRATION - queued\n\n" + AUTH)
-        self.assertEqual(self.run_merge().returncode, 0)
-
-    def test_no_ledger_file(self):
-        os.remove(os.path.join(self.repo, ".planning", "ledger", "T1.md"))
-        self.assert_refused(3, "not authorized")
-
-    def test_wrong_state(self):
-        for state in ("REVIEWING", "READY_FOR_REVIEW", "BLOCKED"):
-            self.ledger(f"## {state}\n\nx\n\n" + AUTH)
-            self.assert_refused(3, "not authorized")
-
-    def test_last_state_wins(self):
-        self.ledger("## ACCEPTED\n\nx\n\n" + AUTH + "\n## BLOCKED — why\n\nx\n")
-        self.assert_refused(3, "not authorized")
-
-    def test_no_merge_authorized_section(self):
-        self.ledger("## ACCEPTED\n\nx\n")
-        self.assert_refused(3, "not authorized")
-
-    def test_scope_mismatch(self):
-        self.ledger("## ACCEPTED\n\nx\n\n## Merge authorized\n\nscope: pkg/T1 -> develop\n")
-        self.assert_refused(3, "not authorized")
-        self.ledger("## ACCEPTED\n\nx\n\n## Merge authorized\n\nscope: pkg/T2 -> main\n")
-        self.assert_refused(3, "not authorized")
-
-    def test_authorization_text_in_non_heading_does_not_count(self):
-        self.ledger("## ACCEPTED\n\nMerge authorized\nscope: pkg/T1 -> main\n")
-        self.assert_refused(3, "not authorized")
-
-    def test_already_integrated(self):
-        self.ledger("## INTEGRATED\n\ndone\n")
-        res = self.run_merge()
-        self.assertEqual(res.returncode, 0)
-        self.assertIn("already integrated", res.stdout)
-        self.assertFalse(os.path.exists(os.path.join(self.repo, "src", "a.py")))
-
-    def test_dirty_tree(self):
-        write(os.path.join(self.repo, "README.md"), "dirty\n")
-        before = self.head()
-        res = self.run_merge()
-        self.assertEqual(res.returncode, 3)
-        self.assertIn("not clean", res.stderr)
-        self.assertEqual(self.head(), before)
-
-    def test_untracked_counts_as_dirty(self):
-        write(os.path.join(self.repo, "junk.txt"), "x")
-        self.assertEqual(self.run_merge().returncode, 3)
-
-    def test_wrong_current_branch(self):
-        git(self.repo, "checkout", "-q", "-b", "other")
-        before = self.head()
-        res = self.run_merge()
-        self.assertEqual(res.returncode, 3)
-        self.assertIn("on branch other", res.stderr)
-        self.assertEqual(self.head(), before)
-
-    def test_unowned_file_in_delta(self):
-        git(self.repo, "checkout", "-q", "pkg/T1")
-        write(os.path.join(self.repo, "other", "z.py"), "1\n")
-        commit_all(self.repo)
-        git(self.repo, "checkout", "-q", "main")
-        self.assert_refused(3, "other/z.py")
-        self.assertFalse(os.path.exists(os.path.join(self.repo, "src", "a.py")))
-
-    def test_protected_file_in_delta(self):
-        text = BASE_PKG.format(id="T1", report=self.report) + "protected_paths: [src/a.py]\n"
-        write_package(self.repo, "T1", text=text)
-        self.assert_refused(3, "src/a.py")
-
-    def test_conflict_aborts_and_leaves_tree_clean(self):
-        write(os.path.join(self.repo, "src", "a.py"), "x = 2\n")
-        main_head = commit_all(self.repo)
-        res = self.run_merge()
-        self.assertEqual(res.returncode, 4)
-        self.assertIn("CONFLICT T1: src/a.py -- hand back to the executor", res.stderr)
-        self.assertEqual(self.head(), main_head)
-        self.assertEqual(self.status(), "")
-        self.assertFalse(os.path.exists(os.path.join(self.repo, ".git", "MERGE_HEAD")))
-
-    def test_post_merge_regression_aborts(self):
-        self.write_pkg(checks="[\"! grep -q 'x = 1' src/a.py 2>/dev/null\"]")
-        before = self.head()
-        res = self.run_merge()
-        self.assertEqual(res.returncode, 5, res.stderr)
-        self.assertIn("grep", res.stderr)
-        self.assertEqual(self.head(), before)
-        self.assertEqual(self.status(), "")
-        self.assertFalse(os.path.exists(os.path.join(self.repo, "src", "a.py")))
-
-    def test_failing_before_and_after_is_a_warning(self):
-        self.write_pkg(checks='["false"]')
-        res = self.run_merge()
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("warning", res.stderr)
-        self.assertIn("MERGED: T1", res.stdout)
-
-    def test_fixed_by_merge_is_not_a_block(self):
-        self.write_pkg(checks='["test -f src/a.py"]')
-        self.assertEqual(self.run_merge().returncode, 0)
-
-    def test_dry_run_changes_nothing(self):
-        marker = os.path.join(self.tmp.name, "ran")
-        self.write_pkg(checks=f'["touch {marker}"]')
-        before = self.head()
-        res = self.run_merge("--dry-run")
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("dry run", res.stdout)
-        self.assertEqual(self.head(), before)
-        self.assertEqual(self.status(), "")
-        self.assertFalse(os.path.exists(marker))
-        self.assertFalse(os.path.exists(os.path.join(self.repo, "src", "a.py")))
-
-    def test_dry_run_still_refuses_unauthorized(self):
-        self.ledger("## REVIEWING\n\nx\n")
-        res = self.run_merge("--dry-run")
-        self.assertEqual(res.returncode, 3)
-
-    def test_usage_and_package_errors(self):
-        self.assertEqual(run_script("merge_package.py").returncode, 2)
-        self.assertEqual(run_script("merge_package.py", self.repo, "T9").returncode, 2)
+@pytest.fixture
+def env(tmp_path):
+    e = Env(tmp_path)
+    git(e.repo, "checkout", "-q", "-b", "pkg/T1")
+    write(os.path.join(e.repo, "src", "a.py"), "x = 1\n")
+    commit_all(e.repo)
+    git(e.repo, "checkout", "-q", "main")
+    e.write_pkg()
+    e.ledger("## ACCEPTED\n\nreviewed\n\n" + AUTH)
+    return e
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_check_that_writes_a_file_before_the_merge_is_refused(env):
+    env.write_pkg(checks='["touch stray.txt"]')
+    res = env.run_merge()
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "checks changed the tree" in res.stderr
+    assert git(env.repo, "log", "-1", "--format=%s").stdout.strip() == "init"
+
+
+def test_check_that_edits_a_file_after_the_merge_is_refused(env):
+    env.write_pkg(checks='["test ! -f src/a.py || echo changed >> README.md"]')
+    before = env.head()
+    res = env.run_merge()
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "checks changed the tree" in res.stderr
+    assert env.head() == before
+    assert not os.path.exists(os.path.join(env.repo, ".git", "MERGE_HEAD"))
+
+
+def test_ledger_and_package_files_do_not_count_as_dirty(env):
+    assert "?? .planning/" in git(env.repo, "status", "--porcelain").stdout
+    assert env.run_merge().returncode == 0
+
+
+def test_clean_merge(env):
+    res = env.run_merge()
+    assert res.returncode == 0, res.stderr
+    assert re.search(r"MERGED: T1 COMMIT=[0-9a-f]{40}", res.stdout)
+    assert res.stdout.split("COMMIT=")[1].strip() == env.head()
+    assert os.path.isfile(os.path.join(env.repo, "src", "a.py"))
+    msg = git(env.repo, "log", "-1", "--format=%s").stdout.strip()
+    assert msg == "merge(T1): pkg/T1 into main"
+    assert len(git(env.repo, "rev-list", "--parents", "-1", "HEAD").stdout.split()) == 3
+    assert git(env.repo, "branch", "--list", "pkg/T1").stdout.strip() == "pkg/T1"
+
+
+def test_awaiting_integration_state_ok(env):
+    env.ledger("## ACCEPTED\n\nx\n\n## AWAITING_INTEGRATION - queued\n\n" + AUTH)
+    assert env.run_merge().returncode == 0
+
+
+def test_no_ledger_file(env):
+    os.remove(os.path.join(env.repo, ".planning", "ledger", "T1.md"))
+    env.assert_refused(3, "not authorized")
+
+
+def test_wrong_state(env):
+    for state in ("REVIEWING", "READY_FOR_REVIEW", "BLOCKED"):
+        env.ledger(f"## {state}\n\nx\n\n" + AUTH)
+        env.assert_refused(3, "not authorized")
+
+
+def test_last_state_wins(env):
+    env.ledger("## ACCEPTED\n\nx\n\n" + AUTH + "\n## BLOCKED — why\n\nx\n")
+    env.assert_refused(3, "not authorized")
+
+
+def test_no_merge_authorized_section(env):
+    env.ledger("## ACCEPTED\n\nx\n")
+    env.assert_refused(3, "not authorized")
+
+
+def test_scope_mismatch(env):
+    env.ledger("## ACCEPTED\n\nx\n\n## Merge authorized\n\nscope: pkg/T1 -> develop\n")
+    env.assert_refused(3, "not authorized")
+    env.ledger("## ACCEPTED\n\nx\n\n## Merge authorized\n\nscope: pkg/T2 -> main\n")
+    env.assert_refused(3, "not authorized")
+
+
+def test_authorization_text_in_non_heading_does_not_count(env):
+    env.ledger("## ACCEPTED\n\nMerge authorized\nscope: pkg/T1 -> main\n")
+    env.assert_refused(3, "not authorized")
+
+
+def test_already_integrated(env):
+    env.ledger("## INTEGRATED\n\ndone\n")
+    res = env.run_merge()
+    assert res.returncode == 0
+    assert "already integrated" in res.stdout
+    assert not os.path.exists(os.path.join(env.repo, "src", "a.py"))
+
+
+def test_dirty_tree(env):
+    write(os.path.join(env.repo, "README.md"), "dirty\n")
+    before = env.head()
+    res = env.run_merge()
+    assert res.returncode == 3
+    assert "not clean" in res.stderr
+    assert env.head() == before
+
+
+def test_untracked_counts_as_dirty(env):
+    write(os.path.join(env.repo, "junk.txt"), "x")
+    assert env.run_merge().returncode == 3
+
+
+def test_wrong_current_branch(env):
+    git(env.repo, "checkout", "-q", "-b", "other")
+    before = env.head()
+    res = env.run_merge()
+    assert res.returncode == 3
+    assert "on branch other" in res.stderr
+    assert env.head() == before
+
+
+def test_unowned_file_in_delta(env):
+    git(env.repo, "checkout", "-q", "pkg/T1")
+    write(os.path.join(env.repo, "other", "z.py"), "1\n")
+    commit_all(env.repo)
+    git(env.repo, "checkout", "-q", "main")
+    env.assert_refused(3, "other/z.py")
+    assert not os.path.exists(os.path.join(env.repo, "src", "a.py"))
+
+
+def test_protected_file_in_delta(env):
+    text = BASE_PKG.format(id="T1", report=env.report) + "protected_paths: [src/a.py]\n"
+    write_package(env.repo, "T1", text=text)
+    env.assert_refused(3, "src/a.py")
+
+
+def test_conflict_aborts_and_leaves_tree_clean(env):
+    write(os.path.join(env.repo, "src", "a.py"), "x = 2\n")
+    main_head = commit_all(env.repo)
+    res = env.run_merge()
+    assert res.returncode == 4
+    assert "CONFLICT T1: src/a.py -- hand back to the executor" in res.stderr
+    assert env.head() == main_head
+    assert env.status() == ""
+    assert not os.path.exists(os.path.join(env.repo, ".git", "MERGE_HEAD"))
+
+
+def test_post_merge_regression_aborts(env):
+    env.write_pkg(checks="[\"! grep -q 'x = 1' src/a.py 2>/dev/null\"]")
+    before = env.head()
+    res = env.run_merge()
+    assert res.returncode == 5, res.stderr
+    assert "grep" in res.stderr
+    assert env.head() == before
+    assert env.status() == ""
+    assert not os.path.exists(os.path.join(env.repo, "src", "a.py"))
+
+
+def test_failing_before_and_after_is_a_warning(env):
+    env.write_pkg(checks='["false"]')
+    res = env.run_merge()
+    assert res.returncode == 0, res.stderr
+    assert "warning" in res.stderr
+    assert "MERGED: T1" in res.stdout
+
+
+def test_fixed_by_merge_is_not_a_block(env):
+    env.write_pkg(checks='["test -f src/a.py"]')
+    assert env.run_merge().returncode == 0
+
+
+def test_dry_run_changes_nothing(env):
+    marker = os.path.join(env.tmp, "ran")
+    env.write_pkg(checks=f'["touch {marker}"]')
+    before = env.head()
+    res = env.run_merge("--dry-run")
+    assert res.returncode == 0, res.stderr
+    assert "dry run" in res.stdout
+    assert env.head() == before
+    assert env.status() == ""
+    assert not os.path.exists(marker)
+    assert not os.path.exists(os.path.join(env.repo, "src", "a.py"))
+
+
+def test_dry_run_still_refuses_unauthorized(env):
+    env.ledger("## REVIEWING\n\nx\n")
+    res = env.run_merge("--dry-run")
+    assert res.returncode == 3
+
+
+def test_usage_and_package_errors(env):
+    assert run_script("merge_package.py").returncode == 2
+    assert run_script("merge_package.py", env.repo, "T9").returncode == 2
