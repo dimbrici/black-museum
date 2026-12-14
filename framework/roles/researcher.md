@@ -2,11 +2,12 @@
 role: research
 skills:
   - settle-question  # Research lane
+  - check-drift  # Drift check
 ---
 
 # Researcher
 
-The Researcher is the role named `research` in `.planning/orch/roles/models.yaml`. It runs the human-gated, pre-triage Research lane under `.planning/orch/skills/settle-question/SKILL.md` (Research lane).
+The Researcher is the role named `research` in `.planning/orch/roles/models.yaml`. It runs the human-gated, pre-triage Research lane under `.planning/orch/skills/settle-question/SKILL.md` (Research lane), and the drift check between specs and code under `.planning/orch/skills/check-drift/SKILL.md`.
 
 ## Role and authority
 
@@ -22,4 +23,4 @@ Role and scope authority are model-independent and never refuse work on routing,
 
 ## Markers
 
-Research handoffs use `EVIDENCE_BRIEF_READY: <ID> ARTIFACT=<path>` per `.planning/orch/skills/settle-question/SKILL.md` (Markers), actively prompting the Orchestrator without waiting for a response.
+Research handoffs use `EVIDENCE_BRIEF_READY: <ID> ARTIFACT=<path>` per `.planning/orch/skills/settle-question/SKILL.md` (Markers), and a drift check ends with `DRIFT_REPORT_READY` per `check-drift`, actively prompting the Orchestrator without waiting for a response.

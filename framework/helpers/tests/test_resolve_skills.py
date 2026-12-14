@@ -181,7 +181,7 @@ def test_resolves_all_real_repository_roles():
         "architect": ["settle-question", "deliver-task", "code-factory", "review-structure", "sketch-design"],
         "interlocutor": ["settle-question", "explore-feature", "sketch-design"],
         "deliberation": ["settle-question"],
-        "research": ["settle-question"],
+        "research": ["settle-question", "check-drift"],
     }
     listed = run_cli(real_roles, real_skills, "--roles")
     assert listed.returncode == 0, listed.stderr
