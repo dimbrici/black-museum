@@ -30,6 +30,17 @@ describe("briefPlan", () => {
     assert.deepEqual(plan.args.slice(-2), ["--findings", "f.md"]);
   });
 
+  test("a read-back passes --readback", () => {
+    const plan = briefPlan({ role: "reviewer", package: "P1", reportPath: "r/P1-readback.md", readback: true });
+    assert.equal(plan.out, "r/P1-readback.brief.md");
+    assert.deepEqual(plan.args.slice(-1), ["--readback"]);
+  });
+
+  test("readback is only for the reviewer", () => {
+    assert.match(briefPlan({ ...base, role: "implementation", package: "P1", readback: true }).error, /readback/);
+    assert.match(briefPlan({ ...base, role: "planning", briefPath: "b.md", readback: true }).error, /readback/);
+  });
+
   test("a report path without .md still gets a .brief.md sibling", () => {
     assert.equal(briefPlan({ role: "reviewer", package: "P1", reportPath: "r/review" }).out, "r/review.brief.md");
   });
@@ -51,6 +62,6 @@ describe("briefPlan", () => {
   test("other roles keep a hand-written brief and take no build options", () => {
     assert.deepEqual(briefPlan({ ...base, role: "planning", briefPath: "b.md" }), { build: false });
     assert.match(briefPlan({ ...base, role: "planning" }).error, /needs briefPath/);
-    assert.match(briefPlan({ ...base, role: "planning", briefPath: "b.md", fixCycle: 1 }).error, /fixCycle and findings/);
+    assert.match(briefPlan({ ...base, role: "planning", briefPath: "b.md", fixCycle: 1 }).error, /fixCycle, findings and readback/);
   });
 });

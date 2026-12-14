@@ -66,7 +66,7 @@ Use lightweight states such as `PLANNING` (when Planner work is needed; see Clas
 
 - *Low risk*: one worker does the task, and the proof is its tests, the repository checks and the handoff check. No planner, no reviewer, no review file.
 - *Medium risk*: the same, plus one fresh reviewer that reads only the package, the report and the diff, and answers with findings that each carry a reproduction, or with OK. At most one fix cycle; a second failure moves the work to the high-risk route as a new package.
-- *High risk*: the whole task-execution lifecycle with the full review (the RC criteria for risk tier HIGH) and a reviewer from another model family for risk tier HIGH.
+- *High risk*: the whole task-execution lifecycle, with a plan check before any code is written (code checks the package's paths and commands, then a fresh agent reads the plan back), the full review (the RC criteria for risk tier HIGH) and a reviewer from another model family for risk tier HIGH.
 Each extra step is an assumption about what one worker cannot do alone, so it is used where that assumption holds; if work turns out riskier than its route, move it up rather than carrying on.
 
 First classify whether requirements and decisions are settled: unsettled product or architecture questions go to decision work; settled work goes to task execution. The Orchestrator judges each task. A **Planner is required** only when the settled specification must be partitioned into multiple acceptance packages. Otherwise the Orchestrator writes the package file directly, and may still call a Planner when the contract is hard to get right. Crossing components or high risk change the evidence and review the work needs (Delivery route), not who writes the package.

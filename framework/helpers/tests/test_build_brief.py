@@ -15,6 +15,7 @@ FRAGMENTS = {
     "review.md": "REVIEW {{id}} write={{report}}\n",
     "review-full.md": "FULL review of {{id}}\n",
     "review-recheck.md": "RE-REVIEW {{id}} from {{findings}}\n",
+    "readback.md": "READBACK {{id}} to={{report}}\n",
 }
 SKILL_TMPL = "---\nname: {id}\nmetadata:\n  scope: {scope}\n---\n\n# {id}\n\nbody of {id}\n"
 GAMMA = """---
@@ -55,6 +56,7 @@ REV_CARD = (
 
 MODELS = "implementation:\n  provider: p\n  model: m\n  size: {size}\n"
 MEDIUM = {"risk: LOW": "risk: MEDIUM"}
+HIGH = {"risk: LOW": "risk: HIGH"}
 
 
 class BuildBriefTest(unittest.TestCase):
@@ -62,6 +64,8 @@ class BuildBriefTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         t = self.tmp.name
         self.repo = make_repo(t)
+        os.makedirs(os.path.join(self.repo, "src"))
+        os.makedirs(os.path.join(self.repo, "tests"))
         self.roles = os.path.join(t, "roles")
         self.skills = os.path.join(t, "skills")
         self.out = os.path.join(t, "out", "brief.md")
@@ -81,6 +85,10 @@ class BuildBriefTest(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def ledger(self, *sections):
+        text = "# T1\n" + "".join(f"\n## {h}\n{b}\n" for h, b in sections)
+        write(os.path.join(self.repo, ".planning", "ledger", "T1.md"), text)
 
     def models(self, size=None, text=None):
         write(os.path.join(self.roles, "models.yaml"), text if text is not None else MODELS.format(size=size))
@@ -258,6 +266,7 @@ class BuildBriefTest(unittest.TestCase):
         self.pkg(self.report, **MEDIUM)
         self.ok("implementation")
         self.pkg(self.report, **{"risk: LOW": "risk: LOW\nplan: p.md"})
+        self.ledger(("Plan checked", "result: match"))
         self.ok("implementation")
 
     def test_missing_models_file(self):
@@ -269,6 +278,63 @@ class BuildBriefTest(unittest.TestCase):
         review = os.path.join(self.tmp.name, "T1-review.md")
         _, info = self.ok("reviewer", report=review)
         self.assertEqual([os.path.basename(os.path.dirname(p)) for p in info["skills"]], ["alpha", "gamma"])
+
+    # high-risk plan check and read-back
+
+    MISSING = "high-risk package T1 needs a '## Plan checked' ledger section with 'result: match' (from the read-back) before implementation"
+
+    def test_readback_brief(self):
+        self.pkg(self.report, **HIGH)
+        review = os.path.join(self.tmp.name, "T1-readback.md")
+        text, info = self.ok("reviewer", "--readback", report=review)
+        self.assertTrue(text.startswith("# Package T1: read-back brief\n"))
+        self.assertIn(f"READBACK T1 to={review}", text)
+        for no in ("REVIEW T1", "FULL review", "CHECKED", "## Mode: diff", "<!-- from"):
+            self.assertNotIn(no, text)
+        self.assertEqual(info["route"], "high-risk")
+
+    def test_readback_refusals(self):
+        review = os.path.join(self.tmp.name, "T1-readback.md")
+        self.pkg(self.report, **MEDIUM)
+        self.refused("reviewer", "--readback", expect="the read-back is only for the high-risk route", report=review)
+        self.pkg(self.report, **HIGH)
+        self.refused("implementation", "--readback", expect="--readback is for the reviewer role")
+        self.refused("reviewer", "--readback", "--findings", self.findings, expect="--findings", report=review)
+        self.refused("reviewer", "--readback", expect="report", report=self.report)
+
+    def test_high_implementation_needs_ledger(self):
+        self.pkg(self.report, **HIGH)
+        self.refused("implementation", expect=self.MISSING)
+        self.ledger(("Plan checked", "result: mismatch"))
+        self.refused("implementation", expect=self.MISSING)
+        self.ledger(("Other", "result: match"))
+        self.refused("implementation", expect=self.MISSING)
+        self.ledger(("Plan checked", "notes\n  result: match  "))
+        text, _ = self.ok("implementation")
+        self.assertIn("EXEC T1", text)
+
+    def test_last_plan_checked_wins(self):
+        self.pkg(self.report, **HIGH)
+        self.ledger(("Plan checked", "result: match"), ("Plan checked (again)", "result: mismatch"))
+        self.refused("implementation", expect=self.MISSING)
+        self.ledger(("Plan checked", "result: mismatch"), ("Plan checked (again)", "result: match"))
+        self.ok("implementation")
+
+    def test_high_implementation_plan_check_fails(self):
+        self.pkg(self.report, **HIGH)
+        self.ledger(("Plan checked", "result: match"))
+        os.rmdir(os.path.join(self.repo, "src"))
+        self.refused("implementation", expect="plan check failed: owned path src/a.py: src does not exist")
+
+    def test_high_fix_skips_plan_checks(self):
+        self.pkg(self.report, **HIGH)
+        os.rmdir(os.path.join(self.repo, "src"))
+        self.ok("implementation", "--fix", "1", "--findings", self.findings)
+
+    def test_medium_implementation_needs_no_ledger(self):
+        self.pkg(self.report, **MEDIUM)
+        os.rmdir(os.path.join(self.repo, "src"))
+        self.ok("implementation")
 
     # sections
 
@@ -387,7 +453,11 @@ class RealFrameworkTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def brief(self, role, *extra, risk="LOW"):
+    def brief(self, role, *extra, risk="LOW", readback=False):
+        os.makedirs(os.path.join(self.repo, "src"), exist_ok=True)
+        os.makedirs(os.path.join(self.repo, "tests"), exist_ok=True)
+        if risk == "HIGH" and role == "implementation" and not extra:
+            write(os.path.join(self.repo, ".planning", "ledger", "T1.md"), "## Plan checked\nresult: match\n")
         text = BASE_PKG.format(id="T1", report=self.report).replace("risk: LOW", f"risk: {risk}")
         write_package(self.repo, "T1", text=text)
         report = self.report if role == "implementation" else os.path.join(self.tmp.name, "rv.md")
@@ -413,6 +483,15 @@ class RealFrameworkTest(unittest.TestCase):
         if not os.path.isfile(fragment):
             self.skipTest("review-checked.md not written yet")
         self.assertIn("## Mode: diff", self.brief("reviewer", risk="MEDIUM"))
+
+    def test_implementation_high(self):
+        self.assertIn("Route: high-risk", self.brief("implementation", risk="HIGH"))
+
+    def test_readback(self):
+        fragment = os.path.join(self.skills, "deliver-task", "fragments", "readback.md")
+        if not os.path.isfile(fragment):
+            self.skipTest("readback.md not written yet")
+        self.assertIn("read-back brief", self.brief("reviewer", "--readback", risk="HIGH"))
 
     def test_reviewer_high(self):
         text = self.brief("reviewer", risk="HIGH")

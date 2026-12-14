@@ -493,6 +493,12 @@ export default function (pi: ExtensionAPI) {
       findings: Type.Optional(
         Type.String({ description: "Path to the recorded findings, for a fix cycle or a re-review" }),
       ),
+      readback: Type.Optional(
+        Type.Boolean({
+          description:
+            "Reviewer only, high-risk route: dispatch the read-back of the plan before implementation instead of a review",
+        }),
+      ),
       pane: Type.Optional(Type.String({ description: "Existing shell pane; omit to create a tab" })),
       tabLabel: Type.Optional(Type.String({ description: "Tab label when creating a tab" })),
       tabCwd: Type.Optional(Type.String({ description: "Working directory for the new tab (default session cwd)" })),
