@@ -52,7 +52,7 @@ Settled work: brief, authorized implementation, independent review, bounded corr
 
 ### Refactoring Workflow
 
-The standalone structural-change procedure without new behavior; feature-driven refactoring stays in the feature package.
+A standalone structural change without new behavior, delivered as a package with a `refactor` block: a named metric that must improve, checked by code against the base together with the checks and golden output. Feature-driven refactoring stays in the feature package.
 
 ### Feature exploration
 
@@ -175,7 +175,7 @@ Outcome string triggering full artifact, permission, scope, baseline, and worker
 ### Outcome markers
 
 TASK_CONTRACT_READY signals planning; IMPLEMENTATION_READY_FOR_REVIEW, IMPLEMENTATION_BLOCKED, and BRIEF_REJECTED signal implementation outcomes; REVIEW_COMPLETE and REVIEW_INSUFFICIENT signal review outcomes.
-REFACTOR_BASELINE_CAPTURED signals baseline capture; HANDOFF_FAILED signals terminal safe inability. REPORT and ID in examples identify the report location and assignment.
+HANDOFF_FAILED signals terminal safe inability. REPORT and ID in examples identify the report location and assignment.
 DECISION_ARTIFACT_READY, CONFORMANCE_COMPLETE, BATCH_PRESENTED, and EVIDENCE_BRIEF_READY signal decision, conformance, batch presentation, and research handoffs.
 
 ### RELAY_EVENT

@@ -30,7 +30,7 @@ Their procedures are in the [`settle-question` skill](../framework/skills/settle
 
 Unresolved product or architecture questions use the [`settle-question` skill](../framework/skills/settle-question/SKILL.md).
 Settled requirements use the [`deliver-task` skill](../framework/skills/deliver-task/SKILL.md).
-A large, one-time structural change without a feature trigger uses the [Refactor variant of `deliver-task`](../framework/skills/deliver-task/SKILL.md).
+A large, one-time structural change without a feature trigger is an ordinary package with a `refactor` block ([`deliver-task`, Refactor packages](../framework/skills/deliver-task/SKILL.md)): it names a metric that must improve, and the handoff check proves behaviour unchanged and the metric better by running the checks on the base and on the branch.
 Refactoring needed by a feature stays within that feature's execution package.
 An unresolved design is a decision problem, not a reason to send work to a Planner.
 
@@ -165,7 +165,7 @@ A relay cannot approve work, update the board, retry the assignment, or kill its
 Markers are recognizable outcome strings, such as `IMPLEMENTATION_READY_FOR_REVIEW`, not proof that acceptance requirements passed.
 `IMPLEMENTATION_BLOCKED` records inability to finish; `BRIEF_REJECTED` identifies a contradictory or impossible brief.
 `TASK_CONTRACT_READY` identifies a Planner handoff; `REVIEW_COMPLETE` and `REVIEW_INSUFFICIENT` identify review outcomes.
-`REFACTOR_BASELINE_CAPTURED` identifies the recorded refactoring baseline; `HANDOFF_FAILED` is reserved for terminal inability to meet acceptance safely.
+`HANDOFF_FAILED` is reserved for terminal inability to meet acceptance safely.
 A generic report ending might read `IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>`; actual assignments supply their identifier and report location. Decision handoffs use `DECISION_ARTIFACT_READY`, `CONFORMANCE_COMPLETE`, `BATCH_PRESENTED`, and `EVIDENCE_BRIEF_READY` for decisions, conformance, batch presentation, and research respectively.
 
 Planning, implementation, and independent review use the Orchestrator-owned relay, with no worker callback required.
