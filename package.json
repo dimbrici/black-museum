@@ -47,6 +47,7 @@
     "framework/helpers/choose_route.py",
     "framework/helpers/check_plan.py",
     "framework/helpers/check_baseline.py",
+    "framework/helpers/check_spec_refs.py",
     "framework/helpers/relay-lib.sh",
     "framework/helpers/relay-template.sh",
     "framework/skills/",

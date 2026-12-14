@@ -1,7 +1,7 @@
 # `orch-dispatch.ts` — Orchestrator dispatch tools
 
-One extension, seven tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
-`orch_check_handoff`, `orch_merge_back`, `orch_check_review`), for starting a worker on the model
+One extension, eight tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
+`orch_check_handoff`, `orch_check_spec_refs`, `orch_merge_back`, `orch_check_review`), for starting a worker on the model
 and skills its **role** is assigned, watching it, retiring it, keeping the workspace clean, and
 checking, reviewing and merging a package.
 
@@ -9,7 +9,7 @@ Files that make up this extension:
 
 ```mermaid
 graph TD
-  E["orch-dispatch.ts<br/><i>the seven tools + the guards</i>"]
+  E["orch-dispatch.ts<br/><i>the eight tools + the guards</i>"]
   E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
   E --> HY["lib/orch-hygiene.mjs<br/>naming, protected panes<br/>+ four-level sweep planner"]
   RS -.->|"the relay runs it each check"| ST["lib/session-turn.mjs<br/>turn end + final message<br/>from the worker's pi session"]
@@ -428,6 +428,15 @@ secrets added.
 is owned, runs the checks, merges with `--no-ff --no-commit`, runs the checks again, and commits.
 A conflict or a check that passed before and fails after aborts the merge. It never pushes,
 resets, or deletes a branch. Changes under `.planning/` never count as a dirty tree.
+
+`orch_check_spec_refs` takes no package id. It runs `check_spec_refs.py` over `.planning/specs` and
+lists every cited file path and symbol that no longer exists, then writes the same result as a
+Markdown file. It is the first, code-only layer of the drift check; run it when a batch of packages
+reaches `INTEGRATED` or when the human asks, before dispatching the researcher with `check-drift`.
+
+| Tool | Parameter | Default | Description |
+| --- | --- | --- | --- |
+| `orch_check_spec_refs` | `out` | `.planning/drift/<today>-refs.md` | Result file, relative to the repo. |
 
 ## Tool 7 — `orch_check_review`, and reviewer dispatch
 

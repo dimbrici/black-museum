@@ -111,6 +111,16 @@ Repeated failure, a design/scope change, or newly exposed ambiguity escalates to
 - **verified by `orch_merge_back`**: the owned paths are confirmed as the branch's delta, the checks run before and after, a check that passed before and fails after aborts the merge, and a conflict aborts it and goes back to the package's executor, never resolved by discarding a side.
 - **expected to be a no-op for the acceptance bar.** A successful merge proves the tree still builds; it never substitutes for the package's review, and a green post-merge run cannot rescue a FAILed review.
 
+## Drift check
+
+Specs in `.planning/specs` stay true only if someone compares them with the code after packages land. Run a drift check when a batch of packages reaches `INTEGRATED`, and whenever the human asks for one.
+
+1. **References, in code.** Run `orch_check_spec_refs`. It lists every file path and symbol a spec cites that no longer exists, and writes the list to `.planning/drift/<YYYY-MM-DD>-refs.md`.
+2. **Behaviour, by the Researcher.** Dispatch one fresh Researcher with `check-drift` and a short brief: the drift id `DRIFT-<YYYY-MM-DD>`, the report path `.planning/drift/<YYYY-MM-DD>.md`, the reference list, and the spec sections in scope (the `specs` of the batch's packages, or all of `.planning/specs` when the human asked for a full check). It answers with `DRIFT_REPORT_READY`.
+3. **The human decides each row.** Present the missing references and the mismatch rows. For each row the human says which side is wrong. A wrong spec becomes a Question Pool item (`settle-question`); wrong code becomes a package here; a row that is not drift needs nothing. Record each call in the ledger under the drift id, in a `## Decided` section with one line per row: `D1: spec -> <item id>`, `D2: code -> <package id>`, `D3: none`.
+
+The drift check never edits a spec or the code. Rows the human has not decided stay open; name them in the next drift check's brief.
+
 ## States and task ledger
 
 Execution states: `PLANNING` (when Planner work is needed; see `house-rules`, Classify and route, and Briefs above), `READY`, `AUTHORIZED`, `IMPLEMENTING`, `READY_FOR_REVIEW`, `REVIEWING`, `ACCEPTED`, `AWAITING_INTEGRATION` (accepted, worktree branch not yet merged — the resting state of a `pending` merge), `INTEGRATED` (step 11 done), `BLOCKED`, `ESCALATED`. Low-risk work never enters `READY_FOR_REVIEW` or `REVIEWING` (see the top of this skill). `ACCEPTED` alone is not a finished package: a worktree package is finished only at `INTEGRATED`. The Orchestrator keeps a lean task ledger in `.planning/ledger` — package, state, date, report link — recording every package state transition through to `INTEGRATED` as a section headed by the state name (`## ACCEPTED`) (a worktree package is finished there, not at `ACCEPTED`). Only the Orchestrator writes it; all other roles read. It sits alongside the decision log and the spec artifact (`.planning/decisions`, `.planning/specs`) and never amends them. Decision-item transitions are recorded in the same ledger by item ID (decision doc, States).
@@ -130,6 +140,12 @@ BRIEF_REJECTED: <ID> REASON=<reason> REPORT=<path>
 REVIEW_COMPLETE: <ID> RESULT=<PASS|FAIL> REPORT=<path>
 REVIEW_INSUFFICIENT: <ID> REQUIRED_CAPABILITY=<capability> REASON=<reason> REPORT=<path>
 READBACK_COMPLETE: <ID> RESULT=<MATCH|MISMATCH> REPORT=<path>
+```
+
+### Researcher (drift check)
+
+```text
+DRIFT_REPORT_READY: <drift-id> ROWS=<n> REPORT=<path>
 ```
 
 ### Planner (planning)

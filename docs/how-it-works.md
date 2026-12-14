@@ -32,6 +32,7 @@ Unresolved product or architecture questions use the [`settle-question` skill](.
 Settled requirements use the [`deliver-task` skill](../framework/skills/deliver-task/SKILL.md).
 A large, one-time structural change without a feature trigger is an ordinary package with a `refactor` block ([`deliver-task`, Refactor packages](../framework/skills/deliver-task/SKILL.md)): it names a metric that must improve, and the handoff check proves behaviour unchanged and the metric better by running the checks on the base and on the branch.
 Refactoring needed by a feature stays within that feature's execution package.
+After a batch of packages is integrated, a drift check compares the specs with the code: a script lists cited files and symbols that no longer exist, and the Researcher's [`check-drift` skill](../framework/skills/check-drift/SKILL.md) reports behaviour that no longer matches, one row per mismatch for the human to decide.
 An unresolved design is a decision problem, not a reason to send work to a Planner.
 
 ### Decision: turn questions into settled requirements
@@ -166,7 +167,7 @@ Markers are recognizable outcome strings, such as `IMPLEMENTATION_READY_FOR_REVI
 `IMPLEMENTATION_BLOCKED` records inability to finish; `BRIEF_REJECTED` identifies a contradictory or impossible brief.
 `TASK_CONTRACT_READY` identifies a Planner handoff; `REVIEW_COMPLETE` and `REVIEW_INSUFFICIENT` identify review outcomes.
 `HANDOFF_FAILED` is reserved for terminal inability to meet acceptance safely.
-A generic report ending might read `IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>`; actual assignments supply their identifier and report location. Decision handoffs use `DECISION_ARTIFACT_READY`, `CONFORMANCE_COMPLETE`, `BATCH_PRESENTED`, and `EVIDENCE_BRIEF_READY` for decisions, conformance, batch presentation, and research respectively.
+A generic report ending might read `IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>`; actual assignments supply their identifier and report location. Decision handoffs use `DECISION_ARTIFACT_READY`, `CONFORMANCE_COMPLETE`, `BATCH_PRESENTED`, and `EVIDENCE_BRIEF_READY` for decisions, conformance, batch presentation, and research respectively; a drift check ends with `DRIFT_REPORT_READY`.
 
 Planning, implementation, and independent review use the Orchestrator-owned relay, with no worker callback required.
 Decision-side handoffs instead actively prompt the registered Orchestrator with the appropriate marker, without waiting for its response.

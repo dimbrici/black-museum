@@ -51,7 +51,8 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | --- | --- |
 | [`house-rules`](framework/skills/house-rules/SKILL.md) | Control-plane invariants: authorization gates, risk tiers, evidence, callbacks/markers, ledger states, classification, and never blocking on the human. |
 | [`settle-question`](framework/skills/settle-question/SKILL.md) | Decision workflow: question pool, human-gated Research lane, Major dialogue lane, Minor lane (one Decision Maker), Architect conformance check, and batch approval. |
-| [`deliver-task`](framework/skills/deliver-task/SKILL.md) | Execution and standalone refactoring lifecycle (Plan, Start, Review, Fix, Finish, refactor packages), standing review criteria RC1–RC12, markers, and brief templates (`templates/`). |
+| [`deliver-task`](framework/skills/deliver-task/SKILL.md) | Execution and standalone refactoring lifecycle (Plan, Start, Review, Fix, Finish, refactor packages, drift check), standing review criteria RC1–RC12, markers, and brief templates (`templates/`). |
+| [`check-drift`](framework/skills/check-drift/SKILL.md) | The Researcher's read-only comparison of `.planning/specs` with the code: a dated drift report with one row per mismatch for the human to decide. |
 
 ### Portable skills (`scope: portable`)
 
