@@ -82,6 +82,7 @@ const ROLES_RELATIVE = ".planning/orch/roles";
 const SKILLS_RELATIVE = ".planning/orch/skills";
 const SKILL_RESOLVER_RELATIVE = ".planning/orch/roles/resolve_skills.py";
 const HANDOFF_CHECK_RELATIVE = ".planning/orch/roles/check_report.py";
+const SPEC_REFS_RELATIVE = ".planning/orch/roles/check_spec_refs.py";
 const MERGE_BACK_RELATIVE = ".planning/orch/roles/merge_package.py";
 const FAMILY_CHECK_RELATIVE = ".planning/orch/roles/check_family.py";
 const REVIEW_SNAPSHOT_RELATIVE = ".planning/orch/roles/review_snapshot.py";
@@ -1099,6 +1100,34 @@ export default function (pi: ExtensionAPI) {
       return {
         content: [{ type: "text", text: (result.stdout + result.stderr).trim() }],
         details: { ready: result.code === 0, code: result.code },
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "orch_check_spec_refs",
+    label: "Check spec references",
+    description:
+      "Check that every file path and symbol cited in .planning/specs still exists in the repo. " +
+      "First layer of the drift check; writes the result as a Markdown file and lists each missing reference.",
+    promptSnippet: "Find spec references to files and symbols that no longer exist",
+    promptGuidelines: [
+      "Run orch_check_spec_refs when a batch of packages reaches INTEGRATED or when the human asks for a drift check, before dispatching the researcher with check-drift.",
+    ],
+    parameters: Type.Object({
+      out: Type.Optional(Type.String({ description: "Result file, relative to the repo (default .planning/drift/<today>-refs.md)" })),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
+      const refusal = await orchestratorOnly(pi);
+      if (refusal) throw new Error(refusal);
+      const today = new Date();
+      const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+      const out = params.out ?? `.planning/drift/${day}-refs.md`;
+      const result = await runHelper(ctx, SPEC_REFS_RELATIVE, ["--out", out]);
+      if (result.code === 2) throw new Error((result.stderr || result.stdout).trim() || "spec reference check refused");
+      return {
+        content: [{ type: "text", text: (result.stdout + result.stderr).trim() }],
+        details: { missing: result.code === 1, code: result.code, out },
       };
     },
   });
