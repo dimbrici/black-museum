@@ -21,7 +21,7 @@ import {
   tempDir,
 } from './fixture.ts';
 
-const METER_SOURCE = 'git:github.com/dimbrici/pi-meter@v0.1.0';
+const METER_SOURCE = 'git:github.com/dimbrici/pi-meter@v0.2.0';
 const CHOICES = '.pi/agent/orch/framework/package-choices.json';
 
 const ON: PiPackage = { name: 'on', source: 'git:example.com/o/on@v1.0.0', default: true };
