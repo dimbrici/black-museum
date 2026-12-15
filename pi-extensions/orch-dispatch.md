@@ -118,7 +118,7 @@ session's cwd.
 | `findings` | — | — | Recorded findings path, for a fix cycle or a re-review. |
 | `readback` | — | `false` | Reviewer only, high-risk route: the read-back of the plan before implementation. A high-risk implementation dispatch is refused until the plan check passes and the ledger's last `## Plan checked` section says `result: match`. |
 | `briefPath` | other roles | — | Path to the brief file whose **contents** are submitted. Refused for implementation and reviewer, whose brief is built. |
-| `reportPath` | ✅ | — | The report the relay waits for. |
+| `reportPath` | ✅ | — | The report the relay waits for. Must sit under the repo, its `<repo>.worktrees` folder, or this lane's state folder; any other place (another project's lane under `/tmp/orch`) is refused. |
 | `marker` | ✅ | — | Marker string that must appear in that report. |
 | `relayTask` | ✅ | — | Relay TASK name, e.g. `T9-B-R2-REVIEW`. Must be unique per dispatch. |
 | `tskId` | — | `""` | Board task id carried in the `RELAY_EVENT`. |
@@ -230,6 +230,7 @@ the point of reading the model back at all. Never a prefix, never a substring.
 | `brief not found` | bad `briefPath` |
 | `brief is N bytes (limit 100000)` | prompt the agent with the path instead |
 | `the brief ... does not literally contain reportPath ... and marker` | P1 single-sourcing check |
+| `reportPath ... is outside this lane` | The report path is not under the repo, its worktrees or the lane's own state folder |
 | `relayTask ... still has a live watcher` | pick a unique `relayTask` |
 | `an agent named 'x' already exists` | stop it first, or pick another name |
 | `could not confirm that no agent named 'x' exists` | herdr did not answer `agent get` (timeout or error); check herdr, then dispatch again |
@@ -420,11 +421,11 @@ with the helpers.
 `orch_check_handoff` answers ready or not ready, one line per check: marker, head commit named in
 the report, clean worktree, executor idle or gone, a claim per contract row, every cited spec
 section existing and named in the report's Spec coverage section, only owned paths changed, no
-secrets added.
+secrets added. When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`.
 
 `orch_merge_back` replaces the merge worker. It refuses unless the ledger's last state is
 `ACCEPTED` or `AWAITING_INTEGRATION` and a `## Merge authorized` section holds
-`scope: <branch> -> <base>`. It then checks the main tree is on the base and clean, that the delta
+`scope: <branch> -> <base>`. It also needs the checks' own record (`.planning/ledger/<id>.checks.json`) at the current branch head: a ready handoff check, and for medium and high risk work (from `models.yaml` and the package) a PASS review recorded by `orch_check_review` with `reviewFile`. Ledger prose does not count, and a new commit makes the records stale. It then checks the main tree is on the base and clean, that the delta
 is owned, runs the checks, merges with `--no-ff --no-commit`, runs the checks again, and commits.
 A conflict or a check that passed before and fails after aborts the merge. It never pushes,
 resets, or deletes a branch. Changes under `.planning/` never count as a dirty tree.

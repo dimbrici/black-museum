@@ -4,7 +4,7 @@ Steps 5 to 9 of the medium-risk and high-risk routes: the independent review and
 
 ## Review
 
-**Step 5. Dispatch one fresh Independent Reviewer**, for the package (independence: main document), using the reviewer route current at dispatch time, not an assumed permanent model. Dispatch it with the package id; when it completes, `orch_check_review` must say the tree is unchanged before the verdict counts.
+**Step 5. Dispatch one fresh Independent Reviewer**, for the package (independence: main document), using the reviewer route current at dispatch time, not an assumed permanent model. Dispatch it with the package id; when it completes, `orch_check_review` must say the tree is unchanged before the verdict counts; pass it the review file, and an unchanged tree records the verdict (PASS or FAIL) at the branch head.
 
 **Steps 6 and 7. Reviewer authority and the simplicity bar.** What a reviewer may block on, the simplicity and maintainability bar, the evidence rules, the finding classes and the review file are worker text in `fragments/review.md`, with the RC1–RC12 criteria for risk tier HIGH in `fragments/review-full.md`. On the medium-risk route the reviewer follows `fragments/review-checked.md` instead: findings only, each with a reproduction, or OK. The Orchestrator judges a review against them, from the review file alone. "Step-7 findings" in this skill and the others mean findings that meet the simplicity bar there: concrete code evidence, a tangible cost, and a materially simpler alternative.
 

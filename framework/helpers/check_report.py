@@ -7,10 +7,14 @@ Prints one line per check, "ok|FAIL <name>: <detail>", then "check_report: ready
 (exit 0) or "check_report: not ready (<n> failed)" (exit 1). Exit 2 for usage
 or package-file errors.
 
+On "ready" it records the branch head in .planning/ledger/<ID>.checks.json (checks_record.py),
+which merge_package.py requires.
+
 Checks:
-  marker    report exists; first non-empty line starts with
-            "IMPLEMENTATION_READY_FOR_REVIEW: <ID>"; no BLOCKED / NOT IMPLEMENTED
-            elsewhere in it (case-sensitive)
+  marker    report exists; its last non-empty line is the marker line
+            "IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>" (the executor brief says the
+            report ends with it); no BLOCKED / NOT IMPLEMENTED in the lines above it
+            (case-sensitive)
   commit    branch has commits not on base, and the report names the branch head
             (full sha or a prefix of at least 7 characters)
   clean     the package worktree (or the repo) has no uncommitted or untracked files
@@ -52,6 +56,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_baseline
+import checks_record
 import package_file
 
 USAGE = "usage: check_report.py <repo> <ID> [--re-review] [--no-agent]"
@@ -94,16 +99,15 @@ def abs_dir(repo, path):
 def check_marker(pkg, report_text):
     if report_text is None:
         return False, f"report not found: {pkg['report']}"
-    lines = report_text.splitlines()
-    first = next((i for i, l in enumerate(lines) if l.strip()), None)
-    if first is None:
+    lines = [l for l in report_text.splitlines() if l.strip()]
+    if not lines:
         return False, "report is empty"
     want = f"{MARKER} {pkg['id']}"
-    if not lines[first].strip().startswith(want):
-        return False, f"first line must start with '{want}'"
-    rest = "\n".join(lines[first + 1 :])
+    last = lines[-1].strip()
+    if not (last == want or last.startswith(want + " ")):
+        return False, f"the last line must be the marker line '{want} REPORT=<path>'"
     for word in BANNED:
-        if word in rest:
+        if word in "\n".join(lines[:-1]):
             return False, f"report contains '{word}'"
     return True, "report marker present"
 
@@ -441,6 +445,9 @@ def main(argv):
     if failed:
         print(f"check_report: not ready ({failed} failed)")
         return 1
+    head = checks_record.branch_head(repo, pkg["branch"])
+    if head:
+        checks_record.record(repo, pkg_id, "handoff", commit=head)
     print("check_report: ready")
     return 0
 

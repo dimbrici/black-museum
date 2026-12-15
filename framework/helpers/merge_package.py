@@ -8,12 +8,14 @@ Run in the main tree. Steps, stopping at the first failure:
   2. ledger <ID>.md: the last "## <STATE>" section must be ACCEPTED or
      AWAITING_INTEGRATION (INTEGRATED: say so, exit 0, change nothing), and a
      "## Merge authorized" section must hold the line "scope: <branch> -> <base>"
-  3. repo is on <base> with a clean tree
-  4. every file changed on the branch is owned and not protected
-  5. run the checks (pre-merge)       [--dry-run stops before this]
-  6. git merge --no-ff --no-commit    (conflict: abort)
-  7. run the checks again; a check that passed before and fails now: abort
-  8. commit "merge(<ID>): <branch> into <base>"
+  3. the checks recorded a pass at the branch head (checks_record.py): the handoff
+     check, and a PASS review when the route is medium or high risk
+  4. repo is on <base> with a clean tree
+  5. every file changed on the branch is owned and not protected
+  6. run the checks (pre-merge)       [--dry-run stops before this]
+  7. git merge --no-ff --no-commit    (conflict: abort)
+  8. run the checks again; a check that passed before and fails now: abort
+  9. commit "merge(<ID>): <branch> into <base>"
 
 Exit codes: 0 merged or already integrated, 2 usage or package error, 3 not
 authorized or a precondition failed, 4 conflict, 5 regression after merge.
@@ -25,6 +27,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import checks_record
+import choose_route
 import package_file
 
 USAGE = "usage: merge_package.py <repo> <ID> [--dry-run]"
@@ -79,6 +83,28 @@ def ledger_state_and_auth(repo, pkg):
     return state, authorized, scope
 
 
+def gate(repo, pkg):
+    """Refuse unless the checks themselves recorded a pass at the branch head: the handoff
+    check always, and a PASS review when the route has a reviewer. Returns a problem or None."""
+    head = checks_record.branch_head(repo, pkg["branch"])
+    if head is None:
+        return f"branch {pkg['branch']} does not exist"
+    if not checks_record.current(repo, pkg["id"], "handoff", head):
+        return (f"no handoff check recorded at {pkg['branch']} head {head[:7]}: "
+                "run orch_check_handoff and get 'ready' (a later commit makes the record stale)")
+    models = os.path.join(repo, ".planning", "orch", "roles", "models.yaml")
+    try:
+        route, reason = choose_route.choose(pkg, choose_route.load_models(models))
+    except choose_route.RouteError as exc:
+        return f"cannot tell the route, so cannot tell whether a review is needed: {exc}"
+    if route != "low-risk":
+        review = checks_record.current(repo, pkg["id"], "review", head)
+        if not review or review.get("result") != "PASS":
+            return (f"route is {route} ({reason}) and no PASS review is recorded at head {head[:7]}: "
+                    "dispatch a reviewer and run orch_check_review with its review file")
+    return None
+
+
 def dirty(repo, unstaged_only=False):
     """True when the tree has changes outside .planning/ (or git cannot tell)."""
     if unstaged_only:
@@ -119,6 +145,10 @@ def main(argv):
         fail(3, f"not authorized: ledger state is {state or 'unknown'}, need ACCEPTED or AWAITING_INTEGRATION")
     if not authorized:
         fail(3, f"not authorized: no '## Merge authorized' section with '{scope}'")
+
+    problem = gate(repo, pkg)
+    if problem:
+        fail(3, f"not ready to merge: {problem}")
 
     cur = git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     if cur != base:

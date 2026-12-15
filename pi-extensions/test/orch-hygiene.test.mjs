@@ -7,6 +7,7 @@ import {
   isProtectedPane,
   parseWorktrees,
   planSweep,
+  reportPathProblem,
   tabsWithPanes,
   validateAgentName,
   validateTabLabel,
@@ -193,5 +194,37 @@ describe("sweep against real herdr 0.9.1 output", () => {
     const plan = planSweep({ workspaceId: "w1", orchestratorTabId: null, tabs });
     assert.deepEqual(plan.emptyTabs, []);
     assert.equal(plan.tabsUnknown, true);
+  });
+});
+
+describe("reportPathProblem (a report stays in its own lane)", () => {
+  const roots = ["/work/harness3", "/work/harness3.worktrees", "/tmp/orch/harness3"];
+
+  test("paths in the repo, its worktrees and its own lane folder are fine", () => {
+    for (const path of [
+      "/work/harness3/.planning/ledger/T3-report.md",
+      "/work/harness3.worktrees/T3/notes.md",
+      "/tmp/orch/harness3/reports/T3/implementation.md",
+    ]) {
+      assert.equal(reportPathProblem(path, roots), null, path);
+    }
+  });
+
+  test("another project's lane is refused, and the message names the allowed places", () => {
+    const problem = reportPathProblem("/tmp/orch/catalog/reports/T3/implementation.md", roots);
+    assert.match(problem, /outside this lane/);
+    assert.match(problem, /\/work\/harness3/);
+  });
+
+  test("a path that climbs out with .. is refused", () => {
+    assert.ok(reportPathProblem("/work/harness3/../catalog/r.md", roots));
+  });
+
+  test("a sibling with the same name prefix is not inside", () => {
+    assert.ok(reportPathProblem("/work/harness3-other/r.md", roots));
+  });
+
+  test("the root itself is not a report file", () => {
+    assert.ok(reportPathProblem("/work/harness3", roots));
   });
 });
