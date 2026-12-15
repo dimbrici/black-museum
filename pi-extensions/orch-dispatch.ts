@@ -42,12 +42,13 @@ import { lastSavedTurn } from "./lib/session-turn.mjs";
 // Lane state (relay scripts, with their stamps and logs) is resolved per REPO rather
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
-import { relayDir } from "./lib/orch-home.mjs";
+import { orchHome, relayDir } from "./lib/orch-home.mjs";
 import { briefPlan } from "./lib/built-brief.mjs";
 import {
   isProtectedPane,
   parseWorktrees,
   planSweep,
+  reportPathProblem,
   tabsWithPanes,
   validateAgentName,
   validateTabLabel,
@@ -522,6 +523,8 @@ export default function (pi: ExtensionAPI) {
         const tabCheck = validateTabLabel(params.tabLabel);
         if (!tabCheck.ok) throw new Error(`refused: ${tabCheck.reason}`);
       }
+      const laneProblem = reportPathProblem(absolute(cwd, params.reportPath), [cwd, `${cwd}.worktrees`, orchHome(cwd)]);
+      if (laneProblem) throw new Error(`refused: ${laneProblem}`);
       const plan = briefPlan(params);
       if ("error" in plan) throw new Error(plan.error);
       const route = await routeFor(pi, cwd, params.role);
