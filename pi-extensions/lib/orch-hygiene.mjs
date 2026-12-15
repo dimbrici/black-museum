@@ -90,17 +90,29 @@ export function parseWorktrees(porcelain) {
 }
 
 /**
+ * Join `herdr pane list` onto `herdr tab list`. herdr's tab records carry no panes, so
+ * a tab's panes are the pane records whose `tab_id` names it. Returns null when either
+ * list is missing: "no pane data" must never read as "every tab is empty".
+ */
+export function tabsWithPanes(tabs, panes) {
+  if (!Array.isArray(tabs) || !Array.isArray(panes)) return null;
+  return tabs.map((tab) => ({ ...tab, panes: panes.filter((pane) => pane?.tab_id === tab?.tab_id) }));
+}
+
+/**
  * Compute the four-level workspace hygiene plan from live snapshots.
  * Never targets another project's workspace, the orchestrator's own tab, or labelled layout panes.
  * `liveAgents: null` means herdr did not answer: no relay counts as stale then, because
  * "no answer" is not "every agent is gone". The plan says so in `registryUnknown`.
+ * `tabs` comes from `tabsWithPanes`; `null` (no pane data) or no known orchestrator tab
+ * closes no tab, and the plan says so in `tabsUnknown`.
  */
 export function planSweep({
   workspaceId = null,
   orchestratorTabId = null,
   liveAgents = [],
   relays = [],
-  tabs = [],
+  tabs = null,
   worktrees = [],
 }) {
   const registryUnknown = !Array.isArray(liveAgents);
@@ -110,11 +122,13 @@ export function planSweep({
 
   const staleRelays = registryUnknown ? [] : relays.filter((r) => Boolean(r?.alive) && !liveNames.has(r.agent));
 
-  const emptyTabs = tabs.filter((tab) => {
+  const tabsUnknown = !Array.isArray(tabs) || !orchestratorTabId;
+  const emptyTabs = tabsUnknown ? [] : tabs.filter((tab) => {
     if (!tab || !tab.tab_id) return false;
     if (workspaceId && tab.workspace_id && tab.workspace_id !== workspaceId) return false;
-    if (orchestratorTabId && tab.tab_id === orchestratorTabId) return false;
-    const panes = Array.isArray(tab.panes) ? tab.panes : [];
+    if (tab.tab_id === orchestratorTabId) return false;
+    if (!Array.isArray(tab.panes)) return false;
+    const panes = tab.panes;
     if (panes.some((pane) => isProtectedPane(pane))) return false;
     if (panes.some((pane) => livePaneIds.has(pane?.pane_id))) return false;
     return panes.length === 0;
@@ -130,5 +144,5 @@ export function planSweep({
     }
   }
 
-  return { staleRelays, emptyTabs, untrackedReports, prunableWorktrees, registryUnknown };
+  return { staleRelays, emptyTabs, untrackedReports, prunableWorktrees, registryUnknown, tabsUnknown };
 }

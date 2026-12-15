@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, test } from "node:test";
 import {
   isProtectedPane,
   parseWorktrees,
   planSweep,
+  tabsWithPanes,
   validateAgentName,
   validateTabLabel,
 } from "../lib/orch-hygiene.mjs";
@@ -146,5 +148,50 @@ describe("planSweep (four-level hygiene)", () => {
     assert.match(text, /isProtectedPane/);
     assert.match(text, /"tab",\s*"close"/);
     assert.match(text, /name:\s*"orch_sweep"/);
+  });
+});
+
+// Contract: the shapes below are herdr 0.9.1's real output (test/fixtures/herdr-0.9.1),
+// not hand-written. `tab list` has a pane_count but no panes; panes come from `pane list`.
+describe("sweep against real herdr 0.9.1 output", () => {
+  const fixture = (name) =>
+    JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures/herdr-0.9.1", name), "utf8")).result;
+  const rawTabs = fixture("tab-list.json").tabs;
+  const rawPanes = fixture("pane-list.json").panes;
+
+  test("the real tab list carries no panes array", () => {
+    for (const tab of rawTabs) assert.equal("panes" in tab, false);
+  });
+
+  test("raw tabs without pane data close nothing", () => {
+    const plan = planSweep({ workspaceId: "w1", orchestratorTabId: "w1:t1", tabs: tabsWithPanes(rawTabs, undefined) });
+    assert.deepEqual(plan.emptyTabs, []);
+    assert.equal(plan.tabsUnknown, true);
+  });
+
+  test("tabs whose panes the pane list shows are not empty", () => {
+    const tabs = tabsWithPanes(rawTabs, rawPanes);
+    assert.deepEqual(tabs.map((t) => t.panes.length), [1, 1]);
+    const plan = planSweep({ workspaceId: "w1", orchestratorTabId: "w1:t1", tabs });
+    assert.deepEqual(plan.emptyTabs, []);
+    assert.equal(plan.tabsUnknown, false);
+  });
+
+  test("a tab with no pane in the pane list is empty", () => {
+    const tabs = tabsWithPanes(rawTabs, rawPanes.filter((p) => p.tab_id !== "w1:t2"));
+    const plan = planSweep({ workspaceId: "w1", orchestratorTabId: "w1:t1", tabs });
+    assert.deepEqual(plan.emptyTabs.map((t) => t.tab_id), ["w1:t2"]);
+  });
+
+  test("a labelled real pane protects its tab", () => {
+    const tabs = tabsWithPanes(rawTabs, rawPanes);
+    assert.equal(isProtectedPane(tabs[0].panes[0]), true);
+  });
+
+  test("without a known orchestrator tab nothing is closed", () => {
+    const tabs = tabsWithPanes(rawTabs, rawPanes.filter((p) => p.tab_id !== "w1:t2"));
+    const plan = planSweep({ workspaceId: "w1", orchestratorTabId: null, tabs });
+    assert.deepEqual(plan.emptyTabs, []);
+    assert.equal(plan.tabsUnknown, true);
   });
 });
