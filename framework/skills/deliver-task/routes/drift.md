@@ -11,4 +11,3 @@ Specs in `.planning/specs` stay true only if someone compares them with the code
 3. **The human decides each row.** Present the missing references and the mismatch rows. For each row the human says which side is wrong. A wrong spec becomes a Question Pool item (`settle-question`); wrong code becomes a package here; a row that is not drift needs nothing. Record each call in the ledger under the drift id, in a `## Decided` section with one line per row: `D1: spec -> <item id>`, `D2: code -> <package id>`, `D3: none`.
 
 The drift check never edits a spec or the code. Rows the human has not decided stay open; name them in the next drift check's brief.
-

@@ -17,4 +17,3 @@ When a package promotes code into a new root, acceptance additionally requires: 
 ## Research boundary
 
 Findings that require repository code or live/cluster/network action become execution packages; research never edits code and never substitutes for a package. A research brief attached as context to a plan does not settle scope and never lowers the acceptance bar.
-

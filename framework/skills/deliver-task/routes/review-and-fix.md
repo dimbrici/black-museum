@@ -26,4 +26,3 @@ Steps 5 to 9 of the medium-risk and high-risk routes: the independent review and
 - **Record the stop reason** for every loop exit as a `## Loop stopped` section with `reason: completed | max_cycles | no_progress | disagreement | scope_change | escalated`. `ledger_update` refuses the next state section after a fix loop until it exists, so a stall is visible rather than averaged away.
 
 Repeated failure, a design/scope change, or newly exposed ambiguity escalates to the Orchestrator and, when needed, planner rework or the human.
-
