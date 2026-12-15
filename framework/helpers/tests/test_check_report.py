@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from pkgtest import (
     BASE_PKG,
+    HELPERS_DIR,
     commit_all,
     git,
     make_repo,
@@ -20,20 +21,24 @@ from pkgtest import (
     write_package,
 )
 
-GOOD_REPORT = """IMPLEMENTATION_READY_FOR_REVIEW: T1
+sys.path.insert(0, HELPERS_DIR)
+import check_report
 
-Head: {sha}
+MARKER_LINE = "IMPLEMENTATION_READY_FOR_REVIEW: T1 REPORT=T1-report.md\n"
+
+GOOD_REPORT = """Head: {sha}
 
 C1 holds: a works.
 
 ## Spec coverage
 
 - Feature A: done.
-"""
+
+""" + MARKER_LINE
 
 
 def head(sha):
-    return f"IMPLEMENTATION_READY_FOR_REVIEW: T1\n\nHead: {sha}\n\nC1 holds.\n\n"
+    return f"Head: {sha}\n\nC1 holds.\n\n"
 
 
 class Env:
@@ -55,6 +60,10 @@ class Env:
         write_package(self.repo, "T1", text=body)
 
     def write_report(self, text):
+        # A report ends with its marker line, as the executor brief says; tests that
+        # exercise a bad marker write their own text and name IMPLEMENTATION_ in it.
+        if "IMPLEMENTATION_" not in text:
+            text = text.rstrip("\n") + "\n\n" + MARKER_LINE
         write(self.report, text)
 
     def set_herdr(self, code, out, err=""):
@@ -163,13 +172,23 @@ def test_marker_missing_file(env):
     assert res.returncode == 1
 
 
-def test_marker_wrong_first_line(env):
-    env.write_report(f"Done.\nIMPLEMENTATION_READY_FOR_REVIEW: T1\n{env.sha} C1\n\n## Spec coverage\nFeature A\n")
+def test_marker_not_on_the_last_line(env):
+    env.write_report(f"{MARKER_LINE}\n{env.sha} C1\n\n## Spec coverage\nFeature A\n")
+    env.assert_fail("marker")
+
+
+def test_marker_without_report_path_is_fine(env):
+    env.write_report(f"{env.sha} C1\n\n## Spec coverage\nFeature A\n\nIMPLEMENTATION_READY_FOR_REVIEW: T1\n")
+    assert env.run_check().returncode == 0
+
+
+def test_marker_of_a_longer_id_is_not_this_package(env):
+    env.write_report(f"{env.sha} C1\n\n## Spec coverage\nFeature A\n\nIMPLEMENTATION_READY_FOR_REVIEW: T10 REPORT=x.md\n")
     env.assert_fail("marker")
 
 
 def test_marker_wrong_id(env):
-    env.write_report(f"IMPLEMENTATION_READY_FOR_REVIEW: T2\n{env.sha} C1\n\n## Spec coverage\nFeature A\n")
+    env.write_report(f"{env.sha} C1\n\n## Spec coverage\nFeature A\n\nIMPLEMENTATION_READY_FOR_REVIEW: T2 REPORT=x.md\n")
     env.assert_fail("marker")
 
 
@@ -178,15 +197,19 @@ def test_marker_leading_blank_lines_ok(env):
     assert env.run_check().returncode == 0
 
 
+def body(env, extra):
+    return GOOD_REPORT.format(sha=env.sha).replace(MARKER_LINE, extra + "\n\n" + MARKER_LINE)
+
+
 def test_marker_blocked_word_in_body(env):
-    env.write_report(GOOD_REPORT.format(sha=env.sha) + "\nBLOCKED on X\n")
+    env.write_report(body(env, "BLOCKED on X"))
     env.assert_fail("marker")
-    env.write_report(GOOD_REPORT.format(sha=env.sha) + "\nNOT IMPLEMENTED yet\n")
+    env.write_report(body(env, "NOT IMPLEMENTED yet"))
     env.assert_fail("marker")
 
 
 def test_marker_lowercase_blocked_is_fine(env):
-    env.write_report(GOOD_REPORT.format(sha=env.sha) + "\nnothing blocked\n")
+    env.write_report(body(env, "nothing blocked"))
     assert env.run_check().returncode == 0
 
 
@@ -289,7 +312,7 @@ def test_agent_skipped_flag_and_no_executor(env):
 
 
 def test_claims_missing_id_and_whole_word(env):
-    env.write_report(f"IMPLEMENTATION_READY_FOR_REVIEW: T1\n{env.sha}\nC10 only\n\n## Spec coverage\nFeature A\n")
+    env.write_report(f"{env.sha}\nC10 only\n\n## Spec coverage\nFeature A\n")
     env.assert_fail("claims")
 
 
@@ -359,7 +382,7 @@ def test_env_example_not_secret(env):
 
 def test_re_review(env):
     assert env.run_check("--re-review").returncode == 1
-    env.write_report(GOOD_REPORT.format(sha=env.sha) + "\n## Addressed findings\n\n- F1 fixed\n")
+    env.write_report(body(env, "## Addressed findings\n\n- F1 fixed"))
     res = env.run_check("--re-review")
     assert res.returncode == 0, res.stdout
     assert "ok re-review:" in res.stdout
@@ -601,3 +624,15 @@ def test_baseline_metric_not_improved(kept):
 
 def test_no_baseline_line_without_refactor(env):
     assert "baseline" not in env.run_check().stdout
+
+
+def test_the_marker_line_in_the_executor_brief_passes_the_check():
+    """The brief and the check must agree: the fragment's own ready line, as the last line, is accepted."""
+    fragment = os.path.join(HELPERS_DIR, "..", "skills", "deliver-task", "fragments", "implementation.md")
+    with open(fragment, encoding="utf-8") as fh:
+        text = fh.read()
+    assert "Your report ends with exactly one of these" in text
+    line = re.search(r"`(IMPLEMENTATION_READY_FOR_REVIEW: \{\{id\}\} REPORT=\{\{report\}\})`", text).group(1)
+    line = line.replace("{{id}}", "T1").replace("{{report}}", "reports/T1.md")
+    ok, detail = check_report.check_marker({"id": "T1", "report": "r.md"}, "Work done.\n\n" + line + "\n")
+    assert ok, detail
