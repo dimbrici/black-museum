@@ -162,13 +162,34 @@ function nested(words) {
 }
 
 /** The refused git subcommand a single command runs, or "". */
-function gitVerb(words, refused = GIT_REFUSED) {
+function gitVerb(words, refused = GIT_REFUSED, allowReads = false) {
   if (base(words[0] ?? "") !== "git") return "";
   let k = 1;
   while (k < words.length && words[k].startsWith("-")) {
     k += GIT_VALUE_OPTS.has(words[k]) ? 2 : 1;
   }
-  return refused.includes(words[k]) ? words[k] : "";
+  if (!refused.includes(words[k])) return "";
+  return allowReads && isGitRead(words[k], words.slice(k + 1)) ? "" : words[k];
+}
+
+const BRANCH_READ_OPTS = new Set(["--show-current", "--list", "-l", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--sort", "--format"]);
+const TAG_READ_OPTS = new Set(["-l", "--list", "-n", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--sort", "--format"]);
+
+/** `git branch` or `git tag` that only lists: options all read-only, and a bare name only as a pattern after --list. */
+function listsOnly(args, readOpts) {
+  const hasList = args.some((a) => a === "--list" || a === "-l");
+  const names = args.filter((a) => !a.startsWith("-"));
+  const options = args.filter((a) => a.startsWith("-"));
+  return options.every((a) => readOpts.has(a.split("=")[0])) && (names.length === 0 || hasList);
+}
+
+/** True when a verb that can change things is used only to look: `git branch --show-current`, `git worktree list`. */
+function isGitRead(verb, args) {
+  if (verb === "worktree") return args[0] === "list";
+  if (verb === "stash") return args[0] === "list" || args[0] === "show";
+  if (verb === "branch") return listsOnly(args, BRANCH_READ_OPTS);
+  if (verb === "tag") return listsOnly(args, TAG_READ_OPTS);
+  return false;
 }
 
 /** Run `visit(words)` on every command in the text, including substitutions and nested shells. */
@@ -185,10 +206,10 @@ function walk(command, visit, depth = 0) {
 }
 
 /** Refused git subcommands found in a bash command string. */
-export function gitMutations(command, refused = GIT_REFUSED) {
+export function gitMutations(command, refused = GIT_REFUSED, allowReads = false) {
   const found = [];
   walk(command, (words) => {
-    const verb = gitVerb(words, refused);
+    const verb = gitVerb(words, refused, allowReads);
     if (verb) found.push(verb);
   });
   return found;
@@ -228,7 +249,7 @@ export function fastTrackOpen(openRoutes) {
  * Why the fast track is off, in words the Orchestrator can act on: which package, or which
  * lookup problem. `null` when the fast track is open.
  */
-export function fastTrackWhy(openRoutes) {
+export function fastTrackWhy(openRoutes, reasons = {}) {
   if (!openRoutes || typeof openRoutes !== "object") {
     return "the route of the open packages could not be read, so the fast track is closed";
   }
@@ -236,7 +257,7 @@ export function fastTrackWhy(openRoutes) {
   if (entries.length === 0) return "no package is open, so there is no low-risk package to work on";
   const others = entries.filter(([, route]) => route !== "low-risk");
   if (others.length === 0) return null;
-  return `these open packages are not low-risk: ${others.map(([id, route]) => `${id} (${route})`).join(", ")}`;
+  return `these open packages are not low-risk: ${others.map(([id, route]) => `${id} (${route}${reasons?.[id] ? `: ${reasons[id]}` : ""})`).join(", ")}`;
 }
 
 const DO_INSTEAD =
@@ -262,7 +283,7 @@ function decideOrchestrator({ toolName, input, fastTrack, why }) {
     const always = gitMutations(args.command, ORCHESTRATOR_GIT_ALWAYS_REFUSED);
     if (always.length) return refuseOrchestrator(`\`git ${always[0]}\``, "only the human pushes. Finish on your branch, then tell the human its name and that it needs pushing; do not retry.");
     if (fastTrack) return null;
-    const verbs = gitMutations(args.command, ORCHESTRATOR_GIT_REFUSED);
+    const verbs = gitMutations(args.command, ORCHESTRATOR_GIT_REFUSED, true);
     if (verbs.length) return refuseOrchestrator(`\`git ${verbs[0]}\``, handOff);
   }
   return null;

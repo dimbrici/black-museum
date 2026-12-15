@@ -50,7 +50,8 @@ export default function (pi: ExtensionAPI) {
     try {
       const res: any = await pi.exec("python3", [helper, join(cwd, MODELS), cwd], { timeout: 15000 });
       if (Number(res?.code ?? 1) !== 0) return closed("the route lookup failed, so the fast track is closed");
-      const why = fastTrackWhy(JSON.parse(String(res.stdout)).open);
+      const parsed = JSON.parse(String(res.stdout));
+      const why = fastTrackWhy(parsed.open, parsed.why);
       return why === null ? { open: true, why: "" } : closed(why);
     } catch {
       return closed("the route lookup failed, so the fast track is closed");

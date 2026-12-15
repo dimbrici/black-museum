@@ -219,6 +219,11 @@ describe("fastTrackWhy and the refusal text", () => {
     assert.doesNotMatch(fastTrackWhy({ T1: "low-risk", T2: "high-risk" }), /T1/);
   });
 
+  test("gives the reason a package is not low-risk", () => {
+    const why = fastTrackWhy({ T3: "medium-risk" }, { T3: "LOW work on a small implementation model" });
+    assert.match(why, /T3 \(medium-risk: LOW work on a small implementation model\)/);
+  });
+
   test("says when there is no open package, or the routes could not be read", () => {
     assert.match(fastTrackWhy({}), /no package is open/);
     assert.match(fastTrackWhy(undefined), /could not be read/);
@@ -365,4 +370,24 @@ describe("guard.ts entry", () => {
     const bare = await load("", undefined);
     assert.equal(await bare.handlers.tool_call({ toolName: "edit", input: { path: "a.py" } }, { cwd: "/x" }), undefined);
   });
+});
+
+describe("the orchestrator may look with git", () => {
+  const off = (command) => decide({ role: "orchestrator", toolName: "bash", input: { command }, fastTrack: false });
+
+  for (const command of [
+    "git branch", "git branch --show-current", "git branch -a", "git branch -vv", "git branch --list 'task/*'",
+    "git worktree list", "git worktree list --porcelain", "git stash list", "git stash show -p",
+    "git tag", "git tag -l 'v*'", "git status && git branch --show-current",
+  ]) {
+    test(`allows ${command}`, () => assert.equal(off(command), null));
+  }
+
+  for (const command of [
+    "git branch task/t1", "git branch -D old", "git branch -m a b", "git branch --set-upstream-to=origin/x",
+    "git worktree add ../w", "git worktree remove ../w", "git worktree prune", "git stash", "git stash drop",
+    "git tag v1", "git tag -d v1", "git switch -c x", "git checkout -b x", "git commit -m x",
+  ]) {
+    test(`still refuses ${command}`, () => assert.equal(off(command).block, true));
+  }
 });
