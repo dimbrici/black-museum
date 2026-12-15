@@ -379,7 +379,7 @@ a relay event is only a **trigger to go and look**.
 
 It **verifies disappearance instead of assuming the quit worked**: `/quit` via
 `herdr pane run`, then poll `herdr agent get` every `1500 ms` until gone or timed out.
-Only then is the pane closed (if unlabelled) and its tab closed if zero panes remain.
+Only then is the pane closed (if unlabelled) and its tab closed if `herdr pane list` shows no pane left in it. herdr's `tab list` carries no panes, so panes always come from `pane list`; if that call fails the tab stays open.
 Outcomes: `already gone`, `gone`, `STILL PRESENT after timeout`, `UNKNOWN, not stopped`
 (herdr did not answer the first `agent get`), plus `paneClosed` /
 `paneProtected` / `paneCloseError` and `tabClosed` / `tabId` / `tabCloseError`. Only herdr's own `agent_not_found` counts as
@@ -399,7 +399,7 @@ Covers all four cleanup levels while staying strictly inside the current workspa
 leaving labelled human layout panes untouched:
 
 1. **Stale relays:** kills live relay watchers whose watched agent is no longer in Herdr's registry (prevents false completion events). If `herdr agent list` does not answer, this level is skipped and the result says so: no answer is not proof that every agent is gone.
-2. **Empty tabs:** closes empty tabs in the current workspace, excluding the Orchestrator's own tab and any tab containing a labelled layout pane.
+2. **Empty tabs:** closes empty tabs in the current workspace, excluding the Orchestrator's own tab and any tab containing a labelled layout pane. A tab is empty when `herdr pane list` shows none of its panes. If `tab list` or `pane list` does not answer, or the Orchestrator's own tab cannot be found, this level is skipped and the result says so.
 3. **Untracked worktree files:** lists untracked files (such as stranded evidence reports) in linked worktrees so the Orchestrator can collect them explicitly before disposal; never deletes them.
 4. **Prunable worktrees:** runs `git worktree prune` when linked worktree directories are already gone.
 
