@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 
@@ -33,40 +34,47 @@ def models(repo, text):
 
 
 def test_no_packages_means_nothing_open(repo):
-    assert open_routes.open_routes(models(repo, LARGE), repo) == {}
+    assert open_routes.open_routes(models(repo, LARGE), repo)[0] == {}
 
 
 def test_routes_of_open_packages(repo):
     add(repo, "T1", "LOW")
     add(repo, "T2", "MEDIUM")
     add(repo, "T3", "HIGH")
-    assert open_routes.open_routes(models(repo, LARGE), repo) == {
+    assert open_routes.open_routes(models(repo, LARGE), repo)[0] == {
         "T1": "low-risk", "T2": "medium-risk", "T3": "high-risk"}
 
 
 def test_small_model_lifts_low_work_to_medium(repo):
     add(repo, "T1", "LOW")
-    assert open_routes.open_routes(models(repo, SMALL), repo) == {"T1": "medium-risk"}
+    assert open_routes.open_routes(models(repo, SMALL), repo)[0] == {"T1": "medium-risk"}
 
 
 def test_integrated_package_is_closed(repo):
     add(repo, "T1", "HIGH", state="INTEGRATED")
     add(repo, "T2", "LOW", state="ACCEPTED")
-    assert open_routes.open_routes(models(repo, LARGE), repo) == {"T2": "low-risk"}
+    assert open_routes.open_routes(models(repo, LARGE), repo)[0] == {"T2": "low-risk"}
 
 
 def test_unreadable_models_gives_unknown(repo):
     add(repo, "T1", "LOW")
-    assert open_routes.open_routes(os.path.join(repo, "missing.yaml"), repo) == {"T1": "unknown"}
+    assert open_routes.open_routes(os.path.join(repo, "missing.yaml"), repo)[0] == {"T1": "unknown"}
 
 
 def test_broken_package_gives_unknown(repo):
     write(os.path.join(repo, ".planning", "ledger", "T1.package.yaml"), "id: T1\n")
-    assert open_routes.open_routes(models(repo, LARGE), repo) == {"T1": "unknown"}
+    assert open_routes.open_routes(models(repo, LARGE), repo)[0] == {"T1": "unknown"}
 
 
 def test_cli_prints_json(repo):
     add(repo, "T1", "LOW")
     res = run_script("open_routes.py", models(repo, LARGE), repo)
     assert res.returncode == 0
-    assert res.stdout.strip() == '{"open": {"T1": "low-risk"}}'
+    assert json.loads(res.stdout) == {"open": {"T1": "low-risk"}, "why": {"T1": "risk tier LOW on a large implementation model"}}
+
+
+def test_the_reason_names_the_small_model_rule(repo):
+    add(repo, "T1", "LOW")
+    routes, why = open_routes.open_routes(models(repo, SMALL), repo)
+    assert routes == {"T1": "medium-risk"}
+    assert why == {"T1": "LOW work on a small implementation model"}

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { dirname, join, resolve } from "node:path";
 import { before, describe, test } from "node:test";
-import { GIT_REFUSED, ORCHESTRATOR_GIT_REFUSED, decide, fastTrackOpen, gitMutations, isSecretPath, secretReads } from "../lib/guard.mjs";
+import { GIT_REFUSED, ORCHESTRATOR_GIT_REFUSED, decide, fastTrackOpen, fastTrackWhy, gitMutations, isSecretPath, secretReads } from "../lib/guard.mjs";
 import { jitiStaticPath } from "./jiti-path.mjs";
 
 describe("gitMutations", () => {
@@ -212,6 +212,44 @@ describe("fastTrackOpen", () => {
   });
 });
 
+describe("fastTrackWhy and the refusal text", () => {
+  test("names the packages that close the fast track", () => {
+    assert.equal(fastTrackWhy({ T1: "low-risk" }), null);
+    assert.match(fastTrackWhy({ T1: "low-risk", T2: "medium-risk", T3: "unknown" }), /T2 \(medium-risk\), T3 \(unknown\)/);
+    assert.doesNotMatch(fastTrackWhy({ T1: "low-risk", T2: "high-risk" }), /T1/);
+  });
+
+  test("gives the reason a package is not low-risk", () => {
+    const why = fastTrackWhy({ T3: "medium-risk" }, { T3: "LOW work on a small implementation model" });
+    assert.match(why, /T3 \(medium-risk: LOW work on a small implementation model\)/);
+  });
+
+  test("says when there is no open package, or the routes could not be read", () => {
+    assert.match(fastTrackWhy({}), /no package is open/);
+    assert.match(fastTrackWhy(undefined), /could not be read/);
+  });
+
+  test("a refusal says why and what to do instead", () => {
+    const out = decide({
+      role: "orchestrator", toolName: "bash", input: { command: "git commit -m x" },
+      fastTrack: false, fastTrackReason: fastTrackWhy({ T2: "medium-risk" }),
+    });
+    assert.equal(out.block, true);
+    assert.match(out.reason, /T2 \(medium-risk\)/);
+    assert.match(out.reason, /ledger_update/);
+    assert.match(out.reason, /orch_dispatch role=implementation/);
+    assert.match(out.reason, /Do not search the machine/);
+  });
+
+  test("an edit refusal carries the same advice, and a push refusal says what to tell the human", () => {
+    const edit = decide({ role: "orchestrator", toolName: "edit", input: { path: "a" }, fastTrackReason: "no package is open" });
+    assert.match(edit.reason, /no package is open/);
+    assert.match(edit.reason, /orch_dispatch/);
+    const push = decide({ role: "orchestrator", toolName: "bash", input: { command: "git push" }, fastTrack: true });
+    assert.match(push.reason, /tell the human/);
+  });
+});
+
 describe("decide: the orchestrator", () => {
   const orch = (toolName, input, fastTrack) => decide({ role: "orchestrator", toolName, input, fastTrack });
   const bash = (command) => ({ command });
@@ -220,7 +258,7 @@ describe("decide: the orchestrator", () => {
     for (const toolName of ["edit", "write"]) {
       const out = orch(toolName, { path: "src/a.py" }, false);
       assert.equal(out.block, true, toolName);
-      assert.match(out.reason, /medium and high risk/);
+      assert.match(out.reason, /every open package is low-risk/);
     }
     for (const verb of ORCHESTRATOR_GIT_REFUSED) {
       assert.equal(orch("bash", bash(`git ${verb} x`), false).block, true, verb);
@@ -332,4 +370,24 @@ describe("guard.ts entry", () => {
     const bare = await load("", undefined);
     assert.equal(await bare.handlers.tool_call({ toolName: "edit", input: { path: "a.py" } }, { cwd: "/x" }), undefined);
   });
+});
+
+describe("the orchestrator may look with git", () => {
+  const off = (command) => decide({ role: "orchestrator", toolName: "bash", input: { command }, fastTrack: false });
+
+  for (const command of [
+    "git branch", "git branch --show-current", "git branch -a", "git branch -vv", "git branch --list 'task/*'",
+    "git worktree list", "git worktree list --porcelain", "git stash list", "git stash show -p",
+    "git tag", "git tag -l 'v*'", "git status && git branch --show-current",
+  ]) {
+    test(`allows ${command}`, () => assert.equal(off(command), null));
+  }
+
+  for (const command of [
+    "git branch task/t1", "git branch -D old", "git branch -m a b", "git branch --set-upstream-to=origin/x",
+    "git worktree add ../w", "git worktree remove ../w", "git worktree prune", "git stash", "git stash drop",
+    "git tag v1", "git tag -d v1", "git switch -c x", "git checkout -b x", "git commit -m x",
+  ]) {
+    test(`still refuses ${command}`, () => assert.equal(off(command).block, true));
+  }
 });

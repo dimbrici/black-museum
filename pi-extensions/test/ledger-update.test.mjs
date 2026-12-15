@@ -386,3 +386,42 @@ report: .planning/ledger/T1-report.md
     ledgerUpdate({ cwd: root, operation: "create", file: "T1.md", body: "# T1\n" });
   });
 });
+
+describe("a created package announces its route", () => {
+  const PACKAGE = `id: T1
+objective: "do the thing"
+risk: LOW
+base: main
+branch: pkg/T1
+owned_paths: [src/a.py]
+specs_none: "no spec section"
+contract:
+  - {id: C1, claim: "a works", evidence: "make test"}
+checks: ["true"]
+report: .planning/ledger/T1-report.md
+`;
+
+  function install(size) {
+    const roles = join(root, ".planning", "orch", "roles");
+    mkdirSync(roles, { recursive: true });
+    const helpers = join(import.meta.dirname, "..", "..", "framework", "helpers");
+    for (const f of ["package_file.py", "choose_route.py"]) copyFileSync(join(helpers, f), join(roles, f));
+    writeFileSync(join(roles, "models.yaml"), `implementation:\n  size: ${size}\n`);
+  }
+  const create = () => ledgerUpdate({ cwd: root, operation: "create", file: "T1.package.yaml", body: PACKAGE });
+
+  test("LOW work on a small model is announced as medium-risk, with the reason", () => {
+    install("small");
+    assert.equal(create().route, "medium-risk (LOW work on a small implementation model)");
+  });
+
+  test("LOW work on a large model is low-risk", () => {
+    install("large");
+    assert.match(create().route, /^low-risk/);
+  });
+
+  test("no routing file, no announcement; markdown files never announce", () => {
+    assert.equal(create().route, undefined);
+    assert.equal(ledgerUpdate({ cwd: root, operation: "create", file: "T1.md", body: "# T1\n" }).route, undefined);
+  });
+});

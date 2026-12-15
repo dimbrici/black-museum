@@ -47,7 +47,7 @@ export default function (pi: ExtensionAPI) {
         body: params.body,
       });
       return {
-        content: [{ type: "text", text: `ledger_update: ${result.operation} ${result.file} ok, now ${result.size} bytes` }],
+        content: [{ type: "text", text: `ledger_update: ${result.operation} ${result.file} ok, now ${result.size} bytes${result.route ? `\nroute: ${result.route}` : ""}` }],
         details: result,
       };
     },

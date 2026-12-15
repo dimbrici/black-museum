@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """List the open packages and the route each one is on.
 
-    open_routes.py <models.yaml> <repo>    print {"open": {"<ID>": "<route>"}}, exit 0
+    open_routes.py <models.yaml> <repo>    print {"open": {"<ID>": "<route>"}, "why": {"<ID>": "<reason>"}}, exit 0
 
 A package is open until its ledger file ends in INTEGRATED. A package whose route
 cannot be worked out (bad package file, bad models.yaml) is listed as "unknown", so a
@@ -41,23 +41,24 @@ def open_routes(models_path, repo):
         models = choose_route.load_models(models_path)
     except choose_route.RouteError:
         models = None
-    routes = {}
+    routes, why = {}, {}
     for path in sorted(glob.glob(os.path.join(ledger, "*" + package_file.SUFFIX))):
         pkg_id = os.path.basename(path)[: -len(package_file.SUFFIX)]
         if last_state(os.path.join(ledger, f"{pkg_id}.md")) == "INTEGRATED":
             continue
         try:
-            routes[pkg_id] = choose_route.choose(package_file.load(path), models)[0]
-        except (package_file.PackageError, choose_route.RouteError, AttributeError, TypeError, KeyError):
-            routes[pkg_id] = "unknown"
-    return routes
+            routes[pkg_id], why[pkg_id] = choose_route.choose(package_file.load(path), models)
+        except (package_file.PackageError, choose_route.RouteError, AttributeError, TypeError, KeyError) as exc:
+            routes[pkg_id], why[pkg_id] = "unknown", f"the package or models.yaml cannot be read ({exc})"
+    return routes, why
 
 
 def main(argv):
     if len(argv) != 2:
         sys.stderr.write(USAGE + "\n")
         return 2
-    print(json.dumps({"open": open_routes(argv[0], os.path.abspath(argv[1]))}))
+    routes, why = open_routes(argv[0], os.path.abspath(argv[1]))
+    print(json.dumps({"open": routes, "why": why}))
     return 0
 
 

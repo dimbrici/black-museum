@@ -32,6 +32,20 @@ import { join } from "node:path";
 // The package checker, as installed in a repo or as in the framework checkout.
 const PACKAGE_CHECKERS = [".planning/orch/roles/package_file.py", "framework/helpers/package_file.py"];
 
+const ROUTE_CHOOSERS = [".planning/orch/roles/choose_route.py", "framework/helpers/choose_route.py"];
+const ROUTING_FILE = ".planning/orch/roles/models.yaml";
+
+/** The route a created package will get, and why; undefined when it cannot be told. */
+function announceRoute(cwd: string, file: string): string | undefined {
+  const chooser = ROUTE_CHOOSERS.map((p) => join(cwd, p)).find((p) => existsSync(p));
+  const models = join(cwd, ROUTING_FILE);
+  if (!chooser || !existsSync(models)) return undefined;
+  const id = file.replace(/\.package\.yaml$/, "");
+  const res = spawnSync("python3", [chooser, models, cwd, id], { encoding: "utf8", timeout: 15000 });
+  if (res.error || res.status !== 0) return undefined;
+  return String(res.stdout).trim() || undefined;
+}
+
 export type LedgerOperation = "create" | "append";
 
 export interface LedgerRequest {
@@ -47,6 +61,8 @@ export interface LedgerResult {
   file: string;
   operation: LedgerOperation;
   size: number;
+  /** For a created package file: the delivery route it will get, and why. */
+  route?: string;
 }
 
 /** A refusal: the write did not happen, and the message says what to do instead. */
@@ -259,5 +275,6 @@ export function ledgerUpdate({ cwd, operation, file, heading, supersedes, body }
     appendFileSync(path, `${separator}## ${title}\n\n${note}${body.trimEnd()}\n`);
   }
 
-  return { file, operation, size: statSync(path).size };
+  const route = operation === "create" && file.endsWith(".package.yaml") ? announceRoute(cwd, file) : undefined;
+  return { file, operation, size: statSync(path).size, ...(route ? { route } : {}) };
 }
