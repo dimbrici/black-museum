@@ -5,7 +5,16 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from pkgtest import BASE_PKG, HELPERS_DIR, commit_all, git, make_repo, run_script, write, write_package
+from pkgtest import (
+    BASE_PKG,
+    HELPERS_DIR,
+    commit_all,
+    git,
+    make_repo,
+    run_script,
+    write,
+    write_package,
+)
 
 sys.path.insert(0, HELPERS_DIR)
 import checks_record

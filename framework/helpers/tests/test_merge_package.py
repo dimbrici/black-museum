@@ -272,7 +272,8 @@ def test_ledger_text_cannot_stand_in_for_the_check(env):
 def medium(env):
     env.write_pkg()
     path = os.path.join(env.repo, ".planning", "ledger", "T1.package.yaml")
-    text = open(path).read().replace("risk: LOW", "risk: MEDIUM")
+    with open(path) as handle:
+        text = handle.read().replace("risk: LOW", "risk: MEDIUM")
     write(path, text)
 
 
