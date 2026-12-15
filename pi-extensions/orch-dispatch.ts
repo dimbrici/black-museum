@@ -48,6 +48,7 @@ import {
   isProtectedPane,
   parseWorktrees,
   planSweep,
+  tabsWithPanes,
   validateAgentName,
   validateTabLabel,
 } from "./lib/orch-hygiene.mjs";
@@ -937,10 +938,10 @@ export default function (pi: ExtensionAPI) {
             if (closed.code !== 0) {
               row.paneCloseError = (closed.stderr || closed.stdout).trim();
             } else if (closeTab && tabId) {
-              const tabs: any[] = (await herdrResult(pi, ["tab", "list"]))?.tabs ?? [];
-              const tabEntry = tabs.find((t: any) => t?.tab_id === tabId);
-              const remainingPanes: any[] = Array.isArray(tabEntry?.panes) ? tabEntry.panes : [];
-              if (tabEntry && remainingPanes.length === 0) {
+              // Close the tab only when herdr says it holds no pane: an unanswered or
+              // pane-less listing is "unknown", not "empty".
+              const paneList = (await herdrResult(pi, ["pane", "list"]))?.panes;
+              if (Array.isArray(paneList) && !paneList.some((p: any) => p?.tab_id === tabId)) {
                 const tabClosed = await sh(pi, "herdr", ["tab", "close", tabId]);
                 row.tabClosed = tabClosed.code === 0;
                 row.tabId = tabId;
@@ -992,9 +993,13 @@ export default function (pi: ExtensionAPI) {
       // list says nothing about which agents are gone.
       const agentList = (await herdrResult(pi, ["agent", "list"]))?.agents;
       const liveAgents: HerdrAgent[] | null = Array.isArray(agentList) ? agentList : null;
-      const tabs: any[] = (await herdrResult(pi, ["tab", "list"]))?.tabs ?? [];
+      // herdr's tab list has no panes: join the pane list onto it. tabs stays null when
+      // either call fails, and planSweep then closes no tab.
+      const rawTabs = (await herdrResult(pi, ["tab", "list"]))?.tabs;
+      const rawPanes = (await herdrResult(pi, ["pane", "list"]))?.panes;
+      const tabs = tabsWithPanes(rawTabs, rawPanes);
       const orchTab = myPaneId
-        ? tabs.find((t: any) => Array.isArray(t?.panes) && t.panes.some((p: any) => p?.pane_id === myPaneId))
+        ? tabs?.find((t: any) => t.panes.some((p: any) => p?.pane_id === myPaneId))
         : undefined;
 
       const index = relayIndex(ctx.cwd);
@@ -1056,7 +1061,9 @@ export default function (pi: ExtensionAPI) {
         plan.registryUnknown
           ? "  stale relays       : skipped (herdr agent list did not answer)"
           : `  stale relays       : ${plan.staleRelays.length}${dryRun ? "" : ` (${killedRelays.length} killed)`}`,
-        `  empty tabs         : ${plan.emptyTabs.length}${dryRun ? "" : ` (${closedTabs.length} closed)`}`,
+        plan.tabsUnknown
+          ? "  empty tabs         : skipped (herdr pane data or the orchestrator's own tab is unknown)"
+          : `  empty tabs         : ${plan.emptyTabs.length}${dryRun ? "" : ` (${closedTabs.length} closed)`}`,
         `  untracked reports  : ${plan.untrackedReports.length} worktree(s)`,
         `  prunable worktrees : ${plan.prunableWorktrees.length}${dryRun ? "" : pruned ? " (pruned)" : ""}`,
       ];
