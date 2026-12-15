@@ -86,16 +86,14 @@ function withSandbox(label: string, body: (sandbox: Sandbox) => void): void {
   }
 }
 
-const AUTHORITY = '--allow-extensions-root';
-
 test('cli packages: an authorised install runs pi install, again on a repeat run', () => {
   withSandbox('packages-default', ({ home, install }) => {
-    const first = install([AUTHORITY]);
+    const first = install([]);
     assert.equal(first.code, 0, first.stdout);
     assert.match(first.stdout, /^package meter: installed /m);
     assert.deepEqual(piCalls(home), [`install ${METER_SOURCE}`]);
 
-    const repeat = install([AUTHORITY]);
+    const repeat = install([]);
     assert.equal(repeat.code, 0, repeat.stdout);
     assert.equal(piCalls(home).length, 2, 'a no-change run still brings the package up to date');
     assert.equal(fs.existsSync(path.join(home, CHOICES)), false, 'defaults are not saved');
@@ -104,7 +102,7 @@ test('cli packages: an authorised install runs pi install, again on a repeat run
 
 test('cli packages: pi is pointed at the target home', () => {
   withSandbox('packages-home', ({ home, install }) => {
-    assert.equal(install([AUTHORITY], { PI_CODING_AGENT_DIR: '/somewhere/else' }).code, 0);
+    assert.equal(install([], { PI_CODING_AGENT_DIR: '/somewhere/else' }).code, 0);
     assert.equal(
       fs.readFileSync(path.join(stubBin(home), 'pi-env'), 'utf8').trim(),
       `${home} ${path.join(home, '.pi', 'agent')}`,
@@ -112,26 +110,17 @@ test('cli packages: pi is pointed at the target home', () => {
   });
 });
 
-test('cli packages: without authority nothing is run and the package is reported deferred', () => {
-  withSandbox('packages-deferred', ({ home, install }) => {
-    const run = install();
-    assert.equal(run.code, 0, run.stdout);
-    assert.match(run.stdout, /^deferred: package meter \(needs --allow-extensions-root\)$/m);
-    assert.deepEqual(piCalls(home), []);
-  });
-});
-
 test('cli packages: --without removes once, is remembered, and --with brings it back', () => {
   withSandbox('packages-choice', ({ home, install }) => {
-    const off = install([AUTHORITY, '--without', 'meter']);
+    const off = install(['--without', 'meter']);
     assert.equal(off.code, 0, off.stdout);
     assert.deepEqual(piCalls(home), [`remove ${METER_SOURCE}`]);
 
-    const later = install([AUTHORITY]);
+    const later = install([]);
     assert.match(later.stdout, /^package meter: off$/m);
     assert.equal(piCalls(home).length, 1, 'a remembered choice runs nothing');
 
-    const on = install([AUTHORITY, '--with', 'meter']);
+    const on = install(['--with', 'meter']);
     assert.equal(on.code, 0, on.stdout);
     assert.equal(piCalls(home).at(-1), `install ${METER_SOURCE}`);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, CHOICES), 'utf8')), { meter: true });
@@ -140,7 +129,7 @@ test('cli packages: --without removes once, is remembered, and --with brings it 
 
 test('cli packages: a failing pi install fails the run, after the framework is in place', () => {
   withSandbox('packages-fail', ({ home, install }) => {
-    const run = install([AUTHORITY], { PI_STUB_EXIT: '1' });
+    const run = install([], { PI_STUB_EXIT: '1' });
     assert.equal(run.code, EXIT_CODES.fetch, run.stdout);
     assert.match(run.stdout, /pi install .* failed: stub says no/);
     assert.ok(fs.existsSync(path.join(home, '.pi/agent/orch/framework/.planning/orch/roles')));
@@ -149,7 +138,7 @@ test('cli packages: a failing pi install fails the run, after the framework is i
 
 test('cli packages: a failing pi remove is reported and does not fail the run', () => {
   withSandbox('packages-remove-fail', ({ install }) => {
-    const run = install([AUTHORITY, '--without', 'meter'], { PI_STUB_EXIT: '1' });
+    const run = install(['--without', 'meter'], { PI_STUB_EXIT: '1' });
     assert.equal(run.code, 0, run.stdout);
     assert.match(run.stdout, /^package meter: not removed: stub says no$/m);
   });
@@ -162,7 +151,7 @@ test('cli packages: no pi on PATH is a prerequisite error', () => {
     fs.rmSync(path.join(bin, 'pi'));
     fs.symlinkSync(process.execPath, path.join(bin, 'node'));
     fs.symlinkSync(path.join(findOnPath('git') ?? '/usr/bin', 'git'), path.join(bin, 'git'));
-    const run = install([AUTHORITY], {
+    const run = install([], {
       PATH: [bin, path.join(home, '.local', 'bin'), '/bin'].join(path.delimiter),
     });
     assert.equal(run.code, EXIT_CODES.prerequisite, run.stdout);
@@ -173,9 +162,8 @@ test('cli packages: no pi on PATH is a prerequisite error', () => {
 test('cli packages: a bad choice is a usage error that writes nothing', () => {
   withSandbox('packages-usage', ({ home, install }) => {
     const cases: Array<[string[], RegExp]> = [
-      [[AUTHORITY, '--without', 'nope'], /unknown package "nope"; expected one of meter/],
-      [[AUTHORITY, '--with', 'meter', '--without', 'meter'], /both --with and --without/],
-      [['--without', 'meter'], /need --allow-extensions-root/],
+      [['--without', 'nope'], /unknown package "nope"; expected one of meter/],
+      [['--with', 'meter', '--without', 'meter'], /both --with and --without/],
     ];
     for (const [extra, message] of cases) {
       const run = install(extra);

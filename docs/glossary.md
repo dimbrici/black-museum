@@ -260,7 +260,7 @@ Paths locate files; directories group files; roots are base directories. Globs m
 
 ### bm, loader, and synchronization
 
-`bm` (`@dimbrici/bm`) is the CLI installer that places and verifies owned framework files in repo mode (`init`, `check`, `diff`), installs into machine home (`install`, with `--allow-extensions-root` for `pi-extensions/`), and upgrades itself (`upgrade`). Pi loads extensions from `~/.pi/agent/extensions/`; editing source files does not update installed copies until re-installed or re-deployed.
+`bm` (`@dimbrici/bm`) is the CLI that sets the machine up (`update`, which npm runs on install: framework, `pi-extensions/`, pi packages, provider overrides), points a repository at that setup with links (`init`, `check`), and upgrades itself (`upgrade`). Pi loads extensions from `~/.pi/agent/extensions/`; editing source files does not update installed copies until re-installed or re-deployed.
 
 ### Golden output and validation battery
 

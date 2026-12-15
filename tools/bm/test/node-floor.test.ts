@@ -1,12 +1,9 @@
 // A9: the runtime floor and the installed delivery form.
 //
 // `node >= 22` is the user floor, because the released CLI is bundled JS. An older
-// runtime exits 3 (`prerequisite`) naming the upgrade. The first init prints the
-// install command for the release tarball.
+// runtime exits 3 (`prerequisite`) naming the upgrade.
 
 import assert from 'node:assert/strict';
-import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import test from 'node:test';
 import { checkNodeFloor } from '../repo.ts';
@@ -14,6 +11,7 @@ import {
   cleanup,
   cliEnv,
   makeFrameworkRepo,
+  makeHome,
   makeRepoProject,
   repoArgs,
   runCli,
@@ -45,40 +43,9 @@ test('node floor: a runtime below 22 is refused with exit 3 and an upgrade messa
     }
 
     // And the floor is checked before anything is written.
-    const run = runCli(repoArgs('init', project, framework.repo), cliEnv(os.tmpdir()));
+    const run = runCli(repoArgs('init', project, framework.repo), cliEnv(makeHome(root)));
     assert.equal(run.code, 0, run.stdout);
     assert.match(run.stdout, /^prerequisite node: /m);
-  } finally {
-    cleanup(root);
-  }
-});
-
-test('launcher: the first init prints the installed invocation', () => {
-  const root = tempDir('launcher-guidance');
-  try {
-    const framework = makeFrameworkRepo(path.join(root, 'framework'));
-    const project = makeRepoProject(path.join(root, 'project'));
-    const home = path.join(root, 'home');
-    const bin = path.join(home, '.local', 'bin');
-    fs.mkdirSync(bin, { recursive: true });
-
-    const first = runCli(repoArgs('init', project, framework.repo), cliEnv(home));
-    assert.equal(first.code, 0, first.stdout);
-    const guidance = first.stdout
-      .split('\n')
-      .find((line) => line.startsWith('guidance: '));
-    assert.ok(guidance, `no guidance line in: ${first.stdout}`);
-    assert.ok(guidance.includes('bm <verb>'), `guidance names the installed launcher: ${guidance}`);
-    assert.ok(guidance.includes('releases/latest/download/bm.tgz'), `guidance names the release tarball: ${guidance}`);
-    assert.doesNotMatch(guidance, /no launcher/, `guidance claims no prohibition: ${guidance}`);
-    assert.doesNotMatch(guidance, /Gate 4/, `guidance no longer cites the retired gate: ${guidance}`);
-
-    // Guidance is words only: init never writes a launcher into the home PATH dir.
-    assert.deepEqual(fs.readdirSync(bin), [], 'init wrote nothing into ~/.local/bin');
-    const repeat = runCli(repoArgs('init', project, framework.repo), cliEnv(home));
-    assert.equal(repeat.code, 0, repeat.stdout);
-    assert.doesNotMatch(repeat.stdout, /^guidance: /m, 'guidance is first-init only');
-    assert.deepEqual(fs.readdirSync(bin), [], 'a repeat init writes nothing into ~/.local/bin either');
   } finally {
     cleanup(root);
   }

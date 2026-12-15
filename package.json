@@ -29,7 +29,16 @@
         "source": "git:github.com/dimbrici/pi-meter@v0.2.0",
         "default": true
       }
-    }
+    },
+    "providerOverrides": [
+      {
+        "provider": "github-copilot",
+        "model": "claude-haiku-5.5",
+        "compat": {
+          "supportsStrictTools": false
+        }
+      }
+    ]
   },
   "files": [
     "dist/",
@@ -56,6 +65,8 @@
     "framework/helpers/relay-lib.sh",
     "framework/helpers/relay-template.sh",
     "framework/skills/",
+    "pi-extensions/",
+    "!pi-extensions/test/",
     "THIRD_PARTY_NOTICES.md"
   ],
   "publishConfig": {
@@ -68,7 +79,8 @@
     "build": "esbuild tools/bm/bin.ts --bundle --platform=node --format=esm --target=node22 --define:import.meta.main=false --banner:js='#!/usr/bin/env node' --outfile=dist/bm.js",
     "prepack": "npm run build && node tools/bm/write-marker.ts",
     "postpack": "node tools/bm/write-marker.ts --remove",
-    "test": "node --test tools/bm/test/*.test.ts"
+    "test": "node --test tools/bm/test/*.test.ts",
+    "postinstall": "node -e \"const fs=require('fs');if(fs.existsSync('dist/bm.js'))require('child_process').spawnSync(process.execPath,['dist/bm.js','update','--postinstall'],{stdio:'inherit'})\""
   },
   "devDependencies": {
     "esbuild": "0.28.2"

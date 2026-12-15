@@ -6,12 +6,12 @@ This reference maps editable files in this repository to where `bm` installs the
 
 `bm` supports two distinct installation modes (implemented in [`tools/bm/map.ts`](../tools/bm/map.ts)):
 
-1. **Repo mode (`bm init`, `bm check`, `bm diff`) — offline.** Installs the framework payload directly into one consumer repository under `<project>/.planning/orch/`, records owned files in `<project>/.planning/orch/init-record.json`, and seeds `<project>/.planning/orch/roles/models.yaml` once. Repo mode never touches `~/.pi/agent/extensions/` or `<project>/.pi/`.
-2. **Machine-home mode (`bm install`, `bm check`) — fetches from a git remote.** Installs the framework payload into `~/.pi/agent/orch/framework/.planning/orch/`. When given explicit Gate 1 authority (`--allow-extensions-root`), it also installs `pi-extensions/**` into `~/.pi/agent/extensions/**`, then installs the [optional pi packages](installation.md#optional-pi-packages) with `pi install`.
+1. **Machine setup (`bm update`) — offline, once per machine.** Run by npm when the CLI is installed. Installs the framework payload from the package into `~/.pi/agent/orch/framework/.planning/orch/` and `pi-extensions/**` into `~/.pi/agent/extensions/**`, then installs the [optional pi packages](installation.md#optional-pi-packages) with `pi install` and merges the provider overrides into `~/.pi/agent/models.json`.
+2. **Repo mode (`bm init`, `bm check`) — offline, once per repository.** Points one consumer repository at the machine setup: `<project>/.planning/orch/` holds links into `~/.pi/agent/orch/framework/.planning/orch/`, plus `<project>/.planning/orch/roles/models.yaml`, seeded once, and a managed block in `<project>/.gitignore`. Repo mode never touches `~/.pi/agent/extensions/` or `<project>/.pi/`; if the machine setup is missing, `bm init` runs the update first.
 
 ## Source-to-installed placement map
 
-Paths under `.planning/orch/` below are relative to `<project>/` in repo mode and relative to `~/.pi/agent/orch/framework/` in machine-home mode.
+Paths under `.planning/orch/` below are relative to `~/.pi/agent/orch/framework/` (machine setup); in a repository the same paths are links to them, except `roles/models.yaml`, which is the repository's own.
 
 | Source path | Installed path or status |
 | --- | --- |
@@ -23,7 +23,7 @@ Paths under `.planning/orch/` below are relative to `<project>/` in repo mode an
 | `framework/helpers/resolve_skills.py` | `.planning/orch/roles/resolve_skills.py` (executable `0755`) |
 | `framework/helpers/relay-lib.sh` | `.planning/orch/relay-lib.sh` (executable `0755`) |
 | `framework/helpers/relay-template.sh` | `.planning/orch/relay-template.sh` (executable `0755`) |
-| `pi-extensions/**` | `~/.pi/agent/extensions/**` (machine-home mode only with `--allow-extensions-root`; entry files must travel beside `lib/`) |
+| `pi-extensions/**` | `~/.pi/agent/extensions/**` (machine setup only; entry files must travel beside `lib/`) |
 | `framework/helpers/check_scope.py` | Repository pre-commit check only; excluded from consumer payload |
 | `framework/helpers/tests/**` | Repository test suite only; excluded from consumer payload |
 | `.uml/` | Local uml-viewer output, not committed; `check_scope.py --write-policy .uml/policy.json` writes the ring policy for drawing the page |

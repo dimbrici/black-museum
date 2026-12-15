@@ -7,7 +7,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import test from 'node:test';
 import { apply } from '../apply.ts';
-import { TABLE_VERSION } from '../map.ts';
 import type { Plan } from '../plan.ts';
 import { materialize, resolveRef } from '../source.ts';
 import { BmError, EXIT_CODES } from '../util.ts';
@@ -15,10 +14,8 @@ import {
   FIXTURE_TREE,
   PRODUCED_FILES,
   SEED_CONTENT,
-  checkArgs,
   cleanup,
   cliEnv,
-  commitChange,
   diffHashes,
   hashTree,
   installArgs,
@@ -35,6 +32,7 @@ const ORCH = path.join(FRAMEWORK_HOME, '.planning/orch');
 
 // The complete content table a full install must produce, as home-relative paths.
 const EXPECTED_INSTALL = [
+  '.pi/agent/models.json',
   `${ORCH}/roles/build_brief.py`,
   `${ORCH}/roles/check_baseline.py`,
   `${ORCH}/roles/check_family.py`,
@@ -73,9 +71,9 @@ test('install: writes exactly the owned content table, byte for byte, with the e
     const project = makeProject(root);
     const env = cliEnv(home);
 
-    const run = runCli([...installArgs(fx, home, project), '--allow-extensions-root'], env);
+    const run = runCli([...installArgs(fx, home, project)], env);
     assert.equal(run.code, 0, `install exit ${run.code}: ${run.stdout}${run.stderr}`);
-    assert.match(run.stdout, /install: complete sha=[0-9a-f]{12}/);
+    assert.match(run.stdout, /update: complete sha=[0-9a-f]{12}/);
 
     const installed = [...hashTree(home).keys()].filter((rel) => !rel.endsWith('/'));
     assert.deepEqual(installed.sort(), [...EXPECTED_INSTALL].sort());
@@ -113,7 +111,7 @@ test('install: a second identical run changes no file in the home or the project
     const home = makeHome(root);
     const project = makeProject(root);
     const env = cliEnv(home);
-    const args = [...installArgs(fx, home, project), '--allow-extensions-root'];
+    const args = [...installArgs(fx, home, project)];
 
     const first = runCli(args, env);
     assert.equal(first.code, 0, first.stdout);
@@ -123,7 +121,7 @@ test('install: a second identical run changes no file in the home or the project
 
     const second = runCli(args, env);
     assert.equal(second.code, 0, second.stdout);
-    assert.match(second.stdout, /install: no changes/);
+    assert.match(second.stdout, /update: no changes/);
     assert.deepEqual(diffHashes(homeBefore, hashTree(home)), []);
     assert.deepEqual(diffHashes(projectBefore, hashTree(project)), []);
   } finally {
@@ -138,7 +136,7 @@ test('install: a modified destination is replaced inside the owned root and name
     const home = makeHome(root);
     const project = makeProject(root);
     const env = cliEnv(home);
-    const args = [...installArgs(fx, home, project), '--allow-extensions-root'];
+    const args = [...installArgs(fx, home, project)];
     assert.equal(runCli(args, env).code, 0);
 
     const target = path.join(home, ORCH, 'skills/brainstorming/SKILL.md');
@@ -161,7 +159,7 @@ test('install: a path the payload does not explain stops the run with exit 5 and
     const home = makeHome(root);
     const project = makeProject(root);
     const env = cliEnv(home);
-    const args = [...installArgs(fx, home, project), '--allow-extensions-root'];
+    const args = [...installArgs(fx, home, project)];
     assert.equal(runCli(args, env).code, 0);
 
     // One stray file and one stray directory, both in framework-owned roots: the
@@ -177,7 +175,7 @@ test('install: a path the payload does not explain stops the run with exit 5 and
     assert.equal(run.code, EXIT_CODES.foreign, run.stdout);
     assert.match(run.stdout, /blocked \(foreign\): foreign path in .*roles: stray\.md/);
     assert.match(run.stdout, /blocked \(foreign\): foreign path in .*skills: my-skill/);
-    assert.match(run.stdout, /install: blocked .* exit=5/);
+    assert.match(run.stdout, /update: blocked .* exit=5/);
 
     // Nothing was deleted, and nothing was written into the owned roots either.
     assert.equal(fs.readFileSync(strayFile, 'utf8'), '# not ours\n');
@@ -196,7 +194,7 @@ test('install: produced markdown in all six protected paths survives in the home
     const env = cliEnv(home);
     const homeSpace = path.join(home, FRAMEWORK_HOME);
     const ownedFile = path.join(home, ORCH, 'roles/orchestrator.md');
-    const installRun = [...installArgs(fx, home, project), '--allow-extensions-root'];
+    const installRun = [...installArgs(fx, home, project)];
 
     // Install first: the owned roots must exist before the records can sit inside
     // them, and the second run is the one that replaces a root around them.
@@ -225,13 +223,6 @@ test('install: produced markdown in all six protected paths survives in the home
       assert.ok(fs.existsSync(abs), `${abs} still exists`);
       assert.equal(fs.readFileSync(abs, 'utf8'), content, `${abs} unchanged`);
     }
-    // A check after the install still passes, with the records in place.
-    const check = runCli([...checkArgs(fx, home, project), '--allow-extensions-root'], env);
-    assert.equal(check.code, 0, check.stdout);
-    for (const [abs, content] of before) {
-      if (abs.endsWith('roles/orchestrator.md')) continue;
-      assert.equal(fs.readFileSync(abs, 'utf8'), content, `${abs} unchanged after check`);
-    }
   } finally {
     cleanup(root);
   }
@@ -244,7 +235,7 @@ test('install: the seed is written only when absent, and space-edited content is
     const home = makeHome(root);
     const project = makeProject(root);
     const env = cliEnv(home);
-    const args = [...installArgs(fx, home, project), '--allow-extensions-root'];
+    const args = [...installArgs(fx, home, project)];
     const seed = path.join(home, ORCH, 'roles/models.yaml');
 
     const first = runCli(args, env);
@@ -272,7 +263,7 @@ test('install: the seed is written only when absent, and space-edited content is
     // A clean run therefore has nothing to do.
     const fourth = runCli(args, env);
     assert.equal(fourth.code, 0, fourth.stdout);
-    assert.match(fourth.stdout, /install: no changes/);
+    assert.match(fourth.stdout, /update: no changes/);
   } finally {
     cleanup(root);
   }
@@ -296,8 +287,7 @@ test('install: an aborted fetch writes nothing and leaves no staging residue', (
 
     const run = runCli([...installArgs(fx, home, project), '--fault', 'before-checkout'], env);
     assert.equal(run.code, 2, `expected a fetch exit, got ${run.code}: ${run.stdout}`);
-    // The sha is reported in the header; the failure line names the class and where it stopped.
-    assert.match(run.stdout, /^sha=[0-9a-f]{12} \([0-9a-f]{40}\)$/m);
+    // The failure line names the class and where it stopped.
     assert.match(run.stdout, /^error \(fetch\): /m);
     assert.match(run.stdout, /fault injection/);
 
@@ -322,7 +312,7 @@ test('install: an aborted swap restores every swapped root and keeps the .old co
     const home = makeHome(root);
     const project = makeProject(root);
     const env = cliEnv(home);
-    assert.equal(runCli([...installArgs(fx, home, project), '--allow-extensions-root'], env).code, 0);
+    assert.equal(runCli([...installArgs(fx, home, project)], env).code, 0);
 
     const rolesDir = path.join(home, ORCH, 'roles');
     const skillsDir = path.join(home, ORCH, 'skills');
@@ -352,66 +342,7 @@ test('install: an aborted swap restores every swapped root and keeps the .old co
   }
 });
 
-test('install: the record is written once per change and holds the sha and the table version', () => {
-  const root = tempDir('apply-record');
-  try {
-    const fx = makeRemote(path.join(root, 'src'));
-    const home = makeHome(root);
-    const project = makeProject(root);
-    const env = cliEnv(home);
-    const args = [
-      'install',
-      '--remote',
-      fx.bare,
-      '--ref',
-      'main',
-      '--home',
-      home,
-      '--project',
-      project,
-      '--identity',
-      'recorded',
-      '--allow-extensions-root',
-    ];
 
-    const first = runCli(args, env);
-    assert.equal(first.code, 0, first.stdout);
-    const recordPath = path.join(home, ORCH, 'install-record.json');
-    assert.match(first.stdout, new RegExp(`record: ${recordPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
-    const record = JSON.parse(fs.readFileSync(recordPath, 'utf8')) as Record<string, unknown>;
-    assert.equal(record.sha, fx.sha);
-    assert.equal(record.tableVersion, TABLE_VERSION);
-    assert.match(String(record.shortSha), /^[0-9a-f]{12}$/);
-    assert.equal(typeof record.installedAt, 'string');
-
-    const recordHash = hashTree(path.dirname(recordPath)).get('install-record.json');
-    const second = runCli(args, env);
-    assert.equal(second.code, 0, second.stdout);
-    assert.match(second.stdout, /install: no changes/);
-    assert.equal(hashTree(path.dirname(recordPath)).get('install-record.json'), recordHash, 'record untouched');
-
-    // Under the recorded identity a moved ref does not change what installs: the
-    // record still names the installed sha.
-    const nextSha = commitChange(fx, 'framework/roles/orchestrator.md', '# orchestrator v2\n');
-    assert.notEqual(nextSha, record.sha, 'the fixture remote moved');
-    const moved = runCli(args, env);
-    assert.equal(moved.code, 0, moved.stdout);
-    assert.match(moved.stdout, /install: no changes/);
-
-    // A hand-edited owned file is a change: it is replaced, the record is rewritten
-    // for it with the same recorded sha, and --keep-old leaves the .old copy.
-    fs.writeFileSync(path.join(home, ORCH, 'roles/orchestrator.md'), '# local edit\n');
-    const third = runCli([...args, '--keep-old'], env);
-    assert.equal(third.code, 0, third.stdout);
-    assert.match(third.stdout, /roles: replaced /);
-    const updated = JSON.parse(fs.readFileSync(recordPath, 'utf8')) as Record<string, unknown>;
-    assert.equal(updated.sha, record.sha);
-    assert.ok(fs.existsSync(path.join(home, ORCH, 'roles.old')), '--keep-old leaves the .old copy');
-    assert.equal(fs.readFileSync(path.join(home, ORCH, 'roles.old', 'orchestrator.md'), 'utf8'), '# local edit\n');
-  } finally {
-    cleanup(root);
-  }
-});
 
 test('install: a lost exec bit on an owned file is repaired, not reported as no change', () => {
   const root = tempDir('apply-mode');
@@ -420,7 +351,7 @@ test('install: a lost exec bit on an owned file is repaired, not reported as no 
     const home = makeHome(root);
     const project = makeProject(root);
     const env = cliEnv(home);
-    const args = [...installArgs(fx, home, project), '--allow-extensions-root'];
+    const args = [...installArgs(fx, home, project)];
     assert.equal(runCli(args, env).code, 0);
 
     const relay = path.join(home, ORCH, 'relay-lib.sh');
@@ -431,9 +362,6 @@ test('install: a lost exec bit on an owned file is repaired, not reported as no 
     assert.equal(run.code, 0, run.stdout);
     assert.match(run.stdout, /file relay-lib: written /);
     assert.notEqual(fs.statSync(relay).mode & 0o111, 0, 'the exec bit is back');
-
-    const check = runCli([...checkArgs(fx, home, project), '--allow-extensions-root'], env);
-    assert.equal(check.code, 0, `a repaired file must check clean: ${check.stdout}`);
   } finally {
     cleanup(root);
   }
@@ -509,57 +437,8 @@ void PRODUCED_FILES;
 // The record is the only thing `check --identity recorded` can compare against, so
 // an install that leaves the tree healthy must leave a usable record behind, even
 // when it wrote no file: otherwise its own check fails on the home it just blessed.
-test('install: --identity recorded leaves a record behind even when the tree needed no change', () => {
-  const root = tempDir('apply-record-repair');
-  try {
-    const fx = makeRemote(path.join(root, 'src'));
-    const home = makeHome(root);
-    const project = makeProject(root);
-    const env = cliEnv(home);
-    const args = [...installArgs(fx, home, project), '--identity', 'recorded', '--allow-extensions-root'];
 
-    // First run writes the tree and the record.
-    assert.equal(runCli(args, env).code, 0);
-    const recordPath = path.join(home, ORCH, 'install-record.json');
-    assert.ok(fs.existsSync(recordPath));
 
-    // A lost record is repaired by a run that has nothing else to do.
-    fs.rmSync(recordPath);
-    const repaired = runCli(args, env);
-    assert.equal(repaired.code, 0, repaired.stdout);
-    assert.match(repaired.stdout, /install: no changes/);
-    assert.ok(fs.existsSync(recordPath), 'the absent record is rewritten');
-    const record = JSON.parse(fs.readFileSync(recordPath, 'utf8')) as Record<string, unknown>;
-    assert.equal(record.sha, fx.sha, 'the record names the payload that is actually installed');
-    assert.equal(record.tableVersion, TABLE_VERSION);
-
-    // A corrupt record is repaired too, and is reported as corruption, not absence.
-    fs.writeFileSync(recordPath, '{ not json\n');
-    const corruptCheck = runCli([...checkArgs(fx, home, project), '--identity', 'recorded'], env);
-    assert.match(corruptCheck.stdout, /install record corrupt: /, 'corruption is named as corruption');
-    assert.equal(corruptCheck.code, EXIT_CODES.drift, corruptCheck.stdout);
-
-    const rewritten = runCli(args, env);
-    assert.equal(rewritten.code, 0, rewritten.stdout);
-    assert.match(rewritten.stdout, /record: /, 'the corrupt record is rewritten');
-    assert.equal(
-      (JSON.parse(fs.readFileSync(recordPath, 'utf8')) as Record<string, unknown>).sha,
-      fx.sha,
-      'the corrupt record is replaced by a valid one',
-    );
-
-    // And the home now passes its own check.
-    const afterCheck = runCli([...checkArgs(fx, home, project), '--identity', 'recorded'], env);
-    assert.equal(afterCheck.code, 0, afterCheck.stdout);
-    assert.match(afterCheck.stdout, /check: pass /);
-  } finally {
-    cleanup(root);
-  }
-});
-
-// D1 regression: folder replacement must never delete a path the payload does not
-// explain. The extensions root is not special — any owned root holding a foreign
-// path stops the run, exits 5, and leaves the consumer's file exactly where it was.
 test('install: a foreign path in any owned root blocks the run and deletes nothing', () => {
   const root = tempDir('apply-foreign-any-root');
   try {
@@ -567,7 +446,7 @@ test('install: a foreign path in any owned root blocks the run and deletes nothi
     const home = makeHome(root);
     const project = makeProject(root);
     const env = cliEnv(home);
-    const args = [...installArgs(fx, home, project), '--allow-extensions-root'];
+    const args = [...installArgs(fx, home, project)];
     assert.equal(runCli(args, env).code, 0);
 
     const strayTop = path.join(home, ORCH, 'skills/scratch.md');
@@ -585,39 +464,9 @@ test('install: a foreign path in any owned root blocks the run and deletes nothi
     assert.deepEqual(diffHashes(homeBefore, hashTree(home)), [], 'a blocked run writes and deletes nothing');
     assert.equal(fs.readFileSync(strayTop, 'utf8'), '# mine\n');
     assert.equal(fs.readFileSync(strayNested, 'utf8'), '# mine\n');
-
-    // `check` names the same stop condition and exits 5, not plain drift.
-    const check = runCli(checkArgs(fx, home, project), env);
-    assert.equal(check.code, EXIT_CODES.foreign, check.stdout);
-    assert.match(check.stdout, /stop condition: never deleted/);
   } finally {
     cleanup(root);
   }
 });
 
 // D3 regression: the stale line must not print the same sha on both sides.
-test('check: the stale line reports the recorded sha against the current ref sha', () => {
-  const root = tempDir('apply-stale-line');
-  try {
-    const fx = makeRemote(path.join(root, 'src'));
-    const home = makeHome(root);
-    const project = makeProject(root);
-    const env = cliEnv(home);
-    const recorded = [...installArgs(fx, home, project), '--identity', 'recorded', '--allow-extensions-root'];
-    assert.equal(runCli(recorded, env).code, 0);
-
-    const nextSha = commitChange(fx, 'framework/roles/orchestrator.md', '# orchestrator v2\n');
-    assert.notEqual(nextSha, fx.sha, 'the fixture remote moved');
-
-    const check = runCli([...checkArgs(fx, home, project), '--identity', 'recorded'], env);
-    const staleLine = check.stdout.split('\n').find((line) => line.includes('is behind current ref '));
-    assert.ok(staleLine !== undefined, `a stale line is reported:\n${check.stdout}`);
-    const recordedSha = fx.sha.slice(0, 12);
-    const currentSha = nextSha.slice(0, 12);
-    assert.ok(staleLine.includes(`recorded ${recordedSha} `), `names the recorded sha: ${staleLine}`);
-    assert.ok(staleLine.includes(`current ref ${currentSha}`), `names the current ref sha: ${staleLine}`);
-    assert.notEqual(recordedSha, currentSha);
-  } finally {
-    cleanup(root);
-  }
-});

@@ -6,7 +6,6 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import test from 'node:test';
 import { EXIT_CODES } from '../util.ts';
@@ -16,6 +15,7 @@ import {
   cliEnv,
   hashTree,
   makeFrameworkRepo,
+  makeHome,
   makeRepoProject,
   repoArgs,
   runCli,
@@ -41,7 +41,7 @@ test('duplicate: a matching project skill name stops init with exit 6 and writes
     const local = skillFile(project, 'a-local-directory', FRAMEWORK_SKILL);
     const before = hashTree(project);
 
-    const run = runCli(repoArgs('init', project, framework.repo), cliEnv(os.tmpdir()));
+    const run = runCli(repoArgs('init', project, framework.repo), cliEnv(makeHome(root)));
 
     assert.equal(run.code, EXIT_CODES.duplicate, run.stdout);
     assert.match(run.stdout, /^error \(duplicate\): /m);
@@ -62,10 +62,10 @@ test('duplicate: --overwrite proceeds and the two skills stay separate files', (
     const local = skillFile(project, 'a-local-directory', FRAMEWORK_SKILL);
     const localBytes = fs.readFileSync(local, 'utf8');
 
-    const run = runCli(repoArgs('init', project, framework.repo, ['--overwrite']), cliEnv(os.tmpdir()));
+    const run = runCli(repoArgs('init', project, framework.repo, ['--overwrite']), cliEnv(makeHome(root)));
 
     assert.equal(run.code, 0, run.stdout);
-    assert.match(run.stdout, /^init: \d+ written, \d+ unchanged, \d+ retired /m);
+    assert.match(run.stdout, /^init: \d+ links, /m);
     // R6 is a name collision only: the framework skill lands under
     // `.planning/orch/skills/`, so the project's own file is never touched.
     assert.ok(
@@ -84,7 +84,7 @@ test('duplicate: an unrelated project skill name never blocks the run', () => {
     const project = makeRepoProject(path.join(root, 'project'));
     skillFile(project, 'deploy-pipeline', 'deploy-pipeline');
 
-    const run = runCli(repoArgs('init', project, framework.repo), cliEnv(os.tmpdir()));
+    const run = runCli(repoArgs('init', project, framework.repo), cliEnv(makeHome(root)));
 
     assert.equal(run.code, 0, run.stdout);
     assert.doesNotMatch(run.stdout, /duplicate skill name/);
