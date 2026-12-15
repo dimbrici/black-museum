@@ -25,42 +25,10 @@ The second reader is trying to understand the change: why it exists, what
 problem it removes, and what they should carry away for their own work. The
 diff cannot answer any of that. This reader is the one the PR is written for.
 
-So the body is a gradient. The top says what everyone needs: the problem and
-the one thing that solves it. The middle says the decisions behind it. The
-bottom goes deeper, for the reader who wants to learn the mechanism, and then
-gives the reviewer the mechanical parts. A change log is the by-product, not
-the goal.
-
-## Right distance
-
-The reader has not seen the work. Give them the story of the problem, and only
-the background that story needs.
-
-- **Order by importance, then by depth.** The most important concept goes
-  first, and within that the shallowest goes first. A reader who stops after
-  the first screen still knows why the PR exists and what solves it. Depth is
-  for the reader who keeps going. A concept sits at the level of its
-  importance to the PR's purpose, not where it came up in the code.
-- **Start from how the problem arose**, in the order it happened: "we ran X,
-  saw Y, and needed Z." Do not start from the system's architecture, and do
-  not write lead-in lines such as "some background first".
-- **Explain the concept that bridges the problem and the change, and no concept
-  further away.** If the reader can follow the problem without a term, leave
-  the term out. Too far is a tour of the whole system. Too near is jargon with
-  no definition.
-- **Define a concept where the reader meets it**, in plain words, with a small
-  example, snippet or picture. Naming a thing is not explaining it. When a
-  sentence is about the tracer, call it the tracer.
-- **Give every design choice its reason**, especially every default, flag and
-  switch. "Opt-in" without "why not on by default" leaves the reader with a
-  question.
-- **Make an abstract claim concrete.** "A side feature must not hurt the main
-  one" teaches nothing. "The disk fills halfway through a session, writing a
-  span fails, and the session carries on" does, and it comes with the lines
-  that make it so.
-
-Distance test: could someone who has never seen this repository follow the
-first two paragraphs of the body? If not, you started too far in.
+So the body is organised as a gradient of understanding. The top is what every
+reader needs, the middle is the decisions, the bottom is the depth for the ones
+who want it. Then come the mechanical parts for the person reviewing. A change
+log is the by-product, not the goal.
 
 ## Voice
 
@@ -103,208 +71,194 @@ Framework vocabulary is the exception, because it is the repository's own
 language: package ids, marker names, decision ids (`D-49`), planning paths. Use
 them as-is, without gloss.
 
-## Body structure
+## Body structure: a gradient from the most important and shallowest to the least important and deepest
 
-Use these sections, in this order. Drop a section only when it would be empty,
-and say in one line why it is empty. The order is the gradient from "Right
-distance": importance first, then depth.
+Order the concepts of the change by importance, most important first, and within
+that from shallow to deep. A reader can stop after any layer and still hold
+something true and useful. Do not order by where things appear in the code.
 
-The list is a floor. Add a section when a concept or a decision needs room to
-be explained at the right distance, and name it after the thing it explains.
-Place it at the layer of its importance. Do not add a section for decoration:
-every extra section must trace to a concept the reader needs.
+The skill's sections are a fixed set, and the list below says which layer each
+belongs to. A section beyond the set is allowed only when a concept needs
+explaining at its layer (the necessity test below). Drop a section that would
+be empty, and say in one line why.
 
-### `## Why this exists`
+### Layer 1: `## Why this exists` (always first, a story)
 
-Always the first section. The problem as a short story, in plain words. Lead
-with what a person would have seen: the experiment they ran, the error
-message, the wrong number, the wasted hour. Then what it cost, and what could
-not be answered. Then name the missing thing, which is the one concept that
-solves it. Define that concept in plain words with a small example, snippet or
-picture, because the reader has not met it. End the section with one sentence
-on what the change does about it.
+Tell it as a story of what happened, not as a description of the system:
+we did X, we saw Y, so we needed Z, and the thing that gives us Z is the
+**key concept**. Then, in one short paragraph, what the change does.
 
-Give the concept its own subheading named after it (`### What a span is`), so a
-reader can jump to it, and end the story with the sentence that names it. When
-the concept is a data structure, show its shape and not only one instance: the
-fields, how instances link (a tree, a graph, a list), a small type beside a
-real example, and one drawn instance. Make the drawn instance complete: every
-node shows what the reader needs, so no node looks special by omission.
+- Lead with what a person saw: the experiment, the number, the error, the wasted
+  hour. Then what it cost.
+- Name the one **bridge concept** that connects the problem to the change (in a
+  tracing change, the span). Define it in plain words the first time it
+  appears, and show a small example next to the definition: three lines of real
+  output, a tiny picture, a before and after.
+- Introduce only the bridge concept. Do not explain the systems around the
+  problem (the agent, the harness, the framework) unless the reader cannot follow
+  the problem without them. The test: could someone who has never seen this
+  repository follow the first two paragraphs?
+- Give the bridge concept its own subheading inside "Why this exists", named for the
+  concept ("### What a span is"). End the story with the sentence that names it
+  ("That record is the **span** this PR adds."), then let the subheading start the
+  definition and the example. Close the section with a second subheading for what the
+  change does ("### What this change does"), so a reader can jump to any of the three
+  parts: the story, the concept, the change.
+- When the bridge concept is a data structure, show its shape and not only an
+  instance: the fields it has, and how instances link to each other (a tree, a
+  graph, a list). Put a small type or schema next to the real example it is modelled
+  on, and draw one real instance of the linked structure. Say how the structure is
+  built or read ("rebuilt by following the parent ids").
+- No sentence that only announces ("Some background first"). Cut it.
+- If the change implements a decision made elsewhere, link the record and
+  summarise the choice in a sentence. Do not re-argue it.
 
-Explain only what the story needs. If the change implements a decision that
-was made elsewhere, link the record and summarize the choice in a sentence. Do
-not re-argue it.
+### Layer 2: `## Design choices` (the decisions that shape the change)
 
-### `## Design choices`
+One entry per real decision, most consequential first. Each entry says what was
+chosen, why, the alternative that was not chosen, and the cost and benefit of
+each. A choice the reader would otherwise ask "why not the default?" about must
+be here: every flag, switch, default, new dependency or new file format the change
+introduces gets an entry. "It is opt-in" without "why not on by default" is a defect.
 
-One entry per real decision the change makes, named after the decision, for
-example `### Why spans are opt-in, and not the new default`. Every flag,
-default or switch the change introduces gets an entry, because the reader will
-ask why it is not the other way round.
+Give each entry a plain heading that states the question, such as `### Why spans
+are opt-in, and not the new default`. Build each entry in this shape:
 
-Write each entry as a short explanation in prose: the simplest alternative, then
-what was chosen. Put the reasons in a short bulleted list, one reason per
-bullet with a bold lead-in, because a reader scans reasons. Then state the
-price in bold, as **Price: ...**, so a reader can find what each choice costs
-at a glance. Do not use a table inside an entry, because tables are hard to
-follow for reasoning. Close the section with one small summary table (choice,
-chosen, main alternative, why) for the reader who wants the whole section at a
-glance.
+1. One or two sentences of prose that say what we needed and what the obvious
+   option was.
+2. The reasons as a **bulleted list**, one reason per bullet, each starting with a
+   short bold lead and then one or two sentences with the "because" in them. A
+   reader should be able to scan the leads and then read only the reason they
+   doubt.
+3. A closing paragraph that begins with the bold lead **The cost:** and says what the
+   choice costs, and when we would revisit it if that applies. Use exactly this bold
+   lead in every entry, so a reader scanning the section can find every price at a
+   glance.
 
-This is the part a reviewer may overturn, so it comes straight after the
-problem and its solution. If you do not know why a choice was made, write that
-and who to ask. Never invent a reason.
+Order the entries so one choice leads into the next. When a choice raises a follow-up
+question (here, "how does the switch work?"), put the follow-up entry right after it
+and close the first entry with a pointer ("How that switch works is the next
+choice"), so the reader meets the details only after the reason that calls for them.
 
-Explain a hard choice from simple to deep, one idea per step: the simplest form
-of the situation first, then why it fails, then what the choice does. State
-the final rule, and the names of any switch or setting, last, after the reader
-has seen why it has to be so. When the choice is about how several parts relate
-(processes, panes, folders, config), draw a small graph beside the steps.
+A hard decision is explained from simple to deep, one step at a time. Start with the
+situation in its simplest form, add one new idea per step, and let each step rest on
+the one before. Do not open with the conclusion or the full mechanism. When the
+decision involves how several parts relate (processes, panes, folders, config), draw
+it: a graph of about four or five nodes beside the steps beats a paragraph that makes
+the reader hold the parts in their head. State the final rule last, after the
+reader has seen why it has to be so.
 
-Order the entries so one leads into the next. When a choice raises a follow-up
-question, put the follow-up entry right after it and end the first entry with
-a pointer to it.
+Do not bury several reasons in one paragraph ("First, ... Second, ... Third, ..."):
+that is the version readers found hard, and the bulleted list is the readable form
+of the same content. Reasoning stays in sentences, so a bullet is a full thought,
+not a keyword.
 
-Small choices that are not worth an entry go in the "What else was possible"
-column of the table below.
+Tables are only a summary: when the section has two or more decisions, close it with
+one small table (decision, chosen, main alternative, why) so a reader can scan the
+outcomes after having read the reasons. Do not put a table inside an entry, and do
+not use one in place of the prose and bullets. Add a picture only if it makes a
+trade-off easier to see.
 
-### `## What you can learn here`
+### Layer 3: `## What you can learn here` (the deeper concepts)
 
-The deeper concepts, one subsection each, named after the concept (`### What
-the tracer is`). These are deeper and less central than the concept in "Why
-this exists", so they sit lower.
+Deeper ideas the change uses that are less central than the bridge concept but
+worth having. One short subsection per concept, each:
 
-Each subsection defines the concept, shows it with a snippet or a small
-picture, and says what this change teaches about it. The lesson must be true of
-this change. "Exit code 2 is grep's error channel, not its no-match channel; a
-scan that treated all non-zero exits alike could never report a clean image"
-teaches. "Learned about shell semantics" does not.
+- named exactly (write "the tracer", not "the code that makes spans");
+- defined in a sentence, then shown with a snippet, a picture or a small graph;
+- tied to this change: what this change teaches about the concept, not a general
+  lecture.
 
-Start with a short bullet list of the lessons (three to five), then the
-subsections. If there is genuinely nothing to learn, write one bullet saying
-the change is mechanical and point at the diff.
+Order the concepts by importance to the change, then shallow to deep. A concept
+that is true of this change and reusable elsewhere belongs here; one that only
+the code reviewer needs belongs in the table below.
 
-### `## What changed, and why`
+### The mechanical parts, for the person reviewing
 
-Lead with the picture, not with prose. The reader should see how the touched
-code connects and where the change sits in that flow before they read any
-reason.
+#### `## What changed, and why`
 
-**1. Change map.** Draw a `mermaid` flowchart of the code the change touches.
-Nodes are the modules, commands or functions involved, named as the reader
-would say them, not by their internal names alone. Edges follow the flow: who
-calls whom, or what data goes where. Label each edge with what passes along
-it ("package id", "PASS/FAIL", "spans.jsonl").
+Lead with the picture. Draw a `mermaid` flowchart of the code the change touches.
+Nodes are the modules, commands or functions involved, named as the reader would
+say them. Edges follow the flow and are labelled with what passes along them.
+Number the changed and new nodes and say so in the node text ("new", "changed").
 
-- Style changed and new nodes so they stand out, and say it in the node text
-  too, for example `2 lib/spans.mjs (new)`, so colour is never the only signal.
-  Leave untouched context nodes plain. Include only the untouched nodes needed
-  to show the flow.
-- Number the changed and new nodes. The numbers tie the graph to the table
-  below.
-- When the change alters the flow itself (a new step, a new branch, a removed
-  call), show a "Before" map and an "After" map, one after the other.
-- About a dozen nodes at most. If it needs more, draw one map per area.
-- One or two sentences under the map: where to look first, and what the
-  colours mean, with a text legend of square emoji (green new, amber changed,
-  white untouched).
+Then a table with the columns `#`, `Part`, `What changes`, `Why it had to`,
+`What else was possible`. One row per numbered node. Each cell is one or two plain
+sentences about behaviour. In the last column, a decision that has its own entry in
+Design choices is a pointer ("see: opt-in"), not a second copy of the argument.
+Prose after the table only where a row cannot hold it.
 
-**2. One row per numbered node.** Under the map, add a table with the columns
-`#`, `Part`, `What changes`, `Why it had to`, `What else was possible`.
-`Part` repeats the node's name, so a row reads on its own without looking back
-at the graph, and marks new parts with "(new)". Each other cell is one or two
-plain sentences about behaviour, not code. Say what the reader would see
-differently, and why the flow above needed this node to change. Name a
-function only when the reader must find it in the diff.
+For a one-file change, skip the map and write one short paragraph answering the
+same three questions.
 
-The last column holds the small alternatives. If a choice is big enough for a
-design-choice entry, the cell is a short pointer to it. If the alternative was
-obvious, one line is enough: "swallow the error and report clean, which would
-hide the failure the scan exists to find."
+#### `## Example`
 
-**3. Prose only where a row can't hold it.** If one change needs a longer
-explanation (a subtle ordering, a tricky edge case), add a short paragraph
-after the table, headed with the node's number and name. Supporting changes
-that are not in the flow (docs, registration, config) get one closing
-sentence, not a row.
+When the change reads an input (a parser, a check, a config format, a file
+schema, a command), show one small realistic input, the exact output it
+produces, and what it deliberately ignores. Paste the real output, never a guess.
+Where cheap, add the same input as a test and name it. Skip it when there is no
+input a reader could try.
 
-For a one-file change, skip the map and write the single row, or one short
-paragraph that answers the same questions.
+#### `## How to check it yourself`
 
-### Pictures, snippets and pseudocode
+Exact commands, in order, that the reader can paste, and what a correct run prints.
+Include the failure case where it is cheap. Point at evidence that already exists
+(test names, job names) and never claim results the reader cannot re-run.
 
-When prose alone makes the reader hold a flow, a set of states or a before and
-after in their head, add a picture or a few lines of code next to the text
-that needs it. Put it in whichever section it explains.
+#### `## Limits and open questions`
 
-- Graphs: a fenced `mermaid` block (GitHub renders it). Use a flowchart for a
-  control flow or pipeline, a state diagram for lifecycles, a sequence diagram
-  only when the order of calls is the point.
-- A graph must reduce effort. One idea per graph, about seven nodes in a
-  concept picture and a dozen at most in the change map. Three clear boxes beat
-  a full diagram the reader has to decode. If a graph clutters, split it or
-  delete it.
-- Colours must read on GitHub's light and dark themes: give every node a solid
-  fill, a thick border and an explicit black text colour (for example new
-  `#b6e3b6`, changed `#ffe08a`, untouched `#e6e6e6`). Check the render on the
-  PR page, not only in the draft.
-- Snippets: a short fenced block, ten lines or fewer, showing the decision the
-  change makes. Real code when the code is the lesson, pseudocode when the
-  shape is.
-- Every picture gets one short caption saying what to look at. If the picture
-  already shows a fact (which box has which parent, where an arrow goes), the
-  text does not repeat it. A caption covers only what the picture cannot show:
-  a rule, an exception, how to read it.
-- Skip them for small or mechanical changes where the text is already clear.
+What this does not do, what was left out, what is unproven. An open question is
+stated as a question with the decision it blocks and the default if nobody answers.
 
-### Worked example
-
-When the change adds or changes something that reads an input (a parser, a
-check, a config format, a new file schema, a command), add an `## Example`
-section after "What changed, and why". Show one small, realistic input, the
-exact output the change produces for it, and what it deliberately ignores.
-
-- Keep the input short (a dozen lines or so) and make it hit both a pass and a
-  fail case.
-- Paste the real output from running it, never a hand-written guess.
-- Where cheap, add the same input as a test so the example cannot go stale,
-  and name that test in the section.
-- Skip it when the change has no input a reader could try.
-
-If you do not know why a choice was made, write that you do not know and who
-to ask. Never invent a reason. An honest gap costs the reader a minute; a
-fabricated rationale costs them their trust in the whole body.
-
-### `## How to check it yourself`
-
-Exact commands, in order, that the reader can paste. For each one: what a
-correct run prints. Include the failure case where it is cheap, because a
-check that only ever passes proves nothing.
-
-Point at the evidence that already exists (test names, CI job names, report
-paths) instead of claiming results. "229 of 229 pass under `make test`" is a
-claim the reader can re-run; "tests pass" is not.
-
-### `## Limits and open questions`
-
-What this does not do, what was deliberately left out, and what is still
-unproven. Name the risk you know about rather than letting the reviewer find
-it.
-
-An open question is stated as a question with the decision it blocks. If it
-needs a human decision, say so and what the default will be if nobody answers.
-
-### `## Risk and rollback`
+#### `## Risk and rollback`
 
 What breaks if this is wrong, and how to undo it. One short paragraph. If the
-change is additive and inert, say that instead of padding.
+change is additive and inert, say that.
 
-### `## Reading order` (large diffs only)
+#### `## Reading order` (large diffs only)
 
-When the diff exceeds roughly 400 changed lines, order the files so the reader
-meets the idea before the plumbing. One line per file saying what to look for.
-If formatting churn inflates the diff, say so and tell the reader to view it
-with whitespace ignored (`?w=1`).
+When the diff exceeds roughly 400 changed lines, list the files in the order the
+reader should meet them, one line each saying what to look for.
+
+### The necessity test for any extra section
+
+A section beyond the set above exists only if all three hold:
+
+1. a concept in this change needs explaining;
+2. the reader at that layer would otherwise be left with a question;
+3. no existing section is the right home for it.
+
+Name it by the question it answers, not by a template word.
+
+### Pictures, snippets and colour
+
+When prose makes the reader hold a flow, a set of states or a before and after in
+their head, put a picture or a few lines of pseudocode next to that text, in the
+section it explains.
+
+- One idea per graph, about seven nodes or fewer. If a graph needs more, split it
+  into two. A cluttered graph fails; cut nodes until each one carries meaning.
+- Every graph gets one short caption saying what to look at, and nothing more. If the
+  graph already shows a fact (which box has which parent, which arrow goes where),
+  do not repeat it in the text. Write the caption for what the picture cannot show:
+  a rule, an exception, how to read it. "The model call under turn 0" is enough to
+  point at a box; do not walk through every box and arrow.
+- Colour must read on GitHub in both the light and the dark theme. Set the text
+  colour together with the fill (for example `classDef new fill:#c8f0c8,stroke:#2da44e,color:#1f2328`)
+  so the label never depends on the theme. Never carry meaning by colour alone:
+  write "new" or "changed" in the node text, or put it in a legend line.
+- Pseudocode: ten lines or fewer, showing the decision, not the real code.
+- Check how it renders on the PR page, not only in the draft.
+
+### Say the concrete thing
+
+Replace every abstract principle with the concrete failure and the concrete result.
+"A side feature must not hurt the main one" becomes "if writing a span fails, only
+the spans stop for that session, and the cost record keeps being written."
+If you cannot say the concrete version, you do not yet understand the point.
+
+If you do not know why a choice was made, write that you do not know and who to
+ask. Never invent a reason.
 
 ## Title
 
@@ -389,6 +343,28 @@ their own `gh` login, and check what GitHub actually stored.
 
 PR and issue comments follow the same rule: never post them through the proxy.
 
+## Self-check additions (run these as well as the checks below)
+
+- The top of the body stands alone: a reader can stop after "Why this exists" and
+  still know why the PR exists and what the key concept is.
+- Every named concept is defined where it first matters, with a small example; a data structure is shown as its shape, how its instances link, and one drawn instance.
+- Every section is justified by a concept it explains (necessity test), and the
+  concepts run from most important and shallowest at the top to least important and
+  deepest at the bottom.
+- Every Design choices entry ends with a paragraph that starts with **The cost:**.
+- A hard design choice is explained in steps from simple to deep, with a picture when parts relate.
+- Every flag, default or switch the change introduces has a Design choices entry
+  written in prose with the alternative and its cost and benefit.
+- No sentence repeats what its picture already shows.
+- Every graph has about seven nodes or fewer, sets text colour with each fill, and
+  renders on the PR page in both themes.
+- The PR was written from the owner's machine, and the re-read from
+  "Sending the body", run at least a minute after the last edit, printed nothing.
+- Attribution sweep: some hits are expected and are not credits to a tool, namely
+  the project's own attribution lines when the project asks for them, and links to
+  the project's own pages. Report them as expected. A tool credit, model name used
+  as an author, or "generated with" line is never expected.
+
 ## Self-check before handing over
 
 Run these and fix what fails. Report the results in the delivery report.
@@ -405,8 +381,8 @@ Run these and fix what fails. Report the results in the delivery report.
    ```
 
    Both must print nothing. If a legitimate use collides with a pattern (a
-   dependency genuinely named in the list above, or a code identifier), rewrite
-   the sentence so the sweep stays clean rather than loosening the sweep.
+   dependency genuinely named in the list above), rewrite the sentence so the
+   sweep stays clean rather than loosening the sweep.
 
    If the stored body carries a footer you did not write and an edit does not
    remove it (it comes back after every write), do not try to get around the
@@ -414,20 +390,6 @@ Run these and fix what fails. Report the results in the delivery report.
    so they open the PR or delete the footer themselves, and say so in the
    report.
 
-1. The PR was written from the owner's machine, and the re-read from
-   "Sending the body", run at least a minute after the last edit, printed
-   nothing.
-1. Right distance: the opening is a story of the problem, the first two
-   paragraphs pass the distance test, every concept the body leans on is
-   defined where it is explained, and the sections run from most important to
-   least, shallow to deep. A reader who stops after "Why this exists" still
-   knows what the PR is for.
-1. Every flag, default or switch the change introduces has a design-choice
-   entry with the alternative, the reasons as bullets, and a bold price. Hard
-   choices run from simple to deep, and tables appear only as the closing
-   summary.
-1. Every section beyond the fixed set explains a concept the reader needs. If
-   you cannot say which, delete it.
 1. "What changed, and why" opens with a change map (unless the change touches
    one file), every changed node in it is numbered and has a table row, every
    row has all five columns, and every row fills **Why it had to** and
@@ -435,12 +397,10 @@ Run these and fix what fails. Report the results in the delivery report.
    rejected, you have not explained the decision.
 1. Every command in the body runs as written when pasted into a terminal.
 1. `## Why this exists` is the first section, and every mermaid block renders
-   readably on the PR page in both themes (check the PR page, not the draft).
+   (check the PR page, not the draft).
 1. If the change reads an input, the body has an `## Example` with real output.
 1. Every acronym and domain term is either expanded, glossed, or removed.
-1. No sentence claims a result the reader cannot re-run, and no sentence is
-   abstract where a concrete case would do. No sentence repeats what its
-   picture already shows.
+1. No sentence claims a result the reader cannot re-run.
 1. Read the opening paragraph aloud. If it sounds like a changelog, rewrite it.
 
 ## Report
