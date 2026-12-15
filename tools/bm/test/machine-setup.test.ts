@@ -55,11 +55,11 @@ test('update: writes the provider overrides and keeps what the user already has'
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(
       target,
-      JSON.stringify({ providers: { openai: { apiKey: 'mine' }, 'github-copilot': { modelOverrides: { 'claude-haiku-5.5': { compat: { supportsStrictTools: true } } } } } }),
+      JSON.stringify({ providers: { openai: { baseUrl: 'mine' }, 'github-copilot': { modelOverrides: { 'claude-haiku-5.5': { compat: { supportsStrictTools: true } } } } } }),
     );
     assert.equal(runCli(updateArgs(framework, home), cliEnv(home)).code, 0);
     const written = JSON.parse(fs.readFileSync(target, 'utf8'));
-    assert.equal(written.providers.openai.apiKey, 'mine');
+    assert.equal(written.providers.openai.baseUrl, 'mine');
     // The user's own value for the same key is never replaced.
     assert.equal(written.providers['github-copilot'].modelOverrides['claude-haiku-5.5'].compat.supportsStrictTools, true);
   } finally {
