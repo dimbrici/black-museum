@@ -8,8 +8,8 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import test from 'node:test';
-import { defaultFramework, defaultRemote, packageRoot, parseArgs } from '../cli.ts';
-import { REPO_ROOT, cleanup, cliEnv, git, runCli, tempDir } from './fixture.ts';
+import { defaultFramework, packageRoot, parseArgs } from '../cli.ts';
+import { REPO_ROOT, cleanup, cliEnv, runCli, tempDir } from './fixture.ts';
 
 function writeJson(file: string, value: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -61,77 +61,6 @@ test('parseArgs: --framework beats BM_FRAMEWORK, which beats the package root', 
   } finally {
     if (saved === undefined) delete process.env.BM_FRAMEWORK;
     else process.env.BM_FRAMEWORK = saved;
-  }
-});
-
-test('defaultRemote: a non-git package uses the repository field (object form)', () => {
-  const dir = tempDir('remote-object');
-  try {
-    writeJson(path.join(dir, 'package.json'), {
-      name: '@dimbrici/bm',
-      repository: { type: 'git', url: 'git+https://example.com/a/b.git' },
-    });
-    const found = defaultRemote(dir);
-    assert.ok(found !== null);
-    assert.equal(found.url, 'https://example.com/a/b.git');
-    assert.ok(found.source.includes('repository'), found.source);
-  } finally {
-    cleanup(dir);
-  }
-});
-
-test('defaultRemote: a non-git package uses the repository field (string form)', () => {
-  const dir = tempDir('remote-string');
-  try {
-    writeJson(path.join(dir, 'package.json'), {
-      name: '@dimbrici/bm',
-      repository: 'https://example.com/c.git',
-    });
-    assert.equal(defaultRemote(dir)?.url, 'https://example.com/c.git');
-  } finally {
-    cleanup(dir);
-  }
-});
-
-test('defaultRemote: a git checkout without an origin returns null, not the repository field', () => {
-  const dir = tempDir('remote-checkout');
-  try {
-    writeJson(path.join(dir, 'package.json'), {
-      name: '@dimbrici/bm',
-      repository: { type: 'git', url: 'git+https://example.com/a/b.git' },
-    });
-    git(['init', '--quiet', '--initial-branch=main'], dir);
-    assert.equal(defaultRemote(dir), null);
-  } finally {
-    cleanup(dir);
-  }
-});
-
-test('defaultRemote: a git checkout with an origin uses that origin', () => {
-  const dir = tempDir('remote-origin');
-  try {
-    writeJson(path.join(dir, 'package.json'), {
-      name: '@dimbrici/bm',
-      repository: { type: 'git', url: 'git+https://example.com/a/b.git' },
-    });
-    git(['init', '--quiet', '--initial-branch=main'], dir);
-    git(['remote', 'add', 'origin', 'https://example.com/origin.git'], dir);
-    const found = defaultRemote(dir);
-    assert.ok(found !== null);
-    assert.equal(found.url, 'https://example.com/origin.git');
-    assert.ok(found.source.startsWith('origin of '), found.source);
-  } finally {
-    cleanup(dir);
-  }
-});
-
-test('defaultRemote: a non-git package without a repository field returns null', () => {
-  const dir = tempDir('remote-none');
-  try {
-    writeJson(path.join(dir, 'package.json'), { name: '@dimbrici/bm', version: '1.0.0' });
-    assert.equal(defaultRemote(dir), null);
-  } finally {
-    cleanup(dir);
   }
 });
 

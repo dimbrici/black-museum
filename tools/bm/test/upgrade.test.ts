@@ -487,7 +487,7 @@ test('runUpgrade executes npm i -g in the exact prefix and verifies the upgraded
     ]);
     const text = lines.join('\n');
     assert.match(text, /upgrade: upgrade complete 0\.1\.0 -> 0\.2\.0 \(bbbbbbbbbbbb\)/);
-    assert.match(text, /bm diff.*bm init/);
+    assert.match(text, /repositories follow it through their links/);
   } finally {
     cleanup(root);
   }

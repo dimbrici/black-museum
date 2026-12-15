@@ -6,16 +6,16 @@ It separates proposing, editing, reviewing, and approving across independent rol
 
 ## Quickstart
 
-Install the `bm` CLI from the latest GitHub Release and place the framework files into a repository:
+Install the `bm` CLI from the latest GitHub Release. The install sets the machine up once: the framework in `~/.pi/agent/orch`, the pi extensions, [pi-meter](https://github.com/dimbrici/pi-meter) and the provider overrides in `~/.pi/agent/models.json`. Then point each repository at it:
 
 ```bash
 npm i -g https://github.com/dimbrici/black-museum/releases/latest/download/bm.tgz
 
 cd your-project
-bm init          # installs roles, skills, helpers, and seeds models.yaml under .planning/orch/
-bm check         # verifies installed files match the recorded commit
-bm diff          # previews updates before running `bm init` again
-bm upgrade       # upgrades the global `bm` CLI and its bundled framework payload
+bm init          # links .planning/orch/ to the machine setup, seeds models.yaml, updates .gitignore
+bm check         # reports anything missing on the machine or in this repository
+bm update        # refreshes the machine setup (run it if npm skipped install scripts)
+bm upgrade       # upgrades the global `bm` CLI; the new version sets the machine up again
 ```
 
 One-off use without installing globally:
@@ -24,7 +24,7 @@ One-off use without installing globally:
 npx -y https://github.com/dimbrici/black-museum/releases/latest/download/bm.tgz init
 ```
 
-After `bm init`, edit `.planning/orch/roles/models.yaml` with your provider/model assignments (keeping `implementation` and `reviewer` on different model families). For version pinning, offline resolution, machine-home installs (`bm install --allow-extensions-root`), and troubleshooting, see [docs/installation.md](docs/installation.md).
+After `bm init`, edit `.planning/orch/roles/models.yaml` with your provider/model assignments (keeping `implementation` and `reviewer` on different model families). For version pinning, what the install sets up, and troubleshooting, see [docs/installation.md](docs/installation.md).
 
 ## How it fits together
 
@@ -81,10 +81,10 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 
 ## Requirements
 
-- **`bm` CLI**: Node.js `>= 22` and npm (no git checkout or git binary required for installed `init`, `check`, or `diff`).
+- **`bm` CLI**: Node.js `>= 22` and npm (no git checkout or git binary required for installed `update`, `init`, or `check`).
 - **Running the automated orchestration loop**: Pi, Herdr, Git, Bash, Python 3 with PyYAML (for `routing_lookup.py`), and configured model providers in `models.yaml`.
 - **Optional**: Local SearXNG service for `pi-extensions/web_search.ts` (offline coordination does not require it).
-- **Optional**: [pi-meter](https://github.com/dimbrici/pi-meter) records what each pi session costs. `bm install --allow-extensions-root` installs it unless you pass `--without meter` ([details](docs/installation.md#optional-pi-packages)).
+- **Optional**: [pi-meter](https://github.com/dimbrici/pi-meter) records what each pi session costs. `bm update` installs it unless you pass `--without meter` ([details](docs/installation.md#optional-pi-packages)).
 
 ## Documentation
 

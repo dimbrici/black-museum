@@ -1,4 +1,4 @@
-// The optional pi packages `bm install` adds beside the framework. They are declared
+// The optional pi packages `bm update` adds beside the framework. They are declared
 // in the `bm.piPackages` table of this package's package.json and chosen with --with
 // and --without. pi does the installing, into its own settings: this module only
 // decides what to ask it for, and remembers the choices a caller made by hand.
@@ -102,21 +102,13 @@ export type PackageRun = {
   flags: Flags;
   home: string;
   project: string;
-  authorised: boolean;
   sink: (line: string) => void;
 };
 
-// Extensions are code pi runs, so packages need the same authority as the
-// extensions root. Throws BmError when pi is missing or an install fails.
-export function installPackages({ packages, flags, home, project, authorised, sink }: PackageRun): void {
+// Throws BmError when pi is missing or an install fails.
+export function installPackages({ packages, flags, home, project, sink }: PackageRun): void {
   const saved = readChoices(home);
   const { steps, choices } = planPackages(packages, saved, flags);
-  if (!authorised) {
-    for (const step of steps) {
-      if (step.action === 'install') sink(`deferred: package ${step.name} (needs --allow-extensions-root)`);
-    }
-    return;
-  }
   if (flags.with.length + flags.without.length > 0) saveChoices(home, project, choices);
   if (steps.some((step) => step.action !== 'skip') && whichBinary('pi', process.env) === null) {
     throw new BmError('prerequisite', 'pi is not on PATH, so no pi package was installed or removed');
