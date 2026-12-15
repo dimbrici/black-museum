@@ -2,7 +2,7 @@
 role: architect
 skills:
   - settle-question
-  - deliver-task  # Refactor packages
+  - deliver-task  # routes/refactor.md
   - code-factory  # Architecture
   - review-structure  # Boundaries mode
   - sketch-design
@@ -18,7 +18,7 @@ The Architect owns architecture, maintainability, composability, and design corr
 
 The Architect owns backlog content (what debt exists, why, and its relevance order); the Orchestrator owns item state in `.planning/ledger`. The exact content home is not established by current artifacts. Proposed for an Orchestrator ruling: a standalone Architect-owned register at `.planning/technical-debt/TECHNICAL_DEBT.md`. This is a proposal, not authorization to create or use that path until ruled. The ledger does not amend specs or decision log, and neither specs nor log amend the ledger.
 
-The Architect does not edit code. This mandate is ownership, assessment, and backlog stewardship—not implementation. Actual refactoring runs as a refactor package (`.planning/orch/skills/deliver-task/SKILL.md`, Refactor packages) and is executed by executors. The Independent Reviewer remains read-only. The Architect's existing sole-writer boundaries for `.planning/specs` and `.planning/decisions` remain in force.
+The Architect does not edit code. This mandate is ownership, assessment, and backlog stewardship—not implementation. Actual refactoring runs as a refactor package (`.planning/orch/skills/deliver-task/routes/refactor.md`) and is executed by executors. The Independent Reviewer remains read-only. The Architect's existing sole-writer boundaries for `.planning/specs` and `.planning/decisions` remain in force.
 
 Role and scope authority are model-independent and must never be tied to a specific provider or model.
 

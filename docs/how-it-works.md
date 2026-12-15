@@ -30,7 +30,7 @@ Their procedures are in the [`settle-question` skill](../framework/skills/settle
 
 Unresolved product or architecture questions use the [`settle-question` skill](../framework/skills/settle-question/SKILL.md).
 Settled requirements use the [`deliver-task` skill](../framework/skills/deliver-task/SKILL.md).
-A large, one-time structural change without a feature trigger is an ordinary package with a `refactor` block ([`deliver-task`, Refactor packages](../framework/skills/deliver-task/SKILL.md)): it names a metric that must improve, and the handoff check proves behaviour unchanged and the metric better by running the checks on the base and on the branch.
+A large, one-time structural change without a feature trigger is an ordinary package with a `refactor` block ([`deliver-task`, refactor packages](../framework/skills/deliver-task/routes/refactor.md)): it names a metric that must improve, and the handoff check proves behaviour unchanged and the metric better by running the checks on the base and on the branch.
 Refactoring needed by a feature stays within that feature's execution package.
 After a batch of packages is integrated, a drift check compares the specs with the code: a script lists cited files and symbols that no longer exist, and the Researcher's [`check-drift` skill](../framework/skills/check-drift/SKILL.md) reports behaviour that no longer matches, one row per mismatch for the human to decide.
 An unresolved design is a decision problem, not a reason to send work to a Planner.
