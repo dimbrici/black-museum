@@ -145,7 +145,7 @@ repos:
         additional_dependencies: [pytest==9.2.0, pyyaml==6.0.4]
         pass_filenames: false
         stages: [pre-push, manual]
-        entry: pytest -q -p no:cacheprovider framework/helpers/tests framework/skills/sketch-design/tests framework/skills/explore-feature/tests
+        entry: pytest -q -p no:cacheprovider framework/helpers/tests framework/skills/sketch-design/tests framework/skills/explore-feature/tests tools/trace-import/tests
 
       # Branch names start with a Conventional Commit type (feat/, fix/, ...). At the
       # pre-commit stage this checks the current branch; at the pre-push stage, the
