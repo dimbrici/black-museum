@@ -10,9 +10,9 @@ metadata:
 Settled work only. Unsettled questions go to decision work first.
 Control-plane invariants (authorization, risk; routing stays with the Orchestrator) live in the `house-rules` skill (`.planning/orch/skills/house-rules/SKILL.md`).
 This skill defines the Architect's work with the Planner and execution packages.
-A standalone refactor is an ordinary package with a `refactor` block (Refactor packages, below).
+A standalone refactor is an ordinary package with a `refactor` block (`routes/refactor.md`).
 
-This lifecycle is the high-risk route (`house-rules`, Classify and route, Delivery route); the medium-risk route uses parts of it. `orch_dispatch` reports each package's route, and the Orchestrator records it in the ledger with the `IMPLEMENTING` section. Low-risk work skips review: one worker does the task (or the Orchestrator does it itself on the fast track, `house-rules`, Delivery route), and it goes from `IMPLEMENTING` straight to `ACCEPTED` once the tests and repository checks named in its report have passed and `orch_check_handoff` says ready, which includes the report's Spec coverage section (Briefs). The ledger links that report as the evidence. Medium-risk work gets one checked review (Review) and at most one fix cycle; it never enters the RC criteria or a second cycle.
+This lifecycle is the high-risk route (`house-rules`, Classify and route, Delivery route); the medium-risk route uses parts of it. `orch_dispatch` reports each package's route, and the Orchestrator records it in the ledger with the `IMPLEMENTING` section. Low-risk work skips review: one worker does the task (or the Orchestrator does it itself on the fast track, `house-rules`, Delivery route), and it goes from `IMPLEMENTING` straight to `ACCEPTED` once the tests and repository checks named in its report have passed and `orch_check_handoff` says ready, which includes the report's Spec coverage section (Briefs). The ledger links that report as the evidence. Medium-risk work gets one checked review (`routes/review-and-fix.md`) and at most one fix cycle; it never enters the RC criteria or a second cycle.
 
 ## Plan
 
@@ -54,46 +54,7 @@ Briefs stay concise: commands may be chosen within the authorized scope and reco
 
 ## Start
 
-### High-risk plan check
-
-On the high-risk route nothing is implemented until the plan has been checked. First, code: `orch_dispatch` refuses the implementation dispatch when an owned path's directory, a protected path, a check command or a `regression_test` command does not exist. Then a fresh reviewer reads the plan back: dispatch the reviewer role with the package id and `readback`. It writes, in about ten lines, what will be built and what done looks like, lists each mismatch with the code, and ends with `READBACK_COMPLETE: <ID> RESULT=<MATCH|MISMATCH>`. The Orchestrator compares that with the package objective. When both agree and the result is MATCH, it appends a `## Plan checked` ledger section with `result: match` and the read-back path; the implementation dispatch is refused until the last such section says so. A mismatch or a failed check goes back to whoever wrote the package, and a corrected contract is a new package (Briefs, Defective packages). Fix cycles skip the plan check.
-
-### Worktree-isolated execution
-
-Migration-style streams that must not disturb a live or in-flight workstream run one Git worktree per acceptance package, under a stated path, branched from a human-authorized checkpoint commit, with scope limited to listed paths. The Orchestrator authorizes and dispatches this worktree-per-package execution within the human-authorized Git boundary; `orch_dispatch` creates the worktree and the package branch (from `base`) when it starts an implementation worker, records the path in the package file, and starts the worker's tab there; the worker only commits on that branch. Worktrees are separate checkouts and never touch live systems or in-flight runs. Except on the low-risk fast track, the Orchestrator never creates, disposes, or switches worktrees, and never performs Git mutations by hand. Merge-back is the package's **closing step**, never an independent assignment: it runs through `orch_merge_back` after the package is `ACCEPTED`, in the recorded order (main document, Guardrails). Worktree creation and merge-back are Git actions: separate explicit authorization, per the main document — which step 11's `auto` mode may supply **in advance** for a stated scope.
-
-### Self-containment acceptance (promotion streams)
-
-When a package promotes code into a new root, acceptance additionally requires: a clean scan showing zero outward references to the old location, including in comments; every import resolving entirely inside the new root; and the full test battery green from a clean checkout of the new root alone.
-
-### Research boundary
-
-Findings that require repository code or live/cluster/network action become execution packages; research never edits code and never substitutes for a package. A research brief attached as context to a plan does not settle scope and never lowers the acceptance bar.
-
-## Review
-
-**Step 5. Dispatch one fresh Independent Reviewer**, for the package (independence: main document), using the reviewer route current at dispatch time, not an assumed permanent model. Dispatch it with the package id; when it completes, `orch_check_review` must say the tree is unchanged before the verdict counts; pass it the review file, and an unchanged tree records the verdict (PASS or FAIL) at the branch head.
-
-**Steps 6 and 7. Reviewer authority and the simplicity bar.** What a reviewer may block on, the simplicity and maintainability bar, the evidence rules, the finding classes and the review file are worker text in `fragments/review.md`, with the RC1–RC12 criteria for risk tier HIGH in `fragments/review-full.md`. On the medium-risk route the reviewer follows `fragments/review-checked.md` instead: findings only, each with a reproduction, or OK. The Orchestrator judges a review against them, from the review file alone. "Step-7 findings" in this skill and the others mean findings that meet the simplicity bar there: concrete code evidence, a tangible cost, and a materially simpler alternative.
-
-**Step 8. Insufficient verdicts.** A reviewer that cannot reach a reliable verdict reports `REVIEW_INSUFFICIENT` and stops. The Orchestrator may then make one replacement assignment only if it stays within an existing route. Any change of route, provider, or model family is a routing change for the human. `REVIEW_INSUFFICIENT` is never a refusal on routing, model, provider, or family grounds. A rejected brief returns with the Executor's `BRIEF_REJECTED` and follows Briefs, Defective packages, not a correction cycle. Spec doubt goes to the Planner spec-doubt session; a genuinely new decision goes to the Question Pool. A rejected brief is never a `HANDOFF_FAILED`, never silently substituted.
-
-## Fix
-
-**Step 9. Corrections (bounded revision loop).** A FAIL caused by a correctable same-scope mistake with no design or scope change enters a bounded revision loop the Orchestrator runs **without human involvement**:
-
-- **Evidence gate, not an assurance.** Before any cycle the Orchestrator records a reproduction of each blocking finding: the exact command and its output, the failing test, a hash or diff, or the concrete `path:line` relationship. A finding with no recorded reproduction is not actionable and triggers no revision. The gate leaves an artifact, not a claim — this is the primary control against acting on a false positive.
-- **Only objective findings may start a cycle:** a failing test, a violated invariant, a scope or authorization violation, a missing required evidence item, or a step-7 complexity finding that already meets the evidence bar. Taste, style preference, and "I would have written it differently" are recorded as NON-BLOCKING and never trigger a cycle.
-- **Deterministic evidence first.** Machine-checkable proof (test result, hash, diff, scope check) is required wherever it exists. LLM judgment is used only for genuinely subjective calls, which default to non-blocking.
-- One cycle = one fresh implementation assignment fixing only the recorded blocking findings, dispatched with the package id and the findings path (Briefs, Corrections), followed by a re-run of each recorded reproduction. A fresh independent review per Review above follows only when the risk is HIGH or a finding could not be reproduced mechanically; otherwise the passing reproductions plus the repository checks are the final check.
-- **No test weakening.** A revision may never delete, skip, or relax a test, assertion, or invariant to make a failure disappear. The handoff check refuses deleted tests, new skip or focus markers, and lost assertions outside `tests_may_change`; a test change it lets through is still a review concern.
-- The loop is capped at **three revision cycles per package**: each cycle is a `## Fix cycle <n>` ledger section, and `ledger_update` refuses a fourth. The cap is a safety bound, not a target.
-- A revision addresses only the recorded blocking findings and their direct consequences; it never widens scope. NON-BLOCKING findings are recorded, not fixed in the loop.
-- Reviewer and coder never talk directly or form a standing pair. Reviewer authority is Review, step 6 above; every cycle is a normal Orchestrator dispatch and is audited like any other.
-- **Escalate to the human, and loop no further**, when: the cap is reached; the same blocking finding survives a cycle (no progress); coder and reviewer disagree on a finding; the fix needs a design or scope change; newly exposed ambiguity appears; or the next step is irreversible (merge, ledger, live action).
-- **Record the stop reason** for every loop exit as a `## Loop stopped` section with `reason: completed | max_cycles | no_progress | disagreement | scope_change | escalated`. `ledger_update` refuses the next state section after a fix loop until it exists, so a stall is visible rather than averaged away.
-
-Repeated failure, a design/scope change, or newly exposed ambiguity escalates to the Orchestrator and, when needed, planner rework or the human.
+The route decides what else you read. **Medium or high risk:** `routes/review-and-fix.md` (review and the fix loop). **High risk:** also `routes/high-risk.md` (plan check, worktree-isolated execution, self-containment acceptance, research boundary). **Drift check:** `routes/drift.md`. **A package with a `refactor` block:** `routes/refactor.md`. Low-risk work needs none of them. Paths are relative to this skill's folder, `.planning/orch/skills/deliver-task/`.
 
 ## Finish
 
@@ -110,16 +71,6 @@ Repeated failure, a design/scope change, or newly exposed ambiguity escalates to
 - **delivered as a pull request a human learns from.** Where a package ships as a PR, its title and body are written with `write-pr` (named by id; never assumed auto-discovered). The body carries the reasoning the diff cannot show — why this way, what was rejected, how a reviewer checks it — in plain words with every term of art defined where it first appears. Nothing in the title, body, commit message, or trailers states or implies what tool or model produced the change: a PR is read as the work of the people accountable for it.
 - **verified by `orch_merge_back`**: the owned paths are confirmed as the branch's delta, the checks run before and after, a check that passed before and fails after aborts the merge, and a conflict aborts it and goes back to the package's executor, never resolved by discarding a side.
 - **expected to be a no-op for the acceptance bar.** A successful merge proves the tree still builds; it never substitutes for the package's review, and a green post-merge run cannot rescue a FAILed review.
-
-## Drift check
-
-Specs in `.planning/specs` stay true only if someone compares them with the code after packages land. Run a drift check when a batch of packages reaches `INTEGRATED`, and whenever the human asks for one.
-
-1. **References, in code.** Run `orch_check_spec_refs`. It lists every file path and symbol a spec cites that no longer exists, and writes the list to `.planning/drift/<YYYY-MM-DD>-refs.md`.
-2. **Behaviour, by the Researcher.** Dispatch one fresh Researcher with `check-drift` and a short brief: the drift id `DRIFT-<YYYY-MM-DD>`, the report path `.planning/drift/<YYYY-MM-DD>.md`, the reference list, and the spec sections in scope (the `specs` of the batch's packages, or all of `.planning/specs` when the human asked for a full check). It answers with `DRIFT_REPORT_READY`.
-3. **The human decides each row.** Present the missing references and the mismatch rows. For each row the human says which side is wrong. A wrong spec becomes a Question Pool item (`settle-question`); wrong code becomes a package here; a row that is not drift needs nothing. Record each call in the ledger under the drift id, in a `## Decided` section with one line per row: `D1: spec -> <item id>`, `D2: code -> <package id>`, `D3: none`.
-
-The drift check never edits a spec or the code. Rows the human has not decided stay open; name them in the next drift check's brief.
 
 ## States and task ledger
 
@@ -155,14 +106,3 @@ TASK_CONTRACT_READY: <ID> ARTIFACT=<path>
 ```
 
 The marker line is the first line of the Planner's final message, followed by a short summary pointing to the artifact; the Orchestrator receives that message when the turn ends. If the Planner is blocked or has a question, it ends the turn with a final message that says so; it never stops silently.
-
-## Refactor packages
-
-A standalone refactor (a structural change with no new behaviour, not part of a feature) is an ordinary package with a `refactor` block. It follows this lifecycle, on the route its risk and size choose like any other package; size alone does not make it HIGH.
-
-- **Entry.** `review-structure` (discover mode, boundaries mode when the change crosses packages, layers or ownership) diagnoses the target, and the complexity gate in `code-factory` (`references/anti-overengineering.md`) may reject the plan. The human authorizes the owned paths before any edit. A backlog entry is not authorization.
-- **Contract.** The `refactor` block names one `metric` that must improve, the `measure` command that prints it as a number, its `direction` (`lower` by default), and optional `golden` commands whose output must not change. Use `measure-code` numbers where crapper, dryer and mutator are installed; otherwise a module or edge count from a structure scan. A refactor that cannot name its metric does not start. The diagnosis's not-to-change list becomes `protected_paths`, and the `checks` are the battery that proves behaviour.
-- **Proof.** `orch_check_handoff` runs the battery and the golden commands on the base and on the branch head, and the measure on both: the base must be green, the results must match, and the metric must be strictly better on the head. The reviewer then judges what code cannot: structure changed rather than moved, no scope creep, no abstraction the metric does not pay for.
-- **Failure.** A step that breaks behaviour is reverted to the last green commit, not patched forward. Everything else follows Fix and Finish above.
-
-A refactor that a feature needs stays inside that feature's package and needs no `refactor` block.

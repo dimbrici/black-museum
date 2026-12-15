@@ -5,7 +5,7 @@ Regenerate: `node ~/.pi/agent/skills/reladraw/dist/cli.js workflows-overview.rel
 The layout is computed by the Reladraw engine from placement sentences ("below X", "right of Y"). No coordinates are written by hand.
 
 Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.planning/orch/skills/deliver-task/SKILL.md`,
-**DEC** = `.planning/orch/skills/settle-question/SKILL.md`, **REF** = the Refactor packages section of `.planning/orch/skills/deliver-task/SKILL.md`,
+**DEC** = `.planning/orch/skills/settle-question/SKILL.md`, **REF** = `.planning/orch/skills/deliver-task/routes/refactor.md`,
 **DISPATCH** = `pi-extensions/orch-dispatch.md`, **ROUTE** = `.planning/orch/roles/models.yaml`.
 
 > Note: Line numbers in the tables below (such as `ORCH:48` or `EXEC:88`) are historical pre-port audit receipts from before the workflows and shared rules moved into `house-rules`, `settle-question`, and `deliver-task`. Current canonical rules live under the matching section headings of those skills and `framework/roles/orchestrator.md`.
