@@ -7,6 +7,9 @@ Prints one line per check, "ok|FAIL <name>: <detail>", then "check_report: ready
 (exit 0) or "check_report: not ready (<n> failed)" (exit 1). Exit 2 for usage
 or package-file errors.
 
+On "ready" it records the branch head in .planning/ledger/<ID>.checks.json (checks_record.py),
+which merge_package.py requires.
+
 Checks:
   marker    report exists; first non-empty line starts with
             "IMPLEMENTATION_READY_FOR_REVIEW: <ID>"; no BLOCKED / NOT IMPLEMENTED
@@ -52,6 +55,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_baseline
+import checks_record
 import package_file
 
 USAGE = "usage: check_report.py <repo> <ID> [--re-review] [--no-agent]"
@@ -441,6 +445,9 @@ def main(argv):
     if failed:
         print(f"check_report: not ready ({failed} failed)")
         return 1
+    head = checks_record.branch_head(repo, pkg["branch"])
+    if head:
+        checks_record.record(repo, pkg_id, "handoff", commit=head)
     print("check_report: ready")
     return 0
 

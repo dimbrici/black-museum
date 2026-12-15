@@ -5,6 +5,8 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import checks_record
 
 from pkgtest import (
     BASE_PKG,
@@ -31,6 +33,11 @@ class Env:
 
     def ledger(self, text):
         write(os.path.join(self.repo, ".planning", "ledger", "T1.md"), "# T1\n\n" + text)
+
+    def record(self, kind, **fields):
+        head = checks_record.branch_head(self.repo, "pkg/T1")
+        fields = fields or ({"result": "PASS"} if kind == "review" else {})
+        checks_record.record(self.repo, "T1", kind, commit=head, **fields)
 
     def run_merge(self, *flags):
         return run_script("merge_package.py", self.repo, "T1", *flags)
@@ -60,6 +67,8 @@ def env(tmp_path):
     git(e.repo, "checkout", "-q", "main")
     e.write_pkg()
     e.ledger("## ACCEPTED\n\nreviewed\n\n" + AUTH)
+    write(os.path.join(e.repo, ".planning", "orch", "roles", "models.yaml"), "implementation:\n  size: large\n")
+    e.record("handoff")
     return e
 
 
@@ -172,6 +181,7 @@ def test_unowned_file_in_delta(env):
     write(os.path.join(env.repo, "other", "z.py"), "1\n")
     commit_all(env.repo)
     git(env.repo, "checkout", "-q", "main")
+    env.record("handoff")
     env.assert_refused(3, "other/z.py")
     assert not os.path.exists(os.path.join(env.repo, "src", "a.py"))
 
@@ -239,3 +249,61 @@ def test_dry_run_still_refuses_unauthorized(env):
 def test_usage_and_package_errors(env):
     assert run_script("merge_package.py").returncode == 2
     assert run_script("merge_package.py", env.repo, "T9").returncode == 2
+
+
+def test_no_recorded_handoff_check_is_refused(env):
+    os.remove(checks_record.path(env.repo, "T1"))
+    env.assert_refused(3, "no handoff check recorded")
+
+
+def test_handoff_check_is_stale_after_a_new_commit(env):
+    git(env.repo, "checkout", "-q", "pkg/T1")
+    write(os.path.join(env.repo, "src", "a.py"), "x = 2\n")
+    commit_all(env.repo)
+    git(env.repo, "checkout", "-q", "main")
+    env.assert_refused(3, "no handoff check recorded")
+
+
+def test_ledger_text_cannot_stand_in_for_the_check(env):
+    os.remove(checks_record.path(env.repo, "T1"))
+    env.ledger("## ACCEPTED\n\nhandoff check: ready\nreview: PASS\n\n" + AUTH)
+    env.assert_refused(3, "no handoff check recorded")
+
+
+def medium(env):
+    env.write_pkg()
+    path = os.path.join(env.repo, ".planning", "ledger", "T1.package.yaml")
+    text = open(path).read().replace("risk: LOW", "risk: MEDIUM")
+    write(path, text)
+
+
+def test_medium_risk_needs_a_review_pass(env):
+    medium(env)
+    env.assert_refused(3, "no PASS review is recorded")
+
+
+def test_medium_risk_refuses_a_failed_review(env):
+    medium(env)
+    env.record("review", result="FAIL")
+    env.assert_refused(3, "no PASS review is recorded")
+
+
+def test_medium_risk_merges_with_a_review_pass(env):
+    medium(env)
+    env.record("review")
+    assert env.run_merge().returncode == 0
+
+
+def test_small_model_lifts_low_work_to_a_review(env):
+    write(os.path.join(env.repo, ".planning", "orch", "roles", "models.yaml"), "implementation:\n  size: small\n")
+    env.assert_refused(3, "no PASS review is recorded")
+
+
+def test_unknown_route_refuses(env):
+    os.remove(os.path.join(env.repo, ".planning", "orch", "roles", "models.yaml"))
+    env.assert_refused(3, "cannot tell the route")
+
+
+def test_dry_run_checks_the_gate_too(env):
+    os.remove(checks_record.path(env.repo, "T1"))
+    assert env.run_merge("--dry-run").returncode == 3

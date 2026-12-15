@@ -420,11 +420,11 @@ with the helpers.
 `orch_check_handoff` answers ready or not ready, one line per check: marker, head commit named in
 the report, clean worktree, executor idle or gone, a claim per contract row, every cited spec
 section existing and named in the report's Spec coverage section, only owned paths changed, no
-secrets added.
+secrets added. When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`.
 
 `orch_merge_back` replaces the merge worker. It refuses unless the ledger's last state is
 `ACCEPTED` or `AWAITING_INTEGRATION` and a `## Merge authorized` section holds
-`scope: <branch> -> <base>`. It then checks the main tree is on the base and clean, that the delta
+`scope: <branch> -> <base>`. It also needs the checks' own record (`.planning/ledger/<id>.checks.json`) at the current branch head: a ready handoff check, and for medium and high risk work (from `models.yaml` and the package) a PASS review recorded by `orch_check_review` with `reviewFile`. Ledger prose does not count, and a new commit makes the records stale. It then checks the main tree is on the base and clean, that the delta
 is owned, runs the checks, merges with `--no-ff --no-commit`, runs the checks again, and commits.
 A conflict or a check that passed before and fails after aborts the merge. It never pushes,
 resets, or deletes a branch. Changes under `.planning/` never count as a dirty tree.

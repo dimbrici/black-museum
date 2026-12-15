@@ -1,4 +1,5 @@
 import glob
+import json
 import os
 import re
 import stat
@@ -139,6 +140,20 @@ def test_all_pass(env):
     for name in ("marker", "commit", "clean", "agent", "claims", "specs", "owned", "secrets"):
         assert f"ok {name}:" in res.stdout
     assert "check_report: ready" in res.stdout
+
+
+def test_ready_records_the_branch_head(env):
+    env.write_pkg("executor: t1-exec\n")
+    assert env.run_check().returncode == 0
+    head = git(env.repo, "rev-parse", "pkg/T1").stdout.strip()
+    with open(os.path.join(env.repo, ".planning", "ledger", "T1.checks.json")) as fh:
+        assert json.load(fh) == {"handoff": {"commit": head}}
+
+
+def test_not_ready_records_nothing(env):
+    os.remove(env.report)
+    assert env.run_check().returncode == 1
+    assert not os.path.exists(os.path.join(env.repo, ".planning", "ledger", "T1.checks.json"))
 
 
 def test_marker_missing_file(env):
