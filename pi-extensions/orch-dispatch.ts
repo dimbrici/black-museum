@@ -88,6 +88,7 @@ const MERGE_BACK_RELATIVE = ".planning/orch/roles/merge_package.py";
 const FAMILY_CHECK_RELATIVE = ".planning/orch/roles/check_family.py";
 const REVIEW_SNAPSHOT_RELATIVE = ".planning/orch/roles/review_snapshot.py";
 const BUILD_BRIEF_RELATIVE = ".planning/orch/roles/build_brief.py";
+const PREPARE_WORKTREE_RELATIVE = ".planning/orch/roles/prepare_worktree.py";
 /** The merge runs the package's check battery twice, so it gets a long bound. */
 const MERGE_BACK_MS = 30 * 60_000;
 const RELAY_LIB_RELATIVE = ".planning/orch/relay-lib.sh";
@@ -503,7 +504,7 @@ export default function (pi: ExtensionAPI) {
       ),
       pane: Type.Optional(Type.String({ description: "Existing shell pane; omit to create a tab" })),
       tabLabel: Type.Optional(Type.String({ description: "Tab label when creating a tab" })),
-      tabCwd: Type.Optional(Type.String({ description: "Working directory for the new tab (default session cwd)" })),
+      tabCwd: Type.Optional(Type.String({ description: "Working directory for the new tab (default: the package worktree for an implementation dispatch, else the session cwd)" })),
       workspace: Type.Optional(Type.String({ description: "Workspace for the new tab (default: this orchestrator's own workspace; pass to place the worker elsewhere)" })),
       confirmMs: Type.Optional(Type.Number({ description: `Milliseconds to await turn+model confirmation (default ${DEFAULT_CONFIRM_MS})` })),
     }),
@@ -523,6 +524,16 @@ export default function (pi: ExtensionAPI) {
       const plan = briefPlan(params);
       if ("error" in plan) throw new Error(plan.error);
       const route = await routeFor(pi, cwd, params.role);
+      // An Executor works in its own worktree on the package branch. Dispatch creates it
+      // (the helper is safe to run again, as on a fix cycle) so no worker has to, and the
+      // helper records the path in the package file for the brief and the checks.
+      let workerCwd: string | undefined;
+      if (params.role === "implementation" && params.package) {
+        const prepared = await runHelper(ctx, PREPARE_WORKTREE_RELATIVE, [params.package.trim()]);
+        if (prepared.code !== 0) throw new Error(`refused: ${(prepared.stderr || prepared.stdout).trim() || "worktree setup failed"}`);
+        workerCwd = asJson(prepared.stdout)?.worktree;
+        if (!workerCwd) throw new Error(`prepare_worktree gave no worktree: ${prepared.stdout.trim()}`);
+      }
       let skills: string[];
       let briefPath: string;
       let deliveryRoute: string | undefined;
@@ -616,7 +627,7 @@ export default function (pi: ExtensionAPI) {
           "tab",
           "create",
           "--cwd",
-          params.tabCwd ? absolute(cwd, params.tabCwd) : cwd,
+          params.tabCwd ? absolute(cwd, params.tabCwd) : workerCwd ?? cwd,
           "--label",
           params.tabLabel,
         ];
