@@ -771,7 +771,7 @@ export default function (pi: ExtensionAPI) {
       const lines = [
         `dispatched ${params.agent} role=${params.role} model=${route.provider}/${route.model} (${modelOk}) ` +
           `${deliveryRoute ? `route=${deliveryRoute} (record it in the ledger) ` : ""}pane=${pane}${tab ? ` tab=${tab}` : ""} state=${state}`,
-        `brief ${briefPath} (${briefBytes} bytes); relay ${scriptPath}; the worker's final message must start with ${JSON.stringify(params.marker)}`,
+        `brief ${briefPath} (${briefBytes} bytes); relay ${scriptPath}; it settles when its final message starts with ${JSON.stringify(params.marker)}, else the relay reports turn_ended`,
       ];
       if (promptNote) lines.push(`WARNING: prompt rejected: ${promptNote}`);
       if (retried) lines.push("note: the prompt was resubmitted once");

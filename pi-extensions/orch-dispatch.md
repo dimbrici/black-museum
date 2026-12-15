@@ -186,8 +186,10 @@ A text block plus structured `details`:
 
 ```text
 dispatched t179_architect role=architect model=opencode-go/glm-5.3-flash (ok) pane=wE:p7 tab=wE:t9 state=working
-brief .../T179.brief.md (4210 bytes); relay /tmp/orch/alpha/relay/T179-COMPILE-watch.sh; the worker's final message must start with "SPECS_COMPILED"
+brief .../T179.brief.md (4210 bytes); relay /tmp/orch/alpha/relay/T179-COMPILE-watch.sh; it settles when its final message starts with "SPECS_COMPILED", else the relay reports turn_ended
 ```
+
+The marker is the worker's signal that it finished. If the worker ends its turn without it, nothing hangs: the relay reports `turn_ended` with `EXPECTED_MARKER=... NOT_FOUND`, the saved final message and an excerpt, and keeps watching. `orch_status` reads the real state either way, so the orchestrator can look at the report and decide whether to accept it, ask for the marker, or re-dispatch.
 
 Two lines when all is well, so the orchestrator's context does not grow with every dispatch; the
 skills, thinking level and the rest are in `details`. Warnings are appended only when something is off:
