@@ -1,97 +1,130 @@
 ---
 name: explore-feature
-description: "Explore a feature request that is vague, contested, or consequential before any design commitment: trace current behavior, surface hidden assumptions and unstated requirements, compare viable directions, and state what evidence each claim rests on. Even a routine-sounding request (installable, persisted, configurable, cross-machine) hides packaging, persistence, state, or trust decisions — treat it as consequential. Never answer a question about conventions, standards, other ecosystems, or current external behavior from memory: if the check was not made or it failed, record the blocked route and ask for it. Explicit invocation of this skill is a load signal even when the request sounds trivial. Skip full exploration only for settled requirements and trivial fixes whose claims need no evidence outside the repository."
+description: "Explore a feature request that is vague, contested, or consequential before any design commitment: trace current behavior, surface hidden assumptions and unstated requirements, compare viable directions, and state what evidence each claim rests on. Even a routine-sounding request (installable, persisted, configurable, cross-machine) hides packaging, persistence, state, or trust decisions, so treat it as consequential. Never answer a question about conventions, standards, other ecosystems, or current external behavior from memory: if the check was not made or it failed, record the blocked route and ask for it. Explicit invocation of this skill is a load signal even when the request sounds trivial. Skip full exploration only for settled requirements and trivial fixes whose claims need no evidence outside the repository."
 metadata:
   scope: portable
-  read-only: true # Repository read-only; only the assigned external report path may be written.
+  read-only: true # Repository read-only; only the assigned report path (and the lens files beside it) may be written.
 ---
 
 # Explore Feature
 
-Run **Steps 1–4 in one pass from repository evidence** before asking the human anything; do not turn Steps 1–4 into a multi-turn human interview. Only **Step 5** addresses the human. This skill is self-contained: it loads no other skill and needs none. Apply its own proportionality test (Step 3, Direction A) and founding-day question (Step 3, Direction B). Size depth to the request (**Light**: settled context + one bounded fork; **Moderate**: hidden coupling or two viable designs; **Complex**: cross-cutting boundaries, persistence/packaging/trust, or high blast radius), but answer all 5 steps concisely (`[E05]`: stop adding detail once another pass would not change the direction or candidate list).
+You turn an open feature idea into a short Feature Brief: what the person really needs, what the code and records say today, two directions to choose between, and a recommendation only when the evidence allows one. The brief is advisory. It decides nothing, and the person confirms the direction.
 
-## Authority and guardrails
+## Ground rules
 
-- `[G01]` Advisory only: never silently redefine the human's objective or expand authorized scope; keep any proposed reframe explicit alongside the original request.
-- `[G02]` Only explicit human confirmation confirms a direction; silence is not approval. A confirmation request that goes unanswered leaves the direction pending and the recommendation labeled unconfirmed; silence adds no progress.
-- `[G03]` Noncanonical output: write only the assigned external report path (normally `/tmp/orch/<repo>/reports/`); never write `.planning/specs`, `.planning/decisions`, `.planning/ledger`, or repository files (`[G06]`, `[G12]`). Stop if the report path is missing or inside the repo.
-- `[G04]` Hand unresolved decision candidates to the Orchestrator for the Question Pool; never bypass the pool, assign major/minor triage, or approve architecture.
-- `[G05]` Direction confirmation authorizes Question Pool / Decision Workflow intake only — never implementation, repository edits, Git actions, or Execution Workflow start (`[G14]`).
-- `[G07]` Orchestrated pre-pool exploration runs in a fresh agent that holds the dialogue directly in its own pane and quotes the human's words verbatim in the report; in a standalone interactive Pi session, converse directly with the user.
-- `[G08]`–`[G10]` Never read/expose secrets or `.env` values (`[G08]`), never mutate Git/worktrees (`[G09]`), and never use network, package installs, live clusters, or external systems unless explicitly authorized for this assignment (`[G10]`).
-- `[G11]` Ambitious exploration does not require ambitious implementation: explore broadly when justified, then apply the proportionality test in Step 3 before recommending.
-- `[G13]` State evidence sources (`path:line`, symbol, or full decision/spec record); keep conflicting evidence visible; model recall is unverified context, never decision-grade. `[S01]`–`[S02]` Adapt borrowed methods in plain project language without copying external text or impersonating domain personas.
+- **Your report is the only file you write.** Write the brief at the report path you were given (normally under `/tmp/orch/<repo>/reports/`). Stop if there is no path, or if it is inside the repository. Never write specs, decisions, the ledger, or repository files. Exploration must leave the repository exactly as it found it.
+- **Keep the person's objective.** Never quietly redefine what they asked for or widen the scope. If you think the request should be reframed, put the reframe next to the original request, and let them choose.
+- **Only an explicit yes confirms a direction.** Silence is not approval. An unanswered question leaves the direction pending and the recommendation marked unconfirmed. A confirmed direction opens decision work in the Question Pool. It never authorizes implementation, edits or Git actions.
+- **Quote the person exactly.** Their replies go into the brief word for word. Anything you infer from a reply is labelled as your reading.
+- **Evidence, not memory.** Every load-bearing claim names its source: `path:line`, a symbol, or a decision or spec record. What you remember about other tools or ecosystems is a guess until a check confirms it. If a check failed or was not allowed, write down what you tried and why it failed. Never fill the gap yourself.
+- **Stay inside your authority.** Don't read secrets or `.env` values, don't change Git state or worktrees, and don't use the network, install packages or touch live systems unless this assignment allows it. Unresolved decisions go to the Orchestrator for the Question Pool. You never triage them or approve architecture.
+- **Where you talk.** When the Orchestrator started you, you hold the conversation in your own pane. In a standalone session, you talk to the user directly.
 
-## Five-step spine (Steps 1–4 from repo in one pass; Step 5 with the human)
+## Size decides the process
 
-### Step 1 — Real outcome & hidden scope (Altitude)
+Size the work to the request before you start, and say which size you chose in the brief:
 
-Read the request and settled records (`[E02]`). Separate the **observed problem** from the **requested mechanism**. Ask:
+- **Light:** the context is settled and there is one bounded fork.
+- **Moderate:** there is hidden coupling, or two designs are both viable.
+- **Complex:** the change crosses boundaries, touches persistence, packaging or trust, or would be costly to get wrong.
 
-1. What observable outcome makes this succeed, and what symptom vs root cause is at play?
-2. Which hidden decisions does a routine-sounding word (`installable`, `persisted`, `configurable`, `cross-machine`, `automatic`) smuggle in across packaging, state, migration, or trust?
-3. What constraint in the request is inherited only from today's implementation rather than a real requirement?
+Light and Moderate run Steps 1 to 5 in one pass. Complex adds fresh eyes between the draft and the person (Step 4b). At every size, stop adding detail once another pass would not change the direction or the list of open decisions.
 
-### Step 2 — Ground truth & claim ledger (Depth)
+## Steps
 
-Inspect the codebase and canonical `.planning/specs` + `.planning/decisions` (`[E03]`, `[E04]`). Record every load-bearing claim, convention, or assumption in the **Claim & assumption ledger** with its `Route` (`documented: path:line`, `stated-by-human`, `inferred-from-code: path:line`, or `unverified — <route attempted + why it did not settle>`) and falsifier.
+Each step looks at the request from one angle: altitude (what outcome is really wanted), depth (what is true today), and range (how different the answers could be). Do Steps 1 to 4 from repository evidence in one pass, before asking the person anything. A multi-turn interview wastes their time on questions the code could answer. Only Step 5 talks to them.
 
-- **Hard rule:** If a check was not run or failed (for example `web_search` error, missing file, or unauthorized network), record `unverified — <attempted route + failure>` — never fill the gap from model memory.
-- Borrow at most one external lens (distributed systems, formal invariants, database/state, HCI, reliability, security) when it surfaces a concrete failure mode or check (`[S01]`–`[S02]`).
+### Step 1 (Altitude): Find the real outcome and the hidden scope
 
-### Step 3 — Viable directions: minimal vs ambitious (Range + First Principles)
+The request names a mechanism; the person needs an outcome. Separate the problem they observed from the mechanism they asked for, so you don't build the wrong thing well.
 
-Develop genuinely different options where warranted (never pad fake third options):
+- What observable result means success? Is the request aimed at a symptom or at the cause?
+- Which decisions hide inside routine words like "installable", "persisted", "configurable", "cross-machine" or "automatic": packaging, state, migration, trust?
+- Which constraint in the request only exists because of how the code works today?
 
-- **Direction A — Minimal / evolutionary:** the smallest change that reuses existing boundaries, and it must survive this **proportionality test**: what breaks if the change is smaller, and what each added abstraction or new boundary earns.
-- **Direction B — Ambitious / clean-slate:** start from the **founding-day question** — *if this capability had been a founding requirement of the repo, what boundary or data model would exist today?* — then justify the gap between that answer and today's shape with these closed prompts:
-  1. *10x / adjacent horizon:* Which single boundary choice now prevents a painful rewrite if usage, item count, or environments grow 10x, without building the 10x feature set today?
-  2. *Subtraction check:* Which existing workaround, config knob, or manual ceremony disappears if we solve the root problem instead of bolting onto the current shape?
-- **Mandatory side-by-side & collapse escape hatch:** Always render Direction A and Direction B side by side on scope, touched boundaries, failure modes, reversibility, and what each deletes or avoids. If the clean-slate answer is genuinely identical to the minimal change, write `Direction B: collapses to Direction A because <1-line concrete reason>` — never invent artificial scope just to fill B.
+### Step 2 (Depth): Check the ground truth and fill the claim ledger
 
-### Step 4 — Entry-gated recommendation
+Read the code and the settled records (`.planning/specs`, `.planning/decisions`) so the directions rest on what is true, not on what you assume. Every claim that matters goes in the claim ledger, with its route:
 
-Apply the **entry gate** before naming a recommendation: inspect every row in §2's ledger whose `Impact if wrong` affects the choice between directions. If **any** such row has `Route` starting with `unverified`, **do not recommend a direction** — state `Recommendation withheld — blocked on unverified claim(s): <IDs>` and name the exact check or authorization needed to settle them. Otherwise, recommend the simplest direction that survives the evidence (`[G11]`), pass its proportionality test (why a smaller change fails; why any extra abstraction earns its keep), and state the **strongest case against** the recommendation.
+- `documented: path:line`
+- `stated-by-human`
+- `inferred-from-code: path:line`
+- `unverified: <what you tried, and why it did not settle the claim>`
 
-### Step 5 — Focused human check & Question Pool handoff
+Mark each row `yes` in **Affects choice** when the choice between directions would change if the claim were wrong, otherwise `no`. The gate in Step 4 reads that column, so be honest with it.
 
-Classify every remaining open question as `settled-elsewhere`, `new decision`, or `implementation detail`, and group + impact-order `new decision` items (`[E01]`). Write the external Feature Brief, then present the human a compact summary + **1–3 concrete questions** (blocked routes, reframe check, Direction A vs B choice) and wait for explicit confirmation (`[G02]`). Quote the human's reply **verbatim** in §5 when updating the report (`[G07]`).
+The brief is kept with its Question Pool item once the person confirms it, and later checks look at its unverified rows. Write each row so it makes sense on its own.
 
-## Output template — Feature Brief (5 sections, external report path only)
+If one outside lens (distributed systems, data and state, security, reliability, human factors) surfaces a concrete failure mode or check, use it, in plain words.
 
-```markdown
-# Feature Brief — <feature / assignment ID>
-Report path: <authorized external path> | Status: <pending human review | direction confirmed | withheld — unverified claims>
+### Step 3 (Range and first principles): Lay out two directions
 
-## 1. Real outcome & hidden scope
-- Request (verbatim or cited) vs observed problem: <text + citations>
-- Desired observable outcome & non-goals: <text>
-- Hidden scope / inherited constraints surfaced: <packaging, state, trust, or none>
-- Proposed reframe (if any): <none | rationale + original objective + human status>
+Two real options make the trade-off visible. A padded third option only hides it.
 
-## 2. Ground truth & claim ledger
-- Current repo behavior & settled constraints: <concise findings with `path:line` / decision IDs>
-| ID | Claim / assumption | Route (`documented: path:line` \| `stated-by-human` \| `inferred-from-code: path:line` \| `unverified — <route + failure>`) | Impact if wrong | How to verify / falsify |
-| --- | --- | --- | --- | --- |
+- **Direction A, minimal:** the smallest change that reuses today's boundaries. It must pass the proportionality test: what breaks if the change were smaller, and what each new abstraction or boundary earns.
+- **Direction B, ambitious:** start from the question "if this had been a requirement on day one, what boundary or data model would exist now?" Then ask which single boundary choice avoids a rewrite if usage grows tenfold, without building for that today, and which workaround, setting or manual step would disappear if the root problem were solved.
 
-## 3. Viable directions (side-by-side)
-- **Direction B status:** <distinct clean-slate option | `collapses to Direction A because <1-line reason>`>
-| Dimension | Direction A (Minimal / evolutionary) | Direction B (Ambitious / first-principles) |
+Compare them side by side on scope, touched boundaries, failure modes, reversibility, and what each removes. If B turns out the same as A, write `Direction B: collapses to Direction A because <reason>`. Never invent scope to fill it.
+
+### Step 4: Run the gate, then recommend or withhold
+
+A recommendation that rests on an unchecked claim is a guess with confidence. The gate is code: run `python3 check_gate.py <brief>` with the `check_gate.py` that sits beside this file. It reads your claim ledger and prints `gate: PASS`, or `gate: BLOCKED <IDs>` when a row that affects the choice is unverified. It also flags a brief whose own gate line or recommendation disagrees with the ledger. Copy its result into section 4.
+
+- **BLOCKED:** write `Recommendation withheld: blocked on <IDs>`, and name the exact check or permission that would settle each one.
+- **PASS:** recommend the simplest direction that survives the evidence, show its proportionality test, and give the strongest case against it.
+
+### Step 4b (Complex only): Fresh eyes on the draft
+
+The author of a brief cannot see its own unstated assumptions; a reader with no history can. For a Complex request, before you talk to the person:
+
+1. Pick up to three lenses that matter for this feature: **unneeded scope**, **running cost** (tokens, compute, money), **migration**, **observability**, **user experience**, **long-term upkeep**.
+2. Ask for fresh readers. When orchestrated, end your turn with
+   `FEATURE_BRIEF_DRAFT: <ID> LENSES=<lens>,<lens> REPORT=<path>`. The Orchestrator starts one reader per lens and one read-back reader. Each sees only your brief and the files it cites. In a standalone session, start them as fresh subagents if you can; if you cannot, say so in section 4.
+3. When you are resumed, read their answers beside your report: `<report>.lens-<lens>.md` (one paragraph each) and `<report>.readback.md` (what the reader thinks will be built, what done looks like, and each place the brief was unclear). Fix what they found in the brief, and list in section 4 what each lens changed, or "nothing".
+
+### Step 5: Ask the person, then hand over
+
+Sort the remaining open questions into `settled-elsewhere`, `new decision` and `implementation detail`, and order the new decisions by impact. Finish the brief, then show the person a short summary and one to three concrete questions: a blocked check, a reframe, or A versus B. Wait for an explicit answer and quote it in section 5.
+
+## Feature Brief template
+
+````markdown
+# Feature Brief: <feature or assignment ID>
+Report path: <path> | Size: <Light | Moderate | Complex> | Status: <pending human review | direction confirmed | withheld: unverified claims>
+
+## 1. Real outcome and hidden scope
+- Request (verbatim or cited) and the observed problem:
+- Desired outcome and non-goals:
+- Hidden scope or inherited constraints: <packaging, state, trust, or none>
+- Proposed reframe: <none | the reframe, the original objective, and the person's answer>
+
+## 2. Ground truth and claim ledger
+- Current behaviour and settled constraints: <findings with `path:line` or decision IDs>
+
+| ID | Claim or assumption | Route | Affects choice | Impact if wrong | How to verify |
+| --- | --- | --- | --- | --- | --- |
+| C1 | | `documented: path:line` | yes | | |
+
+## 3. Directions
+- Direction B: <a distinct option | `collapses to Direction A because <reason>`>
+
+| Dimension | Direction A (minimal) | Direction B (ambitious) |
 | --- | --- | --- |
-| Core idea & touched boundaries | | |
-| What it deletes / avoids | | |
-| Failure modes & reversibility | | |
-| Evidence & trade-offs | | |
+| Core idea and touched boundaries | | |
+| What it removes or avoids | | |
+| Failure modes and reversibility | | |
+| Evidence and trade-offs | | |
 
-## 4. Recommendation (entry-gated on §2)
-- **Gate check:** <PASS — zero `unverified` rows affecting direction choice | BLOCKED — `unverified` row(s) <IDs>; recommendation withheld; exact check/authorization needed>
-- **Recommended direction:** <Direction A | Direction B | Withheld>
-- **Proportionality test (Direction A):** <why smaller fails; why any added surface is justified>
-- **Strongest case against this recommendation:** <1–2 lines>
+## 4. Recommendation
+- Gate check: <PASS | BLOCKED (IDs)>, from `check_gate.py`
+- Recommended direction: <Direction A | Direction B | Withheld: what would settle it>
+- Proportionality test:
+- Strongest case against:
+- Fresh eyes (Complex only): <each lens and what it changed; the read-back's unclear points and how they were fixed>
 
-## 5. Human check & Question Pool handoff
-- Questions for the human (1–3 max): <numbered list>
-- Human reply (verbatim when received): <quote or `unanswered — direction remains pending and unconfirmed`>
-- Unresolved candidates (`new decision` | `settled-elsewhere` | `implementation detail`, grouped & impact-ordered): <list/table>
-- Next step: <Question Pool / Decision Workflow for `new decision` items, then Execution Workflow; no automatic execution>
-```
+## 5. Human check and handoff
+- Questions (one to three):
+- Human reply (verbatim): <quote | unanswered: the direction stays pending and unconfirmed>
+- Open decisions, grouped and ordered by impact:
+- Next step: <Question Pool and decision work for new decisions; nothing runs automatically>
+````

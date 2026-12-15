@@ -42,7 +42,7 @@ The `Makefile` wraps the commands, so nobody has to remember paths or flags.
 | `make checks` | `pre-commit run --all-files`, every hook on every file |
 | `make checks-full` | the same, then `--hook-stage pre-push`, which runs the extension suite and the `.github/tests/` suite |
 | `make fix` | the same hooks, which is where the autofix hooks live (whitespace, final newlines, Markdown) |
-| `make test` | `node --test pi-extensions/test/*.test.mjs .github/tests/*.test.mjs` (testing the tracked `framework/helpers/relay-lib.sh`) plus the Python `pytest` suites under `framework/helpers/tests/` and `framework/skills/sketch-design/tests/` (through the `python-tests` hook, so pytest and PyYAML come pinned) |
+| `make test` | `node --test pi-extensions/test/*.test.mjs .github/tests/*.test.mjs` (testing the tracked `framework/helpers/relay-lib.sh`) plus the Python `pytest` suites under `framework/helpers/tests/`, `framework/skills/sketch-design/tests/` and `framework/skills/explore-feature/tests/` (through the `python-tests` hook, so pytest and PyYAML come pinned) |
 | `make hooks` | `pre-commit install` for the pre-commit, commit-msg and pre-push stages |
 
 `make checks` is the default target. The same two pre-commit commands run in CI on every
@@ -66,7 +66,7 @@ pull request, through the upstream `pre-commit/action`.
 | ruff | ruff-pre-commit | Python |
 | repo-privacy | local, inline grep | machine paths, personal email addresses, replaced customer names |
 | repo-tests | local, inline command, pre-push | `node --test` over the extension and `.github/tests/` suites |
-| python-tests | local, `language: python` with pinned `pytest` and `PyYAML`, pre-push | `pytest` over `framework/helpers/tests/` and `framework/skills/sketch-design/tests/` |
+| python-tests | local, `language: python` with pinned `pytest` and `PyYAML`, pre-push | `pytest` over `framework/helpers/tests/`, `framework/skills/sketch-design/tests/` and `framework/skills/explore-feature/tests/` |
 | commit-message-guard | local, `.github/scripts/check-commit-message.sh`, commit-msg | no AI credit lines and no co-author trailer in any casing; the author, committer and signer are not an AI tool or agent |
 | conventional-pre-commit | compilerla/conventional-pre-commit, commit-msg | the commit message follows Conventional Commits |
 | branch-name | local, `.github/scripts/check-branch-name.sh`, pre-commit and pre-push | the branch starts with a Conventional Commit type, such as `feat/` or `fix/` |

@@ -176,7 +176,7 @@ Outcome string triggering full artifact, permission, scope, baseline, and worker
 
 TASK_CONTRACT_READY signals planning; IMPLEMENTATION_READY_FOR_REVIEW, IMPLEMENTATION_BLOCKED, and BRIEF_REJECTED signal implementation outcomes; REVIEW_COMPLETE and REVIEW_INSUFFICIENT signal review outcomes.
 HANDOFF_FAILED signals terminal safe inability. REPORT and ID in examples identify the report location and assignment.
-DECISION_ARTIFACT_READY, CONFORMANCE_COMPLETE, BATCH_PRESENTED, and EVIDENCE_BRIEF_READY signal decision, conformance, batch presentation, and research handoffs. DRIFT_REPORT_READY signals a finished drift report.
+DECISION_ARTIFACT_READY, CONFORMANCE_COMPLETE, BATCH_PRESENTED, and EVIDENCE_BRIEF_READY signal decision, conformance, batch presentation, and research handoffs. DRIFT_REPORT_READY signals a finished drift report. FEATURE_BRIEF_DRAFT pauses a Complex feature exploration for fresh readers, which answer with LENS_COMPLETE and BRIEF_READBACK_COMPLETE.
 
 ### RELAY_EVENT
 

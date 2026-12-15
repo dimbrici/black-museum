@@ -24,4 +24,4 @@ Role and scope authority are model-independent and never refuse work on routing,
 
 ## Markers
 
-Decision handoffs use `DECISION_ARTIFACT_READY: <ID> ARTIFACT=<path>` per `.planning/orch/skills/settle-question/SKILL.md` (Markers), actively prompting the Orchestrator without waiting for a response.
+Decision handoffs use `DECISION_ARTIFACT_READY: <ID> ARTIFACT=<path>` per `.planning/orch/skills/settle-question/SKILL.md` (Markers), actively prompting the Orchestrator without waiting for a response. A Complex feature exploration pauses with `FEATURE_BRIEF_DRAFT` per `explore-feature` (Step 4b) so the Orchestrator can start its fresh readers.

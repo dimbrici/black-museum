@@ -193,5 +193,8 @@ The Architect's proposed debt-register location is not an established record hom
 The advisory [explore-feature skill](../framework/skills/explore-feature/SKILL.md) can prepare a pending report or a human-confirmed direction and unresolved candidates.
 The Orchestrator document routes it: one fresh agent in the existing Interlocutor role holds the conversation as an interim arrangement, and the human types in that agent's pane.
 It grants no implementation or canonical-write authority; human direction confirmation does not supply execution permission.
+A script beside the skill checks the brief's entry gate: no direction is recommended while a claim that affects the choice is unverified.
+For a Complex request, up to three fresh readers look at the draft through one lens each, and one reads it back, before the human sees it.
+A confirmed brief is kept in the ledger with its Question Pool item, so its unverified claims travel with the work.
 Generic exploration input and the per-item Researcher lane do not activate that separate conversation route.
 For source ownership and installed-versus-consumer paths, see [layout](layout.md); definitions remain in the [glossary](glossary.md).

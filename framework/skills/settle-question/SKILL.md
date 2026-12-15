@@ -17,7 +17,7 @@ Open questions enter a QUESTION POOL. The Architect triages each item major or m
 
 ## Funnel
 
-Inputs (documents, exploration, desiderata) open the QUESTION POOL of all decisions needed for specs. Exploration can be produced by the read-only Researcher as one evidence brief per item; the brief is context, never a decision.
+Inputs (documents, exploration, desiderata) open the QUESTION POOL of all decisions needed for specs. Exploration can be produced by the read-only Researcher as one evidence brief per item; the brief is context, never a decision. A feature brief confirmed in pre-pool exploration is kept in the ledger as `<item>-brief.md` and attached to every later brief for that item, so its unverified claims stay visible.
 
 ## Research lane (human-gated, pre-triage)
 
