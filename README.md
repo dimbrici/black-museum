@@ -64,7 +64,7 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | [`refactor-code`](framework/skills/refactor-code/SKILL.md) | Behaviour-preserving refactoring loop with pre-flight checks and pattern catalogue. |
 | [`sketch-design`](framework/skills/sketch-design/SKILL.md) | Component diagrams via external `uml-viewer` (map, what-if proposals, stub sketches, `.metrics/` overlay); holds `md_uml.py` and `ir_to_mermaid.py`. |
 | [`explore-feature`](framework/skills/explore-feature/SKILL.md) | Advisory feature exploration that turns an open idea into a concise brief and decision candidates. |
-| [`write-pr`](framework/skills/write-pr/SKILL.md) | Pull request authoring rules: lead with the problem, plain language, Mermaid structure diff, and zero tool attribution. |
+| [`write-pr`](framework/skills/write-pr/SKILL.md) | Pull request authoring rules: story-first body, design choices with their price, a numbered change map, and zero tool attribution. |
 
 ## The 8 roles
 
