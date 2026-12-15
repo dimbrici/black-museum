@@ -15,7 +15,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { decide, fastTrackOpen } from "./lib/guard.mjs";
+import { decide, fastTrackWhy } from "./lib/guard.mjs";
 
 const ORCHESTRATOR_NAME_RE = /^orchestrator(-[a-z0-9]+)*$/;
 const OPEN_ROUTES = "framework/helpers/open_routes.py";
@@ -41,17 +41,19 @@ export default function (pi: ExtensionAPI) {
     }
   }
 
-  // True only when every open package is low-risk. Any doubt (no helper, no answer, an
-  // unknown route) is false, so the Orchestrator then hands the edit to a worker.
-  async function fastTrack(cwd: string): Promise<boolean> {
+  // Whether every open package is low-risk, and if not, why: the refusal repeats the reason so
+  // the Orchestrator knows what to do. Any doubt (no helper, no answer, an unknown route) closes it.
+  async function fastTrack(cwd: string): Promise<{ open: boolean; why: string }> {
+    const closed = (why: string) => ({ open: false, why });
     const helper = [join(cwd, OPEN_ROUTES_INSTALLED), join(cwd, OPEN_ROUTES)].find((p) => existsSync(p));
-    if (!helper) return false;
+    if (!helper) return closed("the route helper (open_routes.py) is not installed here, so the route cannot be read");
     try {
       const res: any = await pi.exec("python3", [helper, join(cwd, MODELS), cwd], { timeout: 15000 });
-      if (Number(res?.code ?? 1) !== 0) return false;
-      return fastTrackOpen(JSON.parse(String(res.stdout)).open);
+      if (Number(res?.code ?? 1) !== 0) return closed("the route lookup failed, so the fast track is closed");
+      const why = fastTrackWhy(JSON.parse(String(res.stdout)).open);
+      return why === null ? { open: true, why: "" } : closed(why);
     } catch {
-      return false;
+      return closed("the route lookup failed, so the fast track is closed");
     }
   }
 
@@ -61,11 +63,13 @@ export default function (pi: ExtensionAPI) {
     const input = event.input;
     // Only the calls the rule can refuse need the (slower) route lookup.
     const orchestratorCall = role === "orchestrator" && ["edit", "write", "bash"].includes(event.toolName);
+    const track = orchestratorCall ? await fastTrack(ctx.cwd) : { open: false, why: "" };
     const verdict = decide({
       role,
       toolName: event.toolName,
       input,
-      fastTrack: orchestratorCall ? await fastTrack(ctx.cwd) : false,
+      fastTrack: track.open,
+      fastTrackReason: track.why,
     });
     return verdict ?? undefined;
   });
