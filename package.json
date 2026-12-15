@@ -45,6 +45,8 @@
     "framework/helpers/review_snapshot.py",
     "framework/helpers/build_brief.py",
     "framework/helpers/choose_route.py",
+    "framework/helpers/checks_record.py",
+    "framework/helpers/record_review.py",
     "framework/helpers/open_routes.py",
     "framework/helpers/prepare_worktree.py",
     "framework/helpers/check_plan.py",

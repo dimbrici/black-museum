@@ -87,6 +87,7 @@ const SPEC_REFS_RELATIVE = ".planning/orch/roles/check_spec_refs.py";
 const MERGE_BACK_RELATIVE = ".planning/orch/roles/merge_package.py";
 const FAMILY_CHECK_RELATIVE = ".planning/orch/roles/check_family.py";
 const REVIEW_SNAPSHOT_RELATIVE = ".planning/orch/roles/review_snapshot.py";
+const RECORD_REVIEW_RELATIVE = ".planning/orch/roles/record_review.py";
 const BUILD_BRIEF_RELATIVE = ".planning/orch/roles/build_brief.py";
 const PREPARE_WORKTREE_RELATIVE = ".planning/orch/roles/prepare_worktree.py";
 /** The merge runs the package's check battery twice, so it gets a long bound. */
@@ -1158,7 +1159,8 @@ export default function (pi: ExtensionAPI) {
     label: "Merge back",
     description:
       "Merge an accepted package branch into its base in the main tree. Refuses unless the ledger's last state is ACCEPTED " +
-      "or AWAITING_INTEGRATION and a 'Merge authorized' section names 'scope: <branch> -> <base>'. Checks the delta against " +
+      "or AWAITING_INTEGRATION, a 'Merge authorized' section names 'scope: <branch> -> <base>', orch_check_handoff recorded 'ready' at the branch head, " +
+      "and, for medium and high risk work, orch_check_review recorded a PASS review at that head. Checks the delta against " +
       "the owned paths, runs the package checks before and after, aborts on a conflict or a regression, and never pushes.",
     promptSnippet: "Merge an accepted, authorized package branch into its base",
     promptGuidelines: [
@@ -1185,14 +1187,15 @@ export default function (pi: ExtensionAPI) {
     label: "Check review",
     description:
       "After a reviewer finishes, compare the tree with the record orch_dispatch took before the review: HEAD, status, and the " +
-      "hashes of the package's owned files (every file for HIGH risk). Answers unchanged, or lists what moved.",
+      "hashes of the package's owned files (every file for HIGH risk). Answers unchanged, or lists what moved. With reviewFile, an unchanged tree also records the review's verdict, which orch_merge_back requires.",
     promptSnippet: "Prove a reviewer left the tree as it found it",
     promptGuidelines: [
-      "Run orch_check_review when a review completes, before acting on its verdict; a changed tree voids the review.",
+      "Run orch_check_review with reviewFile when a review completes, before acting on its verdict; a changed tree voids the review, and a medium or high risk merge needs the recorded PASS.",
     ],
     parameters: Type.Object({
       id: Type.String({ description: "Package id the review was dispatched with" }),
       relayTask: Type.String({ description: "The relayTask of the review dispatch" }),
+      reviewFile: Type.Optional(Type.String({ description: "The reviewer's review file. When the tree is unchanged, its REVIEW_COMPLETE verdict is recorded; orch_merge_back needs a recorded PASS for medium and high risk work" })),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
       const refusal = await orchestratorOnly(pi);
@@ -1201,9 +1204,18 @@ export default function (pi: ExtensionAPI) {
       if (!existsSync(snapshot)) throw new Error(`no record from before the review: ${snapshot}`);
       const result = await runHelper(ctx, REVIEW_SNAPSHOT_RELATIVE, [params.id, "compare", snapshot]);
       if (result.code === 2) throw new Error((result.stderr || result.stdout).trim() || "review check refused");
+      let text = (result.stdout + result.stderr).trim();
+      let verdict: string | undefined;
+      // The verdict counts only if the reviewer left the tree alone, so it is recorded here, after that proof.
+      if (result.code === 0 && params.reviewFile) {
+        const rec = await runHelper(ctx, RECORD_REVIEW_RELATIVE, [params.id, params.reviewFile]);
+        const line = (rec.stdout + rec.stderr).trim();
+        text += `\n${line}`;
+        if (rec.code === 0) verdict = line.split(" ")[1];
+      }
       return {
-        content: [{ type: "text", text: (result.stdout + result.stderr).trim() }],
-        details: { unchanged: result.code === 0, code: result.code },
+        content: [{ type: "text", text }],
+        details: { unchanged: result.code === 0, code: result.code, verdict },
       };
     },
   });
