@@ -94,7 +94,8 @@ def gate(repo, pkg):
                 "run orch_check_handoff and get 'ready' (a later commit makes the record stale)")
     models = os.path.join(repo, ".planning", "orch", "roles", "models.yaml")
     try:
-        route, reason = choose_route.choose(pkg, choose_route.load_models(models))
+        choose_route.load_models(models)
+        route, reason = choose_route.choose(pkg, repo)
     except choose_route.RouteError as exc:
         return f"cannot tell the route, so cannot tell whether a review is needed: {exc}"
     if route != "low-risk":

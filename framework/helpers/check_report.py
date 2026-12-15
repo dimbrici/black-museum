@@ -40,6 +40,12 @@ Checks:
   baseline  (only when the package has a refactor block) check_baseline.py: the
             checks and golden commands behave the same on base and head, and
             the metric is strictly better on the head
+  gates     (only when the package is on the low-risk route, not already raised by an
+            earlier gate, and the checks above all passed) check_metrics.py: no new CRAP above 10 and no new
+            duplication between base and branch head, measured with `crapper` and `dryer`
+            from PATH. This check never fails the handoff. A failure, or a missing tool,
+            prints a "note gates" line and records the result; choose_route.py then puts the
+            package on the medium-risk route, so merge_package.py requires a review PASS.
   owned     every file changed on branch (base...branch) is owned and not protected
   secrets   no added secret file, no added line holding a secret (file:line only)
   re-review (only with --re-review) the report has an "Addressed findings" heading
@@ -56,7 +62,9 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_baseline
+import check_metrics
 import checks_record
+import choose_route
 import package_file
 
 USAGE = "usage: check_report.py <repo> <ID> [--re-review] [--no-agent]"
@@ -393,6 +401,24 @@ def check_re_review(report_text):
     return False, "report has no 'Addressed findings' heading"
 
 
+def is_low_risk(pkg, repo):
+    try:
+        return choose_route.choose(pkg, repo)[0] == "low-risk"
+    except choose_route.RouteError:
+        return False
+
+
+def check_gates(pkg, repo):
+    """(ok, detail) for the automatic gate; the caller prints a failure as a note."""
+    result, lines = check_metrics.check(pkg, repo)
+    if result == "PASS":
+        return True, "no new CRAP above 10, no new duplication"
+    if result is None:
+        return False, lines[0]
+    reason = lines[0] if result == "UNMEASURED" else f"{len(lines)} new finding(s): " + "; ".join(lines)
+    return False, reason
+
+
 def main(argv):
     flags = {a for a in argv if a.startswith("--")}
     pos = [a for a in argv if not a.startswith("--")]
@@ -438,10 +464,14 @@ def main(argv):
     if "--re-review" in flags:
         results.append(("re-review", check_re_review(report_text)))
 
-    failed = 0
+    failed = sum(not ok for _, (ok, _) in results)
+    if not failed and is_low_risk(pkg, repo):
+        results.append(("gates", check_gates(pkg, repo)))
     for name, (ok, detail) in results:
-        failed += not ok
-        print(f"{'ok' if ok else 'FAIL'} {name}: {detail}")
+        if name == "gates" and not ok:
+            print(f"note gates: {detail}; the package is now medium-risk and needs a review")
+        else:
+            print(f"{'ok' if ok else 'FAIL'} {name}: {detail}")
     if failed:
         print(f"check_report: not ready ({failed} failed)")
         return 1

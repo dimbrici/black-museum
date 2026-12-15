@@ -12,7 +12,8 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { decide, fastTrackWhy } from "./lib/guard.mjs";
@@ -20,6 +21,7 @@ import { decide, fastTrackWhy } from "./lib/guard.mjs";
 const ORCHESTRATOR_NAME_RE = /^orchestrator(-[a-z0-9]+)*$/;
 const OPEN_ROUTES = "framework/helpers/open_routes.py";
 const OPEN_ROUTES_INSTALLED = ".planning/orch/roles/open_routes.py";
+const FAST_TRACK_CHECKS = ".planning/ledger/fast-track.checks.json";
 const MODELS = ".planning/orch/roles/models.yaml";
 
 export default function (pi: ExtensionAPI) {
@@ -58,6 +60,20 @@ export default function (pi: ExtensionAPI) {
     }
   }
 
+  // The tree the index would commit, and the tree the last gate passed. Any error means no pass.
+  function fastTrackGate(cwd: string): { staged: string | null; passed: string | null } {
+    let staged: string | null = null;
+    let passed: string | null = null;
+    try {
+      staged = execFileSync("git", ["write-tree"], { cwd, encoding: "utf8", timeout: 15000, stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+      const gate = JSON.parse(readFileSync(join(cwd, FAST_TRACK_CHECKS), "utf8"))?.gate;
+      if (gate?.result === "PASS" && typeof gate.commit === "string") passed = gate.commit;
+    } catch {
+      // no tree or no readable record: no pass
+    }
+    return { staged, passed };
+  }
+
   pi.on("tool_call", async (event, ctx) => {
     const role = roleOf();
     if (!role) return undefined;
@@ -65,12 +81,14 @@ export default function (pi: ExtensionAPI) {
     // Only the calls the rule can refuse need the (slower) route lookup.
     const orchestratorCall = role === "orchestrator" && ["edit", "write", "bash"].includes(event.toolName);
     const track = orchestratorCall ? await fastTrack(ctx.cwd) : { open: false, why: "" };
+    const gated = track.open && event.toolName === "bash" && /\bcommit\b/.test(String((input as any)?.command ?? ""));
     const verdict = decide({
       role,
       toolName: event.toolName,
       input,
       fastTrack: track.open,
       fastTrackReason: track.why,
+      fastTrackGate: gated ? fastTrackGate(ctx.cwd) : undefined,
     });
     return verdict ?? undefined;
   });

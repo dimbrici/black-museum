@@ -242,7 +242,8 @@ def build(args):
         raise Refuse("; ".join(exc.problems))
     check_flags(args, pkg)
     try:
-        route, reason = choose_route.choose(pkg, choose_route.load_models(os.path.join(args.roles_dir, "models.yaml")))
+        choose_route.load_models(os.path.join(args.roles_dir, "models.yaml"))
+        route, reason = choose_route.choose(pkg, args.repo)
     except choose_route.RouteError as exc:
         raise Refuse(str(exc))
     check_route(args, route)

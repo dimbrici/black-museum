@@ -1,7 +1,7 @@
 # `orch-dispatch.ts` — Orchestrator dispatch tools
 
-One extension, eight tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
-`orch_check_handoff`, `orch_check_spec_refs`, `orch_merge_back`, `orch_check_review`), for starting a worker on the model
+One extension, nine tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
+`orch_check_handoff`, `orch_check_spec_refs`, `orch_merge_back`, `orch_check_review`, `orch_check_gates`), for starting a worker on the model
 and skills its **role** is assigned, watching it, retiring it, keeping the workspace clean, and
 checking, reviewing and merging a package.
 
@@ -419,10 +419,18 @@ with the helpers.
 the report, clean worktree, executor idle or gone, a claim per contract row, every cited spec
 section existing and named in the report's Spec coverage section, only owned paths changed, no
 secrets added. When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`.
+On low-risk work it then runs the automatic gate (`crapper` and `dryer` from PATH, base against
+branch head: no new CRAP above 10, no new duplication). A failed gate, or missing tools, is a
+note, not a failed check: it raises the package to medium risk for good, so a review is needed.
+
+`orch_check_gates` (no parameters) is the same gate for the fast track: it measures what is
+staged in the main tree against `HEAD` and records the result in
+`.planning/ledger/fast-track.checks.json`. The guard allows the Orchestrator's `git commit` on the
+fast track only after a pass for exactly the staged tree.
 
 `orch_merge_back` replaces the merge worker. It refuses unless the ledger's last state is
 `ACCEPTED` or `AWAITING_INTEGRATION` and a `## Merge authorized` section holds
-`scope: <branch> -> <base>`. It also needs the checks' own record (`.planning/ledger/<id>.checks.json`) at the current branch head: a ready handoff check, and for medium and high risk work (from `models.yaml` and the package) a PASS review recorded by `orch_check_review` with `reviewFile`. Ledger prose does not count, and a new commit makes the records stale. It then checks the main tree is on the base and clean, that the delta
+`scope: <branch> -> <base>`. It also needs the checks' own record (`.planning/ledger/<id>.checks.json`) at the current branch head: a ready handoff check, and for medium and high risk work (from the package and its gate record) a PASS review recorded by `orch_check_review` with `reviewFile`; low-risk work the gate raised counts as medium risk. Ledger prose does not count, and a new commit makes the records stale. It then checks the main tree is on the base and clean, that the delta
 is owned, runs the checks, merges with `--no-ff --no-commit`, runs the checks again, and commits.
 A conflict or a check that passed before and fails after aborts the merge. It never pushes,
 resets, or deletes a branch. Changes under `.planning/` never count as a dirty tree.

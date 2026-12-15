@@ -84,6 +84,9 @@ const ROLES_RELATIVE = ".planning/orch/roles";
 const SKILLS_RELATIVE = ".planning/orch/skills";
 const SKILL_RESOLVER_RELATIVE = ".planning/orch/roles/resolve_skills.py";
 const HANDOFF_CHECK_RELATIVE = ".planning/orch/roles/check_report.py";
+const METRICS_CHECK_RELATIVE = ".planning/orch/roles/check_metrics.py";
+/** The gate builds the base and the staged tree and runs crapper and dryer on each. */
+const METRICS_CHECK_MS = 30 * 60_000;
 const SPEC_REFS_RELATIVE = ".planning/orch/roles/check_spec_refs.py";
 const MERGE_BACK_RELATIVE = ".planning/orch/roles/merge_package.py";
 const FAMILY_CHECK_RELATIVE = ".planning/orch/roles/check_family.py";
@@ -1126,6 +1129,28 @@ export default function (pi: ExtensionAPI) {
         content: [{ type: "text", text }],
         details: { ready: result.code === 0, code: result.code, lines: out },
       };
+    },
+  });
+
+  pi.registerTool({
+    name: "orch_check_gates",
+    label: "Check gates",
+    description:
+      "Fast track gate: on the fast track, stage your change and run this before `git commit`. Checks the staged changes against HEAD: " +
+      "no new CRAP above 10 and no new duplication. The guard allows the commit only after a PASS for exactly what is staged. " +
+      "If it fails, do not commit: hand the work to a worker as a medium-risk package.",
+    promptSnippet: "Gate the staged change (CRAP and duplication) before a fast-track commit",
+    promptGuidelines: [
+      "On the fast track, stage the change and run orch_check_gates before every `git commit`; if it fails, do not commit, hand the work to a worker as a medium-risk package.",
+    ],
+    parameters: Type.Object({}),
+    async execute(_id, _params, _signal, _onUpdate, ctx: ExtensionContext) {
+      const refusal = await orchestratorOnly(pi);
+      if (refusal) throw new Error(refusal);
+      const result = await runHelper(ctx, METRICS_CHECK_RELATIVE, ["--tree"], METRICS_CHECK_MS);
+      const text = (result.stdout + result.stderr).trim() || `gate helper exited ${result.code}`;
+      if (result.code === 2) throw new Error(text);
+      return { content: [{ type: "text", text }], details: { passed: result.code === 0, code: result.code } };
     },
   });
 

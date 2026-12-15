@@ -192,6 +192,47 @@ function isGitRead(verb, args) {
   return false;
 }
 
+// `git commit` options that take a value (the next word, unless written --opt=value or -mvalue), and
+// the ones that stage or select files themselves, so the committed tree would not be the gated one.
+const COMMIT_VALUE_LONG = new Set(["--message", "--file", "--reuse-message", "--reedit-message", "--author", "--date", "--cleanup", "--template", "--trailer", "--fixup", "--squash"]);
+const COMMIT_VALUE_SHORT = new Set(["m", "F", "C", "c", "t"]);
+const COMMIT_SELECTING_LONG = new Set(["--all", "--include", "--only", "--amend", "--patch", "--interactive", "--pathspec-from-file", "--pathspec-file-nul"]);
+const COMMIT_SELECTING_SHORT = new Set(["a", "i", "o", "p"]);
+
+/** The option or word of a `git commit` (arguments after the verb) that selects files, or "". */
+function commitSelects(args) {
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (a === "--") return "--";
+    if (a.startsWith("--")) {
+      const name = a.split("=")[0];
+      if (COMMIT_SELECTING_LONG.has(name)) return name;
+      if (COMMIT_VALUE_LONG.has(name) && !a.includes("=")) k++;
+    } else if (a.startsWith("-") && a.length > 1) {
+      for (let j = 1; j < a.length; j++) {
+        if (COMMIT_SELECTING_SHORT.has(a[j])) return `-${a[j]}`;
+        if (COMMIT_VALUE_SHORT.has(a[j])) {
+          if (j === a.length - 1) k++;
+          break;
+        }
+      }
+    } else {
+      return a;
+    }
+  }
+  return "";
+}
+
+/** The arguments (after `commit`) of every `git commit` in the text. */
+function gitCommitArgs(command) {
+  const found = [];
+  walk(command, (words) => {
+    if (!gitVerb(words, ["commit"])) return;
+    found.push(words.slice(words.indexOf("commit") + 1));
+  });
+  return found;
+}
+
 /** Run `visit(words)` on every command in the text, including substitutions and nested shells. */
 function walk(command, visit, depth = 0) {
   if (depth > 8) return;
@@ -273,24 +314,51 @@ function refuseOrchestrator(what, why) {
  * may edit, write and run git itself, except `git push`. On any other route it hands
  * edits and git mutations to a worker.
  */
-function decideOrchestrator({ toolName, input, fastTrack, why }) {
+function decideOrchestrator({ toolName, input, fastTrack, why, fastTrackGate }) {
   const args = input ?? {};
   const handOff = `the orchestrator only does work itself when every open package is low-risk, and ${why || "the fast track is closed"}. ${DO_INSTEAD}`;
   if (toolName === "edit" || toolName === "write") {
+    const path = String(args.path ?? args.file_path ?? "");
+    if (/\.checks\.json$/.test(path)) {
+      return refuseOrchestrator(`\`${toolName}\` on \`${path}\``, "check records are written only by the checks themselves (orch_check_handoff, orch_check_gates, orch_check_review).");
+    }
     return fastTrack ? null : refuseOrchestrator(`\`${toolName}\``, handOff);
   }
   if (toolName === "bash" && typeof args.command === "string") {
     const always = gitMutations(args.command, ORCHESTRATOR_GIT_ALWAYS_REFUSED);
     if (always.length) return refuseOrchestrator(`\`git ${always[0]}\``, "only the human pushes. Finish on your branch, then tell the human its name and that it needs pushing; do not retry.");
-    if (fastTrack) return null;
+    if (fastTrack) return fastTrackCommit(args.command, fastTrackGate);
     const verbs = gitMutations(args.command, ORCHESTRATOR_GIT_REFUSED, true);
     if (verbs.length) return refuseOrchestrator(`\`git ${verbs[0]}\``, handOff);
   }
   return null;
 }
 
+const GATE_NEEDED =
+  "on the fast track a commit needs a passing gate for exactly what is staged: stage the change, run orch_check_gates, " +
+  "then a plain `git commit -m ...`; if the gate fails, hand the work to a worker as a medium-risk package.";
+
+/**
+ * On the fast track a `git commit` is allowed only for exactly the tree the gate passed:
+ * `fastTrackGate` is { staged: tree|null, passed: tree|null }. A commit that stages or selects files
+ * itself, or that shares its command with another index change, would commit a different tree.
+ */
+function fastTrackCommit(command, fastTrackGate) {
+  const commits = gitCommitArgs(command);
+  if (!commits.length) return null;
+  const selected = commits.map(commitSelects).find(Boolean);
+  if (selected) {
+    return refuseOrchestrator("`git commit`", `\`${selected}\` stages or selects files itself, so the committed tree would not be the gated one. ${GATE_NEEDED}`);
+  }
+  if (gitMutations(command, ORCHESTRATOR_GIT_REFUSED.filter((v) => v !== "commit" && v !== "push"), true).length) {
+    return refuseOrchestrator("`git commit`", `it shares a command with another git change, so the committed tree would not be the gated one; run the commit alone. ${GATE_NEEDED}`);
+  }
+  const { staged = null, passed = null } = fastTrackGate ?? {};
+  return staged && staged === passed ? null : refuseOrchestrator("`git commit`", GATE_NEEDED);
+}
+
 /** Allow (null) or refuse ({ block, reason }) one tool call. */
-export function decide({ role, toolName, input, fastTrack = false, fastTrackReason = "" } = {}) {
+export function decide({ role, toolName, input, fastTrack = false, fastTrackReason = "", fastTrackGate } = {}) {
   if (!role) return null;
   const args = input ?? {};
   if (toolName === "read" || toolName === "grep" || toolName === "edit") {
@@ -300,7 +368,7 @@ export function decide({ role, toolName, input, fastTrack = false, fastTrackReas
   if (toolName === "bash" && typeof args.command === "string") {
     const secrets = secretReads(args.command);
     if (secrets.length) return refuseSecret(secrets[0]);
-    if (role === "orchestrator") return decideOrchestrator({ toolName, input, fastTrack, why: fastTrackReason });
+    if (role === "orchestrator") return decideOrchestrator({ toolName, input, fastTrack, why: fastTrackReason, fastTrackGate });
     if (role === "implementation") {
       const verbs = gitMutations(args.command);
       if (verbs.length) {
@@ -313,7 +381,7 @@ export function decide({ role, toolName, input, fastTrack = false, fastTrackReas
       }
     }
   }
-  if (role === "orchestrator") return decideOrchestrator({ toolName, input, fastTrack, why: fastTrackReason });
+  if (role === "orchestrator") return decideOrchestrator({ toolName, input, fastTrack, why: fastTrackReason, fastTrackGate });
   return null;
 }
 

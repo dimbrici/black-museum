@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pkgtest import BASE_PKG, HELPERS_DIR, make_repo, run_script, write
 
 sys.path.insert(0, HELPERS_DIR)
+import checks_record
 import open_routes
 
 LARGE = "implementation:\n  size: large\n"
@@ -45,9 +46,15 @@ def test_routes_of_open_packages(repo):
         "T1": "low-risk", "T2": "medium-risk", "T3": "high-risk"}
 
 
-def test_small_model_lifts_low_work_to_medium(repo):
+def test_small_model_does_not_lift_low_work(repo):
     add(repo, "T1", "LOW")
-    assert open_routes.open_routes(models(repo, SMALL), repo)[0] == {"T1": "medium-risk"}
+    assert open_routes.open_routes(models(repo, SMALL), repo)[0] == {"T1": "low-risk"}
+
+
+def test_failed_gate_lifts_low_work_to_medium(repo):
+    add(repo, "T1", "LOW")
+    checks_record.record_gate(repo, "T1", "abc", "UNMEASURED", [])
+    assert open_routes.open_routes(models(repo, LARGE), repo)[0] == {"T1": "medium-risk"}
 
 
 def test_integrated_package_is_closed(repo):
@@ -70,11 +77,12 @@ def test_cli_prints_json(repo):
     add(repo, "T1", "LOW")
     res = run_script("open_routes.py", models(repo, LARGE), repo)
     assert res.returncode == 0
-    assert json.loads(res.stdout) == {"open": {"T1": "low-risk"}, "why": {"T1": "risk tier LOW on a large implementation model"}}
+    assert json.loads(res.stdout) == {"open": {"T1": "low-risk"}, "why": {"T1": "risk tier LOW"}}
 
 
-def test_the_reason_names_the_small_model_rule(repo):
+def test_the_reason_names_the_gate(repo):
     add(repo, "T1", "LOW")
-    routes, why = open_routes.open_routes(models(repo, SMALL), repo)
+    checks_record.record_gate(repo, "T1", "abc", "FAIL", [])
+    routes, why = open_routes.open_routes(models(repo, LARGE), repo)
     assert routes == {"T1": "medium-risk"}
-    assert why == {"T1": "LOW work on a small implementation model"}
+    assert why == {"T1": "LOW work raised by the automatic gate: FAIL"}

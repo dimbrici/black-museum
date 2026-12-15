@@ -294,9 +294,14 @@ def test_medium_risk_merges_with_a_review_pass(env):
     assert env.run_merge().returncode == 0
 
 
-def test_small_model_lifts_low_work_to_a_review(env):
-    write(os.path.join(env.repo, ".planning", "orch", "roles", "models.yaml"), "implementation:\n  size: small\n")
+def test_failed_gate_lifts_low_work_to_a_review(env):
+    checks_record.record_gate(env.repo, "T1", "abc", "FAIL", ["x"])
     env.assert_refused(3, "no PASS review is recorded")
+
+
+def test_small_model_does_not_lift_low_work(env):
+    write(os.path.join(env.repo, ".planning", "orch", "roles", "models.yaml"), "implementation:\n  size: small\n")
+    assert env.run_merge("--dry-run").returncode == 0
 
 
 def test_unknown_route_refuses(env):

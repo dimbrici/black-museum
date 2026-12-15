@@ -47,7 +47,9 @@ def open_routes(models_path, repo):
         if last_state(os.path.join(ledger, f"{pkg_id}.md")) == "INTEGRATED":
             continue
         try:
-            routes[pkg_id], why[pkg_id] = choose_route.choose(package_file.load(path), models)
+            if models is None:
+                raise choose_route.RouteError("models.yaml cannot be read")
+            routes[pkg_id], why[pkg_id] = choose_route.choose(package_file.load(path), repo)
         except (package_file.PackageError, choose_route.RouteError, AttributeError, TypeError, KeyError) as exc:
             routes[pkg_id], why[pkg_id] = "unknown", f"the package or models.yaml cannot be read ({exc})"
     return routes, why

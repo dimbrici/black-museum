@@ -2,6 +2,9 @@
 // the way pi loads it through jiti (skipped with an UNVERIFIED reason when pi is absent).
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { before, describe, test } from "node:test";
 import { GIT_REFUSED, ORCHESTRATOR_GIT_REFUSED, decide, fastTrackOpen, fastTrackWhy, gitMutations, isSecretPath, secretReads } from "../lib/guard.mjs";
@@ -268,7 +271,7 @@ describe("decide: the orchestrator", () => {
   test("on the fast track the orchestrator edits, commits and merges", () => {
     assert.equal(orch("edit", { path: "src/a.py" }, true), null);
     assert.equal(orch("write", { path: "src/a.py" }, true), null);
-    for (const c of ["git add -A", "git commit -m x", "git merge pkg/T1", "git worktree add ../w"]) {
+    for (const c of ["git add -A", "git merge pkg/T1", "git worktree add ../w"]) {
       assert.equal(orch("bash", bash(c), true), null, c);
     }
   });
@@ -390,4 +393,153 @@ describe("the orchestrator may look with git", () => {
   ]) {
     test(`still refuses ${command}`, () => assert.equal(off(command).block, true));
   }
+});
+
+describe("the fast-track commit gate", () => {
+  const T = "a".repeat(40);
+  const commit = (command, gate = { staged: T, passed: T }, fastTrack = true) =>
+    decide({ role: "orchestrator", toolName: "bash", input: { command }, fastTrack, fastTrackGate: gate });
+
+  test("a plain commit is allowed with a passing gate for exactly what is staged", () => {
+    for (const c of ["git commit -m 'x y'", "git commit --message=x", "git commit -m x -m y", "git commit -F msg.txt",
+      "git commit -s -m x", "git commit --no-verify -m x", "git commit -C HEAD", "git commit -c abc123",
+      "git commit --allow-empty -m x", "git status && git commit -m x"]) {
+      assert.equal(commit(c), null, c);
+    }
+  });
+
+  test("a commit without a pass, with a stale pass or with no staged tree is refused", () => {
+    const text = /on the fast track a commit needs a passing gate for exactly what is staged: stage the change, run orch_check_gates, then a plain `git commit -m \.\.\.`; if the gate fails, hand the work to a worker as a medium-risk package\./;
+    for (const gate of [{ staged: T, passed: null }, { staged: T, passed: "b".repeat(40) }, { staged: null, passed: null }, { staged: null, passed: T }, null]) {
+      const out = commit("git commit -m x", gate);
+      assert.equal(out.block, true, JSON.stringify(gate));
+      assert.match(out.reason, text);
+    }
+  });
+
+  test("a commit that stages or selects files itself is refused even with a pass", () => {
+    for (const c of ["git commit -a -m x", "git commit -am x", "git commit --all -m x", "git commit -i f", "git commit --include f",
+      "git commit -o f", "git commit --only f", "git commit --amend -m x", "git commit --amend --no-edit", "git commit -p",
+      "git commit --patch", "git commit --interactive", "git commit -m x src/a.py", "git commit -m x -- src/a.py",
+      "git commit -sam x", "git commit --pathspec-from-file=list -m x", "git commit --fixup=abc -a"]) {
+      const out = commit(c);
+      assert.equal(out.block, true, c);
+      assert.match(out.reason, /stages or selects files itself/, c);
+    }
+  });
+
+  test("the value of -m and friends is not a pathspec", () => {
+    assert.equal(commit("git commit -m -a"), null);
+    assert.equal(commit("git commit --message --amend"), null);
+  });
+
+  test("a commit chained with a command that changes the index is refused", () => {
+    for (const c of ["git add -A && git commit -m x", "git commit -m x; git rm f", "git restore --staged f && git commit -m x"]) {
+      assert.equal(commit(c).block, true, c);
+    }
+  });
+
+  test("commits inside substitutions and nested shells are checked too", () => {
+    assert.equal(commit("bash -c 'git commit -am x'").block, true);
+    assert.equal(commit("echo $(git commit -a -m x)").block, true);
+    assert.equal(commit("bash -c 'git commit -m x'", { staged: T, passed: null }).block, true);
+  });
+
+  test("other fast-track git commands keep their behaviour", () => {
+    for (const c of ["git add -A", "git merge pkg/T1", "git worktree add ../w", "git status"]) {
+      assert.equal(commit(c, { staged: null, passed: null }), null, c);
+    }
+    assert.equal(commit("git push origin main", { staged: T, passed: T }).block, true);
+  });
+
+  test("off the fast track nothing changes: commits are refused as before", () => {
+    const out = commit("git commit -m x", { staged: T, passed: T }, false);
+    assert.equal(out.block, true);
+    assert.match(out.reason, /every open package is low-risk/);
+    assert.equal(commit("git status", null, false), null);
+  });
+
+  test("workers are unaffected by the gate", () => {
+    assert.equal(decide({ role: "implementation", toolName: "bash", input: { command: "echo hi" }, fastTrack: true }), null);
+  });
+});
+
+describe("guard.ts: the gate state it reads", () => {
+  let hook;
+  let skip;
+  const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
+
+  function repo(passCommit) {
+    const dir = mkdtempSync(join(tmpdir(), "guard-gate-"));
+    git(dir, "init", "-q");
+    writeFileSync(join(dir, "f.txt"), "x\n");
+    git(dir, "add", "f.txt");
+    mkdirSync(join(dir, "framework", "helpers"), { recursive: true });
+    writeFileSync(join(dir, "framework", "helpers", "open_routes.py"), "");
+    if (passCommit !== undefined) {
+      mkdirSync(join(dir, ".planning", "ledger"), { recursive: true });
+      const commit = passCommit === "tree" ? git(dir, "write-tree") : passCommit;
+      writeFileSync(join(dir, ".planning", "ledger", "fast-track.checks.json"), JSON.stringify({ gate: { commit, result: "PASS", findings: [] } }));
+    }
+    return dir;
+  }
+
+  before(async () => {
+    try {
+      const { createJiti } = await import(jitiStaticPath());
+      const jiti = createJiti(import.meta.url, { moduleCache: false });
+      const factory = await jiti.import(join(import.meta.dirname, "..", "guard.ts"), { default: true });
+      const handlers = {};
+      factory({
+        registerFlag: () => {},
+        getFlag: () => "",
+        getSessionName: () => "orchestrator",
+        exec: async () => ({ code: 0, stdout: JSON.stringify({ open: { T1: "low-risk" }, why: {} }), stderr: "" }),
+        on: (event, handler) => (handlers[event] = handler),
+      });
+      hook = handlers.tool_call;
+    } catch (cause) {
+      skip = cause.message;
+    }
+  });
+
+  const call = (dir, command) => hook({ toolName: "bash", input: { command } }, { cwd: dir });
+
+  test("allows a commit when the ledger passes exactly the staged tree", async (t) => {
+    if (!hook) return t.skip(`UNVERIFIED: pi loader not available (${skip})`);
+    assert.equal(await call(repo("tree"), "git commit -m x"), undefined);
+  });
+
+  test("refuses with no record, a stale record or a git error", async (t) => {
+    if (!hook) return t.skip(`UNVERIFIED: pi loader not available (${skip})`);
+    assert.equal((await call(repo(), "git commit -m x")).block, true);
+    assert.equal((await call(repo("c".repeat(40)), "git commit -m x")).block, true);
+    assert.equal((await call(join(tmpdir(), "no-such-dir-guard"), "git commit -m x")).block, true);
+    const dir = repo("tree");
+    writeFileSync(join(dir, "g.txt"), "y\n");
+    git(dir, "add", "g.txt");
+    assert.equal((await call(dir, "git commit -m x")).block, true);
+  });
+
+  test("a record that is not a PASS does not count", async (t) => {
+    if (!hook) return t.skip(`UNVERIFIED: pi loader not available (${skip})`);
+    const dir = repo("tree");
+    const file = join(dir, ".planning", "ledger", "fast-track.checks.json");
+    const rec = JSON.parse(execFileSync("cat", [file], { encoding: "utf8" }));
+    rec.gate.result = "FAIL";
+    writeFileSync(file, JSON.stringify(rec));
+    assert.equal((await call(dir, "git commit -m x")).block, true);
+  });
+});
+
+describe("check records", () => {
+  test("the orchestrator cannot edit or write a checks file, even on the fast track", () => {
+    for (const toolName of ["edit", "write"]) {
+      const res = decide({ role: "orchestrator", toolName, input: { path: ".planning/ledger/fast-track.checks.json" }, fastTrack: true });
+      assert.equal(res?.block, true);
+      assert.match(res.reason, /written only by the checks/);
+    }
+    const ok = decide({ role: "orchestrator", toolName: "write", input: { path: ".planning/ledger/T1.md" }, fastTrack: true });
+    assert.equal(ok, null);
+  });
 });

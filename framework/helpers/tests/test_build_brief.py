@@ -8,6 +8,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from pkgtest import BASE_PKG, HELPERS_DIR, make_repo, run_script, write, write_package
 
+sys.path.insert(0, HELPERS_DIR)
+import checks_record
+
 FRAGMENTS = {
     "implementation.md": "EXEC {{id}} report={{report}}\n",
     "implementation-fix.md": "FIX cycle {{fix_cycle}} findings={{findings}}\n",
@@ -191,7 +194,7 @@ def test_implementation_brief(env):
     assert text.startswith("# Package T1: implementation brief\n")
     for want in (
         "Objective: do the thing",
-        "Risk: LOW\nRoute: low-risk (risk tier LOW on a large implementation model)\nBase: main",
+        "Risk: LOW\nRoute: low-risk (risk tier LOW)\nBase: main",
         "Branch: pkg/T1",
         "## Owned paths\n- src/a.py\n- tests/**",
         "## Protected paths\n- none",
@@ -303,11 +306,20 @@ def test_low_risk_reviewer_refused(env):
     )
 
 
-def test_small_model_low_work_is_medium(env):
+def test_small_model_does_not_lift_low_work(env):
     env.models(size="small")
+    env.refused(
+        "reviewer",
+        expect="package T1 is on the low-risk route, which has no reviewer: accept it on the handoff check",
+        report=os.path.join(env.tmp, "T1-review.md"),
+    )
+
+
+def test_failed_gate_makes_low_work_medium(env):
+    checks_record.record_gate(env.repo, "T1", "abc", "FAIL", ["x"])
     text, info = env.ok("reviewer", report=os.path.join(env.tmp, "T1-review.md"))
     assert info["route"] == "medium-risk"
-    assert "Route: medium-risk (LOW work on a small implementation model)" in text
+    assert "Route: medium-risk (LOW work raised by the automatic gate: FAIL)" in text
     assert "CHECKED T1" in text
 
 
@@ -344,9 +356,9 @@ def test_package_lower_route_refused(env):
     env.refused("implementation", expect="below the computed medium-risk")
 
 
-def test_size_needed_only_for_low(env):
+def test_size_is_not_needed(env):
     env.models(text="reviewer:\n  family: x\n")
-    env.refused("implementation", expect="the implementation route needs size: small or size: large")
+    env.ok("implementation")
     env.pkg(env.report, **MEDIUM)
     env.ok("implementation")
     env.pkg(env.report, **{"risk: LOW": "risk: LOW\nplan: p.md"})

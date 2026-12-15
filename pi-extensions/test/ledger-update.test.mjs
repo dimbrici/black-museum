@@ -405,19 +405,17 @@ report: .planning/ledger/T1-report.md
     const roles = join(root, ".planning", "orch", "roles");
     mkdirSync(roles, { recursive: true });
     const helpers = join(import.meta.dirname, "..", "..", "framework", "helpers");
-    for (const f of ["package_file.py", "choose_route.py"]) copyFileSync(join(helpers, f), join(roles, f));
+    for (const f of ["package_file.py", "choose_route.py", "checks_record.py"]) copyFileSync(join(helpers, f), join(roles, f));
     writeFileSync(join(roles, "models.yaml"), `implementation:\n  size: ${size}\n`);
   }
   const create = () => ledgerUpdate({ cwd: root, operation: "create", file: "T1.package.yaml", body: PACKAGE });
 
-  test("LOW work on a small model is announced as medium-risk, with the reason", () => {
-    install("small");
-    assert.equal(create().route, "medium-risk (LOW work on a small implementation model)");
-  });
-
-  test("LOW work on a large model is low-risk", () => {
-    install("large");
-    assert.match(create().route, /^low-risk/);
+  test("LOW work is announced as low-risk whatever the model size", () => {
+    for (const size of ["small", "large"]) {
+      rmSync(join(root, ".planning"), { recursive: true, force: true });
+      install(size);
+      assert.equal(create().route, "low-risk (risk tier LOW)");
+    }
   });
 
   test("no routing file, no announcement; markdown files never announce", () => {
