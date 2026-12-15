@@ -32,7 +32,12 @@
 //                                 own root without any environment plumbing. This
 //                                 is how a project that already has live state at
 //                                 a legacy path keeps that path.
-//   3. /tmp/orch/<basename(cwd)>  the generic default.
+//   3. $PI_CODING_AGENT_DIR/orch/<basename(cwd)>
+//                                 when pi runs with its own config folder (an isolated
+//                                 trial, a second profile), lane state stays inside
+//                                 that folder instead of a /tmp folder shared by every
+//                                 profile on the machine.
+//   4. /tmp/orch/<basename(cwd)>  the generic default.
 //
 // Per-consumer overrides still win over the shared root, so a single lane can be
 // redirected without moving the others:
@@ -81,7 +86,8 @@ function slug(name) {
 
 /**
  * The state root for the repo at `cwd`.
- * ORCH_HOME wins, then the repo's pin file, then /tmp/orch/<repo-name>.
+ * ORCH_HOME wins, then the repo's pin file, then $PI_CODING_AGENT_DIR/orch/<repo-name>
+ * when pi has its own config folder, then /tmp/orch/<repo-name>.
  * Returns a path only; nothing is created here.
  */
 export function orchHome(cwd = process.cwd(), env = process.env) {
@@ -101,6 +107,8 @@ export function orchHome(cwd = process.cwd(), env = process.env) {
   } catch {
     // An unreadable pin is not worth failing a dispatch over: fall through.
   }
+  const configDir = env?.PI_CODING_AGENT_DIR?.trim();
+  if (configDir) return join(resolve(configDir), "orch", slug(basename(root)));
   return join(ORCH_HOME_BASE, slug(basename(root)));
 }
 

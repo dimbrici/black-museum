@@ -54,6 +54,27 @@ describe("the constants", () => {
   });
 });
 
+describe("an isolated pi config folder keeps the lane state", () => {
+  test("PI_CODING_AGENT_DIR places state under it, per repo", () => {
+    const cfg = join(root, "pi-config");
+    assert.equal(orchHome(bareRepo("lane-iso"), { PI_CODING_AGENT_DIR: cfg }), join(cfg, "orch", "lane-iso"));
+    assert.equal(relayDir(bareRepo("lane-iso"), { PI_CODING_AGENT_DIR: cfg }), join(cfg, "orch", "lane-iso", "relay"));
+  });
+
+  test("ORCH_HOME and the pin file still win over it", () => {
+    const cfg = join(root, "pi-config");
+    assert.equal(orchHome(bareRepo("lane-iso2"), { PI_CODING_AGENT_DIR: cfg, ORCH_HOME: "/tmp/explicit" }), "/tmp/explicit");
+    const pinned = pinnedRepo("lane-iso3", `${join(root, "pinned")}\n`);
+    assert.equal(orchHome(pinned, { PI_CODING_AGENT_DIR: cfg }), join(root, "pinned"));
+  });
+
+  test("an empty or blank value is not a config folder", () => {
+    for (const value of ["", "  "]) {
+      assert.equal(orchHome(bareRepo("lane-iso4"), { PI_CODING_AGENT_DIR: value }), join(ORCH_HOME_BASE, "lane-iso4"));
+    }
+  });
+});
+
 describe("root resolution priority", () => {
   test("ORCH_HOME beats the pin file AND the basename default", () => {
     const pinned = pinnedRepo("lane-a", `${join(root, "pinned-target")}\n`);

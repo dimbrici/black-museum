@@ -89,7 +89,7 @@ directory name, so two projects never share a `/tmp` namespace:
 ```
 
 Resolution order, highest first: `ORCH_HOME` → a one-line
-`.planning/orch/orch-home` pin file in the repo → `/tmp/orch/<basename(cwd)>`.
+`.planning/orch/orch-home` pin file in the repo → `$PI_CODING_AGENT_DIR/orch/<basename(cwd)>` when pi runs with its own config folder (so an isolated trial or second profile keeps its state inside that folder) → `/tmp/orch/<basename(cwd)>`.
 Per-consumer overrides still win over the shared root: `ORCH_RELAY_DIR`,
 `ORCH_EVENTS_DIR`, `RUN_COMMAND_RUNS_DIR`.
 
