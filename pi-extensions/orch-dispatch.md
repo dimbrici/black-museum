@@ -185,19 +185,14 @@ flowchart TD
 A text block plus structured `details`:
 
 ```text
-dispatched t179_architect  role=architect
-  assigned model : opencode-go/glm-5.3-flash  thinking=high
-  session model  : opencode-go/glm-5.3-flash  -> ok
-  pane           : wE:p7   tab=wE:t9
-  brief          : .../T179.brief.md (4210 bytes)
-  prompt         : submitted
-  ready before   : yes
-  state after    : working
-  relay          : /tmp/orch/alpha/relay/T179-COMPILE-watch.sh
-  settle gate    : the worker's final message must start with "SPECS_COMPILED"
+dispatched t179_architect role=architect model=opencode-go/glm-5.3-flash (ok) pane=wE:p7 tab=wE:t9 state=working
+brief .../T179.brief.md (4210 bytes); relay /tmp/orch/alpha/relay/T179-COMPILE-watch.sh; the worker's final message must start with "SPECS_COMPILED"
 ```
 
-Two warnings can be appended:
+Two lines when all is well, so the orchestrator's context does not grow with every dispatch; the
+skills, thinking level and the rest are in `details`. Warnings are appended only when something is off:
+
+- `WARNING: prompt rejected: ...`, `WARNING: the worker did not reach idle before the prompt.`, and a note when the prompt was resubmitted once.
 
 - `WARNING: the live session is NOT on the assigned model. Fix this before trusting
   any output.` (`modelConfirmed` false)
@@ -417,7 +412,7 @@ with the helpers.
 | `orch_check_handoff` | `reReview` | `false` | Also require an "Addressed findings" heading (a correction cycle). |
 | `orch_merge_back` | `dryRun` | `false` | Check every precondition and say what would happen; change nothing. |
 
-`orch_check_handoff` answers ready or not ready, one line per check: marker, head commit named in
+`orch_check_handoff` answers `ready` in one line, or lists only the checks that failed; the full list is in the result's `details`. The checks are: marker, head commit named in
 the report, clean worktree, executor idle or gone, a claim per contract row, every cited spec
 section existing and named in the report's Spec coverage section, only owned paths changed, no
 secrets added.
