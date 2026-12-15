@@ -409,7 +409,7 @@ describe("the fast-track commit gate", () => {
   });
 
   test("a commit without a pass, with a stale pass or with no staged tree is refused", () => {
-    const text = /on the fast track a commit needs a passing gate for exactly what is staged: stage the change, run orch_check_gates, then a plain `git commit -m \.\.\.`; if the gate fails, hand the work to a worker as a medium-risk package\./;
+    const text = /on the fast track a commit needs a passing gate for exactly what is staged: stage the change, run orch_check_gates with the package id, then a plain `git commit -m \.\.\.`; if the gate fails, fix the change and run it again, or hand the work to a worker\./;
     for (const gate of [{ staged: T, passed: null }, { staged: T, passed: "b".repeat(40) }, { staged: null, passed: null }, { staged: null, passed: T }, null]) {
       const out = commit("git commit -m x", gate);
       assert.equal(out.block, true, JSON.stringify(gate));

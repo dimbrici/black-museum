@@ -66,8 +66,8 @@ class Env:
     def run(self, path=None):
         return run_script("check_metrics.py", self.repo, "T1", env={"PATH": path or self.path})
 
-    def gate(self):
-        return checks_record.load(self.repo, "T1")["gate"]
+    def metrics(self):
+        return checks_record.load(self.repo, "T1")["metrics"]
 
 
 @pytest.fixture
@@ -79,41 +79,48 @@ def test_no_new_findings_passes(make):
     env = make((CRAP_OK, NO_DRY), (CRAP_OK, NO_DRY))
     res = env.run()
     assert res.returncode == 0, res.stdout
-    assert res.stdout == "check_metrics: pass\n"
-    assert env.gate() == {"commit": env.head, "result": "PASS", "findings": []}
+    assert res.stdout == "check_metrics: recorded (0 findings)\n"
+    assert checks_record.load(env.repo, "T1") == {
+        "metrics": {"commit": env.head, "result": "MEASURED", "findings": []}
+    }
 
 
-def test_worse_crap_fails(make):
+def test_worse_crap_is_recorded_not_failed(make):
     env = make((CRAP_OK, NO_DRY), (CRAP_BAD, NO_DRY))
     res = env.run()
-    assert res.returncode == 1
+    assert res.returncode == 0
     assert res.stdout.splitlines() == [
-        "FAIL crap: pkg.mod f 17.8 (base 3.0)",
-        "check_metrics: fail (1 findings)",
+        "note crap: pkg.mod f 17.8 (base 3.0)",
+        "check_metrics: recorded (1 findings)",
     ]
-    assert env.gate()["result"] == "FAIL"
+    assert env.metrics() == {"commit": env.head, "result": "MEASURED", "findings": ["crap: pkg.mod f 17.8 (base 3.0)"]}
+    assert "gate" not in checks_record.load(env.repo, "T1")
 
 
-def test_new_function_over_ten_fails_but_old_high_crap_is_not_new(make):
+def test_new_function_over_ten_is_noted_but_old_high_crap_is_not_new(make):
     env = make((CRAP_BAD, NO_DRY), (CRAP_NEW, NO_DRY))
     res = env.run()
-    assert res.stdout.splitlines()[0] == "FAIL crap: pkg.mod g 12.5 (new)"
-    assert res.returncode == 1
+    assert res.stdout.splitlines() == ["note crap: pkg.mod g 12.5 (new)", "check_metrics: recorded (1 findings)"]
+    assert res.returncode == 0
 
 
-def test_unchanged_high_crap_passes(make):
-    assert make((CRAP_BAD, NO_DRY), (CRAP_BAD, NO_DRY)).run().returncode == 0
+def test_unchanged_high_crap_is_no_finding(make):
+    env = make((CRAP_BAD, NO_DRY), (CRAP_BAD, NO_DRY))
+    env.run()
+    assert env.metrics()["findings"] == []
 
 
-def test_new_duplication_fails(make):
+def test_new_duplication_is_noted(make):
     env = make((CRAP_OK, NO_DRY), (CRAP_OK, DRY))
     res = env.run()
-    assert res.returncode == 1
-    assert res.stdout.splitlines()[0] == "FAIL dup: a.py:5-12 ~ b.py:7-14 score 0.9"
+    assert res.returncode == 0
+    assert res.stdout.splitlines()[0] == "note dup: a.py:5-12 ~ b.py:7-14 score 0.9"
 
 
 def test_moved_duplication_is_not_new(make):
-    assert make((CRAP_OK, DRY), (CRAP_OK, DRY_MOVED)).run().returncode == 0
+    env = make((CRAP_OK, DRY), (CRAP_OK, DRY_MOVED))
+    env.run()
+    assert env.metrics()["findings"] == []
 
 
 def test_missing_tool_is_unmeasured(make):
@@ -122,32 +129,33 @@ def test_missing_tool_is_unmeasured(make):
     if check_metrics.shutil.which("dryer", path=env.path):
         pytest.skip("a real dryer is installed")
     res = env.run()
-    assert res.returncode == 1
-    assert res.stdout == "FAIL gates: dryer is not installed\n"
-    assert env.gate()["result"] == "UNMEASURED"
+    assert res.returncode == 0
+    assert res.stdout == "check_metrics: not measured: dryer is not installed\n"
+    assert env.metrics() == {"commit": env.head, "result": "UNMEASURED", "findings": ["dryer is not installed"]}
+    assert "gate_raised" not in checks_record.load(env.repo, "T1")
 
 
 def test_tool_failure_is_unmeasured(make):
     env = make((CRAP_OK, NO_DRY), (CRAP_OK, NO_DRY), crapper="exit 3")
     res = env.run()
-    assert res.returncode == 1
-    assert res.stdout == "FAIL gates: crapper exited 3\n"
-    assert env.gate()["result"] == "UNMEASURED"
+    assert res.returncode == 0
+    assert res.stdout == "check_metrics: not measured: crapper exited 3\n"
+    assert env.metrics()["result"] == "UNMEASURED"
 
 
 def test_unparsable_snapshot_is_unmeasured(make):
     env = make((CRAP_OK, NO_DRY), ("{:entries [", NO_DRY))
     res = env.run()
-    assert res.returncode == 1
-    assert res.stdout.startswith("FAIL gates: crap.edn cannot be read")
-    assert env.gate()["result"] == "UNMEASURED"
+    assert res.returncode == 0
+    assert res.stdout.startswith("check_metrics: not measured: crap.edn cannot be read")
+    assert env.metrics()["result"] == "UNMEASURED"
 
 
 def test_missing_snapshot_is_unmeasured(make):
     env = make((CRAP_OK, NO_DRY), (CRAP_OK, NO_DRY))
     fake_tool(env.bin, "dryer", "#!/bin/sh\nexit 0\n")
     res = env.run()
-    assert res.stdout == "FAIL gates: dry.edn was not written\n"
+    assert res.stdout == "check_metrics: not measured: dry.edn was not written\n"
 
 
 def test_worktrees_are_removed(make):
@@ -215,8 +223,8 @@ class TreeEnv:
     def tree(self):
         return git(self.repo, "write-tree").stdout.strip()
 
-    def gate(self):
-        return checks_record.load(self.repo, "fast-track")["gate"]
+    def metrics(self):
+        return checks_record.load(self.repo, "fast-track")["metrics"]
 
 
 @pytest.fixture
@@ -231,32 +239,34 @@ def test_tree_pass_records_the_tree_sha(tree_env):
     git(env.repo, "add", "new.py")
     res = env.run()
     assert res.returncode == 0, res.stdout
-    assert res.stdout == "check_metrics: pass\n"
-    assert env.gate() == {"commit": env.tree(), "result": "PASS", "findings": []}
+    assert res.stdout == "check_metrics: recorded (0 findings)\n"
+    assert env.metrics() == {"commit": env.tree(), "result": "MEASURED", "findings": []}
 
 
-def test_tree_fail_on_worse_crap(tree_env):
+def test_tree_records_worse_crap(tree_env):
     env = tree_env((CRAP_OK, NO_DRY), (CRAP_BAD, NO_DRY))
     res = env.run()
-    assert res.returncode == 1
+    assert res.returncode == 0
     assert res.stdout.splitlines() == [
-        "FAIL crap: pkg.mod f 17.8 (base 3.0)",
-        "check_metrics: fail (1 findings)",
+        "note crap: pkg.mod f 17.8 (base 3.0)",
+        "check_metrics: recorded (1 findings)",
     ]
-    assert env.gate()["result"] == "FAIL"
-    assert env.gate()["commit"] == env.tree()
+    assert env.metrics()["commit"] == env.tree()
+    assert "gate" not in checks_record.load(env.repo, "fast-track")
 
 
 def test_tree_measures_staged_not_unstaged(tree_env):
     env = tree_env((CRAP_OK, NO_DRY), (CRAP_OK, DRY))
-    assert env.run().returncode == 1
+    env.run()
+    assert len(env.metrics()["findings"]) == 1
     git(env.repo, "reset", "-q", "--", "fx_dry.edn")
     write(os.path.join(env.repo, "fx_dry.edn"), NO_DRY)
     git(env.repo, "add", "fx_dry.edn")
     write(os.path.join(env.repo, "new.py"), "x = 1\n")
     git(env.repo, "add", "new.py")
     write(os.path.join(env.repo, "fx_dry.edn"), DRY)  # unstaged, must not count
-    assert env.run().returncode == 0
+    env.run()
+    assert env.metrics()["findings"] == []
 
 
 def test_tree_nothing_staged(tree_env):
@@ -282,9 +292,9 @@ def test_tree_missing_tool_is_unmeasured(tree_env):
     if check_metrics.shutil.which("dryer", path=env.path):
         pytest.skip("a real dryer is installed")
     res = env.run()
-    assert res.returncode == 1
-    assert res.stdout == "FAIL gates: dryer is not installed\n"
-    assert env.gate()["result"] == "UNMEASURED"
+    assert res.returncode == 0
+    assert res.stdout == "check_metrics: not measured: dryer is not installed\n"
+    assert env.metrics()["result"] == "UNMEASURED"
 
 
 def test_tree_flag_needs_exactly_the_repo(tree_env):

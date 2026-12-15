@@ -2,10 +2,22 @@
 """Handoff check: is package <ID> ready for review?
 
     check_report.py <repo> <ID> [--re-review] [--no-agent]
+    check_report.py <repo> <ID> --staged
 
 Prints one line per check, "ok|FAIL <name>: <detail>", then "check_report: ready"
 (exit 0) or "check_report: not ready (<n> failed)" (exit 1). Exit 2 for usage
 or package-file errors.
+
+--staged is the correctness floor for the Orchestrator's fast track: the staged changes in the
+main tree, as a throwaway commit on HEAD, against HEAD, with package <ID>'s rules. It refuses
+(exit 2) a package whose route is not low-risk. It runs tests-kept, regression, baseline, owned
+and secrets as below, plus `checks`: every command of the package battery passes in the staged
+tree. Like regression and baseline, the battery runs in a `git archive` export, so it sees only
+committed or staged files: nothing untracked or ignored (installed dependencies, build output). It ends "check_report: staged change passes" (exit 0) or
+"check_report: staged change fails (<n> failed)" (exit 1), and records the result as "gate"
+(PASS or FAIL, with the tree sha as its commit) in .planning/ledger/fast-track.checks.json,
+which the guard reads before a fast-track commit. Nothing staged: "check_report: nothing
+staged" (exit 2).
 
 On "ready" it records the branch head in .planning/ledger/<ID>.checks.json (checks_record.py),
 which merge_package.py requires.
@@ -40,16 +52,14 @@ Checks:
   baseline  (only when the package has a refactor block) check_baseline.py: the
             checks and golden commands behave the same on base and head, and
             the metric is strictly better on the head
-  gates     (only when the package is on the low-risk route, not already raised by an
-            earlier gate, and the checks above all passed) check_metrics.py: no new CRAP above 10 and no new
-            duplication between base and branch head, measured with `crapper` and `dryer`
-            from PATH. This check never fails the handoff. A failure, or a missing tool,
-            prints a "note gates" line and records the result; choose_route.py then puts the
-            package on the medium-risk route, so merge_package.py requires a review PASS.
   owned     every file changed on branch (base...branch) is owned and not protected
   secrets   no added secret file, no added line holding a secret (file:line only)
   re-review (only with --re-review) the report has an "Addressed findings" heading
             line (any level of #, case-insensitive)
+
+When every check passes (in either mode), check_metrics.py records the CRAP and duplication
+deltas and a "note metrics" line says what it found. These measure shape, not correctness: they
+never fail a check and never move the package to another route.
 """
 
 import json
@@ -67,7 +77,7 @@ import checks_record
 import choose_route
 import package_file
 
-USAGE = "usage: check_report.py <repo> <ID> [--re-review] [--no-agent]"
+USAGE = "usage: check_report.py <repo> <ID> [--re-review] [--no-agent] | check_report.py <repo> <ID> --staged"
 MARKER = "IMPLEMENTATION_READY_FOR_REVIEW:"
 BANNED = ("BLOCKED", "NOT IMPLEMENTED")
 SECRET_LINE = [
@@ -401,28 +411,85 @@ def check_re_review(report_text):
     return False, "report has no 'Addressed findings' heading"
 
 
-def is_low_risk(pkg, repo):
+def check_battery(pkg, repo):
+    """Every command of the package battery passes in the head tree."""
+    tmp = tempfile.mkdtemp(prefix="battery-")
     try:
-        return choose_route.choose(pkg, repo)[0] == "low-risk"
-    except choose_route.RouteError:
-        return False
+        if not check_baseline.export_tree(repo, pkg["branch"], tmp):
+            return False, f"cannot export {pkg['branch']}"
+        for cmd in pkg["checks"]:
+            code = check_baseline.run_in(cmd, tmp)[0]
+            if code != 0:
+                return False, f"`{cmd}` " + ("times out" if code is None else f"exits {code}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return True, f"{len(pkg['checks'])} command(s) pass"
 
 
-def check_gates(pkg, repo):
-    """(ok, detail) for the automatic gate; the caller prints a failure as a note."""
-    result, lines = check_metrics.check(pkg, repo)
-    if result == "PASS":
-        return True, "no new CRAP above 10, no new duplication"
-    if result is None:
-        return False, lines[0]
-    reason = lines[0] if result == "UNMEASURED" else f"{len(lines)} new finding(s): " + "; ".join(lines)
-    return False, reason
+def metrics_note(result, lines):
+    """One line for what check_metrics recorded; it is a note, never a check."""
+    if result == "MEASURED" and not lines:
+        return "no new CRAP above 10, no new duplication"
+    if result == "MEASURED":
+        return f"{len(lines)} new finding(s): " + "; ".join(lines)
+    return f"not measured: {lines[0]}"
+
+
+def diff_checks(pkg, repo):
+    """tests-kept, and regression when a contract row has a regression_test."""
+    results = [("tests-kept", check_tests_kept(pkg, repo))]
+    if any(row.get("regression_test") for row in pkg["contract"]):
+        results.append(("regression", check_regression(pkg, repo)))
+    return results
+
+
+def print_results(results):
+    for name, (ok, detail) in results:
+        print(f"{'ok' if ok else 'FAIL'} {name}: {detail}")
+    return sum(not ok for _, (ok, _) in results)
+
+
+def main_staged(pkg, repo):
+    try:
+        route = choose_route.choose(pkg)[0]
+    except choose_route.RouteError as exc:
+        print(f"check_report: {exc}")
+        return 2
+    if route != "low-risk":
+        print(f"check_report: package {pkg['id']} is on the {route} route; the fast track takes only low-risk work")
+        return 2
+    head, commit, tree = check_metrics.staged_commit(repo)
+    if head is None:
+        print(f"check_report: {commit}")
+        return 2
+    staged = dict(pkg, base=head, branch=commit)
+    results = diff_checks(staged, repo)
+    if "refactor" in pkg:
+        results.append(("baseline", check_baseline.check(staged, repo)))
+    results += [
+        ("owned", check_owned(staged, repo)),
+        ("secrets", check_secrets(staged, repo)),
+        ("checks", check_battery(staged, repo)),
+    ]
+    failed = print_results(results)
+    if failed:
+        findings = [f"{name}: {detail}" for name, (ok, detail) in results if not ok]
+        checks_record.record(repo, check_metrics.TREE_ID, "gate", commit=tree, result="FAIL", findings=findings)
+        print(f"check_report: staged change fails ({failed} failed)")
+        return 1
+    # Metrics first: if they are cut off, no PASS is left behind for the guard to trust.
+    note = metrics_note(*check_metrics.measure_staged(repo, head, commit, tree))
+    checks_record.record(repo, check_metrics.TREE_ID, "gate", commit=tree, result="PASS", findings=[])
+    print("note metrics: " + note)
+    print("check_report: staged change passes")
+    return 0
 
 
 def main(argv):
     flags = {a for a in argv if a.startswith("--")}
     pos = [a for a in argv if not a.startswith("--")]
-    if len(pos) != 2 or flags - {"--re-review", "--no-agent"}:
+    allowed = {"--staged"} if "--staged" in flags else {"--re-review", "--no-agent"}
+    if len(pos) != 2 or flags - allowed:
         sys.stderr.write(USAGE + "\n")
         return 2
     repo, pkg_id = os.path.abspath(pos[0]), pos[1]
@@ -432,6 +499,8 @@ def main(argv):
         for p in exc.problems:
             sys.stderr.write(f"check_report: {p}\n")
         return 2
+    if "--staged" in flags:
+        return main_staged(pkg, repo)
 
     report_path = abs_dir(repo, pkg["report"])
     try:
@@ -451,10 +520,8 @@ def main(argv):
     results += [
         ("claims", check_claims(pkg, report_text)),
         ("specs", check_specs(pkg, repo, report_text)),
-        ("tests-kept", check_tests_kept(pkg, repo)),
     ]
-    if any(row.get("regression_test") for row in pkg["contract"]):
-        results.append(("regression", check_regression(pkg, repo)))
+    results += diff_checks(pkg, repo)
     if "refactor" in pkg:
         results.append(("baseline", check_baseline.check(pkg, repo)))
     results += [
@@ -464,20 +531,17 @@ def main(argv):
     if "--re-review" in flags:
         results.append(("re-review", check_re_review(report_text)))
 
-    failed = sum(not ok for _, (ok, _) in results)
-    if not failed and is_low_risk(pkg, repo):
-        results.append(("gates", check_gates(pkg, repo)))
-    for name, (ok, detail) in results:
-        if name == "gates" and not ok:
-            print(f"note gates: {detail}; the package is now medium-risk and needs a review")
-        else:
-            print(f"{'ok' if ok else 'FAIL'} {name}: {detail}")
+    failed = print_results(results)
     if failed:
         print(f"check_report: not ready ({failed} failed)")
         return 1
+    # Metrics first: if they are cut off, no handoff record is left behind for the merge to trust.
+    result, lines = check_metrics.check(pkg, repo)
     head = checks_record.branch_head(repo, pkg["branch"])
     if head:
         checks_record.record(repo, pkg_id, "handoff", commit=head)
+    if result is not None:
+        print("note metrics: " + metrics_note(result, lines))
     print("check_report: ready")
     return 0
 

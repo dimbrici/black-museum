@@ -315,12 +315,13 @@ def test_small_model_does_not_lift_low_work(env):
     )
 
 
-def test_failed_gate_makes_low_work_medium(env):
-    checks_record.record_gate(env.repo, "T1", "abc", "FAIL", ["x"])
-    text, info = env.ok("reviewer", report=os.path.join(env.tmp, "T1-review.md"))
-    assert info["route"] == "medium-risk"
-    assert "Route: medium-risk (LOW work raised by the automatic gate: FAIL)" in text
-    assert "CHECKED T1" in text
+def test_recorded_metrics_keep_low_work_without_a_reviewer(env):
+    checks_record.record(env.repo, "T1", "metrics", commit="abc", result="MEASURED", findings=["x"])
+    env.refused(
+        "reviewer",
+        expect="package T1 is on the low-risk route, which has no reviewer: accept it on the handoff check",
+        report=os.path.join(env.tmp, "T1-review.md"),
+    )
 
 
 def test_medium_second_fix_refused(env):
