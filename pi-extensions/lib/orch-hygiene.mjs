@@ -2,6 +2,8 @@
 // Kept free of pi runtime imports so every naming, layout-pane, and sweep invariant
 // can be tested directly under `node --test`.
 
+import { isAbsolute, relative, resolve } from "node:path";
+
 const AGENT_NAME_RE = /^[a-z0-9][a-z0-9-]*_[a-z][a-z0-9_-]*$/;
 const MAX_AGENT_NAME_LEN = 32;
 
@@ -87,6 +89,24 @@ export function parseWorktrees(porcelain) {
   }
   flush();
   return entries;
+}
+
+/**
+ * A report path must sit in this lane: the repo, its package worktrees, or the lane's own
+ * state folder. Anything else (another project's lane under /tmp/orch, say) is refused,
+ * because a dispatch writes its brief and waits for its report there. Returns the
+ * problem, or null.
+ */
+export function reportPathProblem(reportPath, roots) {
+  const inside = (root) => {
+    const rel = relative(resolve(root), resolve(reportPath));
+    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+  };
+  if (roots.some((root) => root && inside(root))) return null;
+  return (
+    `reportPath ${JSON.stringify(reportPath)} is outside this lane. Reports go under the repo ` +
+    `(${roots.filter(Boolean).join(", ")}); never into another project's folder.`
+  );
 }
 
 /**
