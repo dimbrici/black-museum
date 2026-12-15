@@ -5,7 +5,7 @@
  * Two operations, and no others:
  *   create  a new file with the given body; refused if the file already exists. Besides
  *           .md files, a plain `<ID>.package.yaml` package record may be created; it is
- *           never appended to.
+ *           never appended to, and the same checker the helpers use must accept it first.
  *   append  a `## <heading>` section and body at the end of an existing file; refused if
  *           the file does not exist. Existing bytes are never touched.
  * There is no rewrite, edit or delete, so a ledger file can only grow.
@@ -24,8 +24,13 @@
  * write once overwrote real files. A refusal writes nothing and says what to do instead.
  */
 
-import { appendFileSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// The package checker, as installed in a repo or as in the framework checkout.
+const PACKAGE_CHECKERS = [".planning/orch/roles/package_file.py", "framework/helpers/package_file.py"];
 
 export type LedgerOperation = "create" | "append";
 
@@ -164,6 +169,35 @@ function checkFixLoop(current: string, title: string, replaced: string | undefin
   }
 }
 
+/**
+ * Refuse a package file the helpers would refuse later. The same checker that
+ * orch_dispatch and orch_merge_back run reads the body here, so a missing field or a
+ * bad contract id is found when the file is created, not at merge time. Without the
+ * checker (not an orchestrated repo) there is nothing to check against, so it is skipped.
+ */
+function checkPackageBody(cwd: string, file: string, body: string): void {
+  const checker = PACKAGE_CHECKERS.map((p) => join(cwd, p)).find((p) => existsSync(p));
+  if (!checker) return;
+  const dir = mkdtempSync(join(tmpdir(), "ledger-package-"));
+  try {
+    // The checker also compares the id with the file name, so the copy keeps the name.
+    writeFileSync(join(dir, file), `${body.trimEnd()}\n`);
+    const res = spawnSync("python3", [checker, join(dir, file)], { encoding: "utf8", timeout: 15000 });
+    if (res.error || res.status === null) return;
+    if (res.status !== 0) {
+      const problems = String(res.stderr || res.stdout)
+        .split("\n")
+        .map((l) => l.replace(/^package_file: /, "").trim())
+        .filter(Boolean)
+        .map((l) => `  - ${l}`)
+        .join("\n");
+      throw new LedgerRefusal(`${file} is not a valid package file, and nothing was written:\n${problems}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 export function ledgerUpdate({ cwd, operation, file, heading, supersedes, body }: LedgerRequest): LedgerResult {
   if (operation !== "create" && operation !== "append") {
     throw new LedgerRefusal(`unknown operation "${String(operation)}". Use "create" or "append"; nothing else writes the ledger.`);
@@ -184,6 +218,7 @@ export function ledgerUpdate({ cwd, operation, file, heading, supersedes, body }
     if (supersedes !== undefined) {
       throw new LedgerRefusal(`supersedes works only with append: a new file has no earlier section to replace.`);
     }
+    if (file.endsWith(".package.yaml")) checkPackageBody(cwd, file, body);
     mkdirSync(dir, { recursive: true });
     try {
       // flag "wx" fails if anything already sits at the path, a symlink included.

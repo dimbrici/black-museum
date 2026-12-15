@@ -6,7 +6,7 @@
 // Every case works in its own temp directory, and every directory is removed afterwards.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
@@ -332,5 +332,57 @@ describe("fix loop", () => {
 
   test("closing states are free when there is no fix cycle", () => {
     append("ACCEPTED");
+  });
+});
+
+describe("package files are checked when created", () => {
+  const PACKAGE = `id: T1
+objective: "do the thing"
+risk: LOW
+base: main
+branch: pkg/T1
+owned_paths: [src/a.py]
+specs_none: "no spec section"
+contract:
+  - {id: C1, claim: "a works", evidence: "make test"}
+checks: ["true"]
+report: .planning/ledger/T1-report.md
+`;
+
+  function installChecker() {
+    const dir = join(root, ".planning", "orch", "roles");
+    mkdirSync(dir, { recursive: true });
+    copyFileSync(join(import.meta.dirname, "..", "..", "framework", "helpers", "package_file.py"), join(dir, "package_file.py"));
+  }
+
+  const create = (body, file = "T1.package.yaml") => ledgerUpdate({ cwd: root, operation: "create", file, body });
+
+  test("a valid package is written", () => {
+    installChecker();
+    create(PACKAGE);
+    assert.equal(readFileSync(join(ledger, "T1.package.yaml"), "utf8"), PACKAGE);
+  });
+
+  test("a package without report and with hyphenated contract ids is refused, naming each problem", () => {
+    installChecker();
+    const bad = PACKAGE.replace("report: .planning/ledger/T1-report.md\n", "").replace("id: C1", "id: C-1");
+    const before = snapshot();
+    assert.throws(() => create(bad), (e) => /not a valid package file/.test(e.message) && /report/.test(e.message) && /C-1/.test(e.message));
+    assert.deepEqual(snapshot(), before);
+  });
+
+  test("an id that does not match the file name is refused", () => {
+    installChecker();
+    assert.throws(() => create(PACKAGE, "T2.package.yaml"), /does not match the file name/);
+  });
+
+  test("without the checker the body is written as before", () => {
+    create("anything: goes\n");
+    assert.equal(readFileSync(join(ledger, "T1.package.yaml"), "utf8"), "anything: goes\n");
+  });
+
+  test("markdown files are never checked", () => {
+    installChecker();
+    ledgerUpdate({ cwd: root, operation: "create", file: "T1.md", body: "# T1\n" });
   });
 });
