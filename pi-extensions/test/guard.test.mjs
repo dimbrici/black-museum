@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { dirname, join, resolve } from "node:path";
 import { before, describe, test } from "node:test";
-import { GIT_REFUSED, decide, gitMutations, isSecretPath, secretReads } from "../lib/guard.mjs";
+import { GIT_REFUSED, ORCHESTRATOR_GIT_REFUSED, decide, fastTrackOpen, gitMutations, isSecretPath, secretReads } from "../lib/guard.mjs";
 import { jitiStaticPath } from "./jiti-path.mjs";
 
 describe("gitMutations", () => {
@@ -198,11 +198,72 @@ describe("decide", () => {
   });
 });
 
+describe("fastTrackOpen", () => {
+  test("only when every open package is low-risk", () => {
+    assert.equal(fastTrackOpen({ T1: "low-risk", T2: "low-risk" }), true);
+    assert.equal(fastTrackOpen({ T1: "low-risk", T2: "medium-risk" }), false);
+    assert.equal(fastTrackOpen({ T1: "high-risk" }), false);
+    assert.equal(fastTrackOpen({ T1: "unknown" }), false);
+  });
+  test("no package, or no answer, is not the fast track", () => {
+    assert.equal(fastTrackOpen({}), false);
+    assert.equal(fastTrackOpen(undefined), false);
+    assert.equal(fastTrackOpen(null), false);
+  });
+});
+
+describe("decide: the orchestrator", () => {
+  const orch = (toolName, input, fastTrack) => decide({ role: "orchestrator", toolName, input, fastTrack });
+  const bash = (command) => ({ command });
+
+  test("off the fast track, edit, write and git mutations are refused", () => {
+    for (const toolName of ["edit", "write"]) {
+      const out = orch(toolName, { path: "src/a.py" }, false);
+      assert.equal(out.block, true, toolName);
+      assert.match(out.reason, /medium and high risk/);
+    }
+    for (const verb of ORCHESTRATOR_GIT_REFUSED) {
+      assert.equal(orch("bash", bash(`git ${verb} x`), false).block, true, verb);
+    }
+  });
+
+  test("on the fast track the orchestrator edits, commits and merges", () => {
+    assert.equal(orch("edit", { path: "src/a.py" }, true), null);
+    assert.equal(orch("write", { path: "src/a.py" }, true), null);
+    for (const c of ["git add -A", "git commit -m x", "git merge pkg/T1", "git worktree add ../w"]) {
+      assert.equal(orch("bash", bash(c), true), null, c);
+    }
+  });
+
+  test("git push is refused on every route", () => {
+    for (const fastTrack of [true, false]) {
+      const out = orch("bash", bash("git push origin main"), fastTrack);
+      assert.equal(out.block, true);
+      assert.match(out.reason, /only the human pushes/);
+    }
+  });
+
+  test("reads and other commands are never blocked", () => {
+    assert.equal(orch("read", { path: "src/a.py" }, false), null);
+    assert.equal(orch("bash", bash("git status && git diff && git log -3"), false), null);
+    assert.equal(orch("bash", bash("make checks"), false), null);
+  });
+
+  test("secrets stay refused on the fast track", () => {
+    assert.equal(orch("read", { path: ".env" }, true).block, true);
+  });
+
+  test("workers are unaffected by fastTrack", () => {
+    assert.equal(decide({ role: "implementation", toolName: "bash", input: bash("git push"), fastTrack: true }).block, true);
+    assert.equal(decide({ role: "implementation", toolName: "edit", input: { path: "a" }, fastTrack: false }), null);
+  });
+});
+
 describe("guard.ts entry", () => {
   let entry;
   let loadError;
 
-  async function load(flagValue) {
+  async function load(flagValue, sessionName) {
     const jitiStatic = jitiStaticPath();
     const { createJiti } = await import(jitiStatic);
     const jiti = createJiti(import.meta.url, { moduleCache: false });
@@ -212,6 +273,8 @@ describe("guard.ts entry", () => {
     factory({
       registerFlag: (name, opts) => flags.push({ name, opts }),
       getFlag: (name) => (name === "orch-role" ? flagValue : undefined),
+      getSessionName: () => sessionName,
+      exec: async () => ({ code: 1, stdout: "", stderr: "" }),
       on: (event, handler) => (handlers[event] = handler),
     });
     return { flags, handlers };
@@ -253,5 +316,20 @@ describe("guard.ts entry", () => {
     const hook = bare.handlers.tool_call;
     assert.equal(await hook({ toolName: "bash", input: { command: "git push" } }, {}), undefined);
     assert.equal(await hook({ toolName: "read", input: { path: ".env" } }, {}), undefined);
+  });
+
+  test("a session named orchestrator is refused edits when the route lookup fails", async (t) => {
+    if (!needs(t)) return;
+    const orch = await load("", "orchestrator");
+    const hook = orch.handlers.tool_call;
+    const out = await hook({ toolName: "edit", input: { path: "a.py" } }, { cwd: "/nonexistent" });
+    assert.equal(out.block, true);
+    assert.equal(await hook({ toolName: "read", input: { path: "a.py" } }, { cwd: "/nonexistent" }), undefined);
+  });
+
+  test("an unnamed session is not the orchestrator", async (t) => {
+    if (!needs(t)) return;
+    const bare = await load("", undefined);
+    assert.equal(await bare.handlers.tool_call({ toolName: "edit", input: { path: "a.py" } }, { cwd: "/x" }), undefined);
   });
 });

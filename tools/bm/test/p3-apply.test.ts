@@ -45,6 +45,7 @@ const EXPECTED_INSTALL = [
   `${ORCH}/roles/executor.md`,
   `${ORCH}/roles/merge_package.py`,
   `${ORCH}/roles/models.yaml`,
+  `${ORCH}/roles/open_routes.py`,
   `${ORCH}/roles/orchestrator.md`,
   `${ORCH}/roles/package_file.py`,
   `${ORCH}/roles/resolve_skills.py`,
