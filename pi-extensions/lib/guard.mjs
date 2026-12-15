@@ -7,6 +7,14 @@
 
 export const GIT_REFUSED = Object.freeze(["push", "pull", "merge", "rebase", "reset", "checkout", "switch", "stash"]);
 
+// What the Orchestrator may not run unless it is on the low-risk fast track: every
+// command that changes history, branches, worktrees or files. `push` is in the list for
+// the fast track too: only the human pushes.
+export const ORCHESTRATOR_GIT_REFUSED = Object.freeze([
+  ...GIT_REFUSED, "add", "commit", "rm", "mv", "worktree", "branch", "tag", "cherry-pick", "revert", "restore", "clean", "apply", "am",
+]);
+export const ORCHESTRATOR_GIT_ALWAYS_REFUSED = Object.freeze(["push"]);
+
 const WRAPPERS = new Set(["sudo", "env", "command", "exec", "nohup", "time", "nice"]);
 const WRAPPER_VALUE_OPTS = new Set(["-u", "-g", "-h", "-p", "-C", "-n", "-S"]);
 const KEYWORDS = new Set(["{", "}", "!", "if", "then", "else", "elif", "do", "while", "until", "fi", "done"]);
@@ -154,13 +162,13 @@ function nested(words) {
 }
 
 /** The refused git subcommand a single command runs, or "". */
-function gitVerb(words) {
+function gitVerb(words, refused = GIT_REFUSED) {
   if (base(words[0] ?? "") !== "git") return "";
   let k = 1;
   while (k < words.length && words[k].startsWith("-")) {
     k += GIT_VALUE_OPTS.has(words[k]) ? 2 : 1;
   }
-  return GIT_REFUSED.includes(words[k]) ? words[k] : "";
+  return refused.includes(words[k]) ? words[k] : "";
 }
 
 /** Run `visit(words)` on every command in the text, including substitutions and nested shells. */
@@ -177,10 +185,10 @@ function walk(command, visit, depth = 0) {
 }
 
 /** Refused git subcommands found in a bash command string. */
-export function gitMutations(command) {
+export function gitMutations(command, refused = GIT_REFUSED) {
   const found = [];
   walk(command, (words) => {
-    const verb = gitVerb(words);
+    const verb = gitVerb(words, refused);
     if (verb) found.push(verb);
   });
   return found;
@@ -211,8 +219,40 @@ export function secretReads(command) {
   return found;
 }
 
+/** The Orchestrator may edit and commit itself only when every open package is low-risk. */
+export function fastTrackOpen(openRoutes) {
+  if (!openRoutes || typeof openRoutes !== "object") return false;
+  const routes = Object.values(openRoutes);
+  return routes.length > 0 && routes.every((route) => route === "low-risk");
+}
+
+function refuseOrchestrator(what, why) {
+  return { block: true, reason: `The guard refused ${what}: ${why}` };
+}
+
+/**
+ * The Orchestrator's rule. On the low-risk fast track (every open package is low-risk) it
+ * may edit, write and run git itself, except `git push`. On any other route it hands
+ * edits and git mutations to a worker.
+ */
+function decideOrchestrator({ toolName, input, fastTrack }) {
+  const args = input ?? {};
+  const handOff = "on medium and high risk work the orchestrator dispatches a worker for this; only low-risk packages may be done by the orchestrator.";
+  if (toolName === "edit" || toolName === "write") {
+    return fastTrack ? null : refuseOrchestrator(`\`${toolName}\``, handOff);
+  }
+  if (toolName === "bash" && typeof args.command === "string") {
+    const always = gitMutations(args.command, ORCHESTRATOR_GIT_ALWAYS_REFUSED);
+    if (always.length) return refuseOrchestrator(`\`git ${always[0]}\``, "only the human pushes.");
+    if (fastTrack) return null;
+    const verbs = gitMutations(args.command, ORCHESTRATOR_GIT_REFUSED);
+    if (verbs.length) return refuseOrchestrator(`\`git ${verbs[0]}\``, handOff);
+  }
+  return null;
+}
+
 /** Allow (null) or refuse ({ block, reason }) one tool call. */
-export function decide({ role, toolName, input } = {}) {
+export function decide({ role, toolName, input, fastTrack = false } = {}) {
   if (!role) return null;
   const args = input ?? {};
   if (toolName === "read" || toolName === "grep" || toolName === "edit") {
@@ -222,6 +262,7 @@ export function decide({ role, toolName, input } = {}) {
   if (toolName === "bash" && typeof args.command === "string") {
     const secrets = secretReads(args.command);
     if (secrets.length) return refuseSecret(secrets[0]);
+    if (role === "orchestrator") return decideOrchestrator({ toolName, input, fastTrack });
     if (role === "implementation") {
       const verbs = gitMutations(args.command);
       if (verbs.length) {
@@ -234,6 +275,7 @@ export function decide({ role, toolName, input } = {}) {
       }
     }
   }
+  if (role === "orchestrator") return decideOrchestrator({ toolName, input, fastTrack });
   return null;
 }
 

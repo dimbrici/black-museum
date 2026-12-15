@@ -12,7 +12,15 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { decide } from "./lib/guard.mjs";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+import { decide, fastTrackOpen } from "./lib/guard.mjs";
+
+const ORCHESTRATOR_NAME_RE = /^orchestrator(-[a-z0-9]+)*$/;
+const OPEN_ROUTES = "framework/helpers/open_routes.py";
+const OPEN_ROUTES_INSTALLED = ".planning/orch/roles/open_routes.py";
+const MODELS = ".planning/orch/roles/models.yaml";
 
 export default function (pi: ExtensionAPI) {
   pi.registerFlag("orch-role", {
@@ -21,12 +29,43 @@ export default function (pi: ExtensionAPI) {
     default: "",
   });
 
-  pi.on("tool_call", async (event) => {
-    const role = pi.getFlag("orch-role");
+  // The Orchestrator is the session named orchestrator[-x], not one started with the flag.
+  function roleOf(): string {
+    const flag = pi.getFlag("orch-role");
+    if (typeof flag === "string" && flag) return flag;
+    try {
+      const name = pi.getSessionName()?.trim().toLowerCase() ?? "";
+      return ORCHESTRATOR_NAME_RE.test(name) ? "orchestrator" : "";
+    } catch {
+      return "";
+    }
+  }
+
+  // True only when every open package is low-risk. Any doubt (no helper, no answer, an
+  // unknown route) is false, so the Orchestrator then hands the edit to a worker.
+  async function fastTrack(cwd: string): Promise<boolean> {
+    const helper = [join(cwd, OPEN_ROUTES_INSTALLED), join(cwd, OPEN_ROUTES)].find((p) => existsSync(p));
+    if (!helper) return false;
+    try {
+      const res: any = await pi.exec("python3", [helper, join(cwd, MODELS), cwd], { timeout: 15000 });
+      if (Number(res?.code ?? 1) !== 0) return false;
+      return fastTrackOpen(JSON.parse(String(res.stdout)).open);
+    } catch {
+      return false;
+    }
+  }
+
+  pi.on("tool_call", async (event, ctx) => {
+    const role = roleOf();
+    if (!role) return undefined;
+    const input = event.input;
+    // Only the calls the rule can refuse need the (slower) route lookup.
+    const orchestratorCall = role === "orchestrator" && ["edit", "write", "bash"].includes(event.toolName);
     const verdict = decide({
-      role: typeof role === "string" ? role : "",
+      role,
       toolName: event.toolName,
-      input: event.input,
+      input,
+      fastTrack: orchestratorCall ? await fastTrack(ctx.cwd) : false,
     });
     return verdict ?? undefined;
   });
