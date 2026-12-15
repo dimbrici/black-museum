@@ -20,17 +20,11 @@ Run in the main tree. Steps, stopping at the first failure:
 Exit codes: 0 merged or already integrated, 2 usage or package error, 3 not
 authorized or a precondition failed, 4 conflict, 5 regression after merge.
 Never pushes, resets or deletes branches.
-
-When BM_TRACE_DIR is set (the trace extension sets it for an eval run), each check
-run also appends one span line to <BM_TRACE_DIR>/helpers.spans.jsonl, so the
-trace shows how long the checks took before and after the merge.
 """
 
-import json
 import os
 import subprocess
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import checks_record
@@ -121,30 +115,10 @@ def dirty(repo, unstaged_only=False):
     return res.returncode != 0 or bool(res.stdout.strip())
 
 
-def trace_check(pkg_id, phase, cmd, start, end, code):
-    """Append one check span (the bm trace span format) when tracing is on; never fail the merge."""
-    folder = os.environ.get("BM_TRACE_DIR")
-    if not folder:
-        return
-    span = {
-        "trace": os.urandom(16).hex(), "span": os.urandom(8).hex(), "parent": None,
-        "name": cmd, "kind": "check", "start": start, "end": end,
-        "attrs": {"command": cmd, "exit_code": code, "phase": phase, "package": pkg_id, "helper": "merge_package"},
-    }
-    try:
-        os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, "helpers.spans.jsonl"), "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(span) + "\n")
-    except OSError:
-        pass
-
-
-def run_checks(repo, checks, pkg_id, phase):
+def run_checks(repo, checks):
     codes = {}
     for cmd in checks:
-        start = time.time() * 1000
         codes[cmd] = subprocess.run(["bash", "-c", cmd], cwd=repo, capture_output=True, check=False).returncode
-        trace_check(pkg_id, phase, cmd, start, time.time() * 1000, codes[cmd])
     return codes
 
 
@@ -201,7 +175,7 @@ def main(argv):
         print(f"  would commit: merge({pkg_id}): {branch} into {base}")
         return 0
 
-    pre = run_checks(repo, pkg["checks"], pkg_id, "pre")
+    pre = run_checks(repo, pkg["checks"])
     # A check that writes files would mix its output into the merge commit.
     if dirty(repo):
         fail(3, "the checks changed the tree before the merge; make them leave it clean")
@@ -213,7 +187,7 @@ def main(argv):
             fail(4, f"CONFLICT {pkg_id}: {', '.join(conflicted)} -- hand back to the executor")
         fail(3, f"git merge failed: {(merge.stderr or merge.stdout).strip()}")
 
-    post = run_checks(repo, pkg["checks"], pkg_id, "post")
+    post = run_checks(repo, pkg["checks"])
     if dirty(repo, unstaged_only=True):
         git(repo, "merge", "--abort")
         fail(3, "the checks changed the tree after the merge; merge aborted, make them leave it clean")

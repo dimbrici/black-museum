@@ -135,7 +135,7 @@ repos:
         pass_filenames: false
         stages: [pre-push, manual]
         entry: >-
-          bash -c 'node --test --test-timeout=60000 pi-extensions/test/*.test.mjs .github/tests/*.test.mjs'
+          bash -c 'node --test --test-timeout=60000 pi-extensions/test/*.test.mjs tools/eval-trace/test/*.test.mjs .github/tests/*.test.mjs'
 
       # The Python helper and skill suites run under pytest, in pre-commit's own
       # environment so CI and every clone get the same pinned pytest and PyYAML.
@@ -145,7 +145,7 @@ repos:
         additional_dependencies: [pytest==9.2.0, pyyaml==6.0.4]
         pass_filenames: false
         stages: [pre-push, manual]
-        entry: pytest -q -p no:cacheprovider framework/helpers/tests framework/skills/sketch-design/tests framework/skills/explore-feature/tests tools/trace-import/tests
+        entry: pytest -q -p no:cacheprovider framework/helpers/tests framework/skills/sketch-design/tests framework/skills/explore-feature/tests tools/eval-trace/tests
 
       # Branch names start with a Conventional Commit type (feat/, fix/, ...). At the
       # pre-commit stage this checks the current branch; at the pre-push stage, the

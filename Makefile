@@ -18,7 +18,7 @@ fix:
 
 ## The test suite alone.
 test:
-	node --test --test-timeout=60000 pi-extensions/test/*.test.mjs .github/tests/*.test.mjs
+	node --test --test-timeout=60000 pi-extensions/test/*.test.mjs tools/eval-trace/test/*.test.mjs .github/tests/*.test.mjs
 	pre-commit run python-tests --hook-stage manual --all-files
 
 ## Enable the hooks in this clone (pre-commit, commit-msg and pre-push stages).

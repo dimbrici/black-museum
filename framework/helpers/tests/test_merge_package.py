@@ -1,4 +1,3 @@
-import json
 import os
 import re
 import sys
@@ -308,26 +307,3 @@ def test_unknown_route_refuses(env):
 def test_dry_run_checks_the_gate_too(env):
     os.remove(checks_record.path(env.repo, "T1"))
     assert env.run_merge("--dry-run").returncode == 3
-
-
-def test_traced_merge_writes_one_check_span_per_run(env, tmp_path, monkeypatch):
-    trace = tmp_path / "trace"
-    monkeypatch.setenv("BM_TRACE_DIR", str(trace))
-    env.write_pkg(checks='["true", "false"]')
-    res = env.run_merge()
-    assert res.returncode == 0, res.stderr
-    lines = (trace / "helpers.spans.jsonl").read_text().splitlines()
-    spans = [json.loads(line) for line in lines]
-    assert [(s["attrs"]["command"], s["attrs"]["phase"], s["attrs"]["exit_code"]) for s in spans] == [
-        ("true", "pre", 0), ("false", "pre", 1), ("true", "post", 0), ("false", "post", 1)]
-    for s in spans:
-        assert s["kind"] == "check" and s["parent"] is None and s["name"] == s["attrs"]["command"]
-        assert s["attrs"]["package"] == "T1" and s["attrs"]["helper"] == "merge_package"
-        assert re.fullmatch(r"[0-9a-f]{32}", s["trace"]) and re.fullmatch(r"[0-9a-f]{16}", s["span"])
-        assert s["start"] <= s["end"]
-
-
-def test_untraced_merge_writes_no_spans(env, tmp_path, monkeypatch):
-    monkeypatch.delenv("BM_TRACE_DIR", raising=False)
-    assert env.run_merge().returncode == 0
-    assert not any(p.name.endswith(".spans.jsonl") for p in tmp_path.rglob("*"))

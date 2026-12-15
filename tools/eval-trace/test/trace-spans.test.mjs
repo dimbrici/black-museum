@@ -1,4 +1,4 @@
-// Tests for the trace span writer (lib/trace-spans.mjs) and the trace.ts entry.
+// Tests for the trace span writer (trace-spans.mjs) and the trace.ts entry.
 //
 // The clock and the ids are fake, so every line the tracer writes is predictable.
 // Nothing here touches the real disk except the small load test at the bottom.
@@ -10,7 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { describe, test } from "node:test";
 import { jitiStaticPath } from "./jiti-path.mjs";
 
-import { createTracer, traceDir } from "../lib/trace-spans.mjs";
+import { createTracer, traceDir } from "../trace-spans.mjs";
 
 /** A tracer with a clock we move by hand and ids that count up: 0..01, 0..02, ... */
 function rig() {

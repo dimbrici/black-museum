@@ -2,7 +2,7 @@
 //
 // A trace shows where a session spends its time and money: the whole session, each
 // agent run, each turn, each model call and each tool call, with start and end times.
-// The line format is the span format in tools/trace-import/README.md. A span is written when it ENDS, so a crash loses only what was still open;
+// The line format is the span format in tools/eval-trace/README.md. A span is written when it ENDS, so a crash loses only what was still open;
 // shutdown() writes those too, marked closed_at_shutdown (the session span ends there
 // anyway, so it is not marked).
 //
