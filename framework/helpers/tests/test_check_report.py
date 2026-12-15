@@ -2,6 +2,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import stat
 import sys
 import tempfile
@@ -52,6 +53,8 @@ class Env:
         git(self.repo, "checkout", "-q", "main")
         self.herdr = os.path.join(tmp, "herdr")
         self.set_herdr(0, '{"result":{"agent":{"agent_status":"idle"}}}')
+        self.bin = os.path.join(tmp, "bin")
+        self.set_tools(crapper="echo '{:entries []}' > .metrics/crap.edn", dryer="echo '{:candidates []}' > .metrics/dry.edn")
         self.write_pkg()
         self.write_report(GOOD_REPORT.format(sha=self.sha))
 
@@ -73,8 +76,16 @@ class Env:
         )
         os.chmod(self.herdr, os.stat(self.herdr).st_mode | stat.S_IXUSR)
 
+    def set_tools(self, **bodies):
+        """Fake crapper and dryer on PATH, so no test depends on the tools of the machine."""
+        for name, body in bodies.items():
+            path = os.path.join(self.bin, name)
+            write(path, f"#!/bin/sh\nmkdir -p .metrics\n{body}\n")
+            os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+
     def run_check(self, *flags):
-        return run_script("check_report.py", self.repo, "T1", *flags, env={"HERDR_BIN": self.herdr})
+        path = self.bin + os.pathsep + os.environ["PATH"]
+        return run_script("check_report.py", self.repo, "T1", *flags, env={"HERDR_BIN": self.herdr, "PATH": path})
 
     def assert_fail(self, name, *flags):
         res = self.run_check(*flags)
@@ -156,7 +167,61 @@ def test_ready_records_the_branch_head(env):
     assert env.run_check().returncode == 0
     head = git(env.repo, "rev-parse", "pkg/T1").stdout.strip()
     with open(os.path.join(env.repo, ".planning", "ledger", "T1.checks.json")) as fh:
-        assert json.load(fh) == {"handoff": {"commit": head}}
+        record = json.load(fh)
+    assert record["handoff"] == {"commit": head}
+    assert record["gate"]["result"] == "PASS"
+
+
+def test_gates_pass_on_a_low_risk_package(env):
+    res = env.run_check()
+    assert "ok gates: no new CRAP above 10, no new duplication\n" in res.stdout
+    assert res.returncode == 0
+
+
+def test_gates_not_run_when_the_package_is_not_low_risk(env):
+    env.write_pkg(text=BASE_PKG.format(id="T1", report=env.report).replace("risk: LOW", "risk: MEDIUM"))
+    res = env.run_check()
+    assert " gates:" not in res.stdout
+    assert res.returncode == 0
+
+
+def test_gates_not_run_when_another_check_fails(env):
+    os.remove(env.report)
+    assert " gates:" not in env.run_check().stdout
+
+
+def test_new_crap_is_a_note_not_a_failed_check(env):
+    env.set_tools(crapper="""if [ -f src/a.py ]; then
+echo '{:entries [{:name "f", :namespace "m", :crap 20.0}]}' > .metrics/crap.edn
+else echo '{:entries []}' > .metrics/crap.edn; fi""")
+    res = env.run_check()
+    assert res.returncode == 0, res.stdout
+    assert "note gates: 1 new finding(s): crap: m f 20.0 (new); the package is now medium-risk and needs a review\n" in res.stdout
+    assert "FAIL gates" not in res.stdout
+    assert "check_report: ready" in res.stdout
+
+
+def test_missing_tools_are_a_note_and_the_route_goes_medium(env):
+    os.remove(os.path.join(env.bin, "crapper"))
+    res = env.run_check()
+    if shutil.which("crapper", path=os.environ["PATH"]):
+        pytest.skip("a real crapper is installed")
+    assert res.returncode == 0
+    assert "note gates: crapper is not installed; the package is now medium-risk and needs a review\n" in res.stdout
+    import choose_route
+    pkg = {"id": "T1", "risk": "LOW"}
+    assert choose_route.choose(pkg, env.repo)[0] == "medium-risk"
+
+
+def test_once_raised_the_gate_does_not_run_again(env):
+    os.remove(os.path.join(env.bin, "crapper"))
+    if shutil.which("crapper", path=os.environ["PATH"]):
+        pytest.skip("a real crapper is installed")
+    env.run_check()
+    env.set_tools(crapper="echo '{:entries []}' > .metrics/crap.edn")
+    out = env.run_check().stdout
+    assert "gates" not in out
+    assert "check_report: ready" in out
 
 
 def test_not_ready_records_nothing(env):

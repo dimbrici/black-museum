@@ -38,6 +38,7 @@ const EXPECTED_INSTALL = [
   `${ORCH}/roles/build_brief.py`,
   `${ORCH}/roles/check_baseline.py`,
   `${ORCH}/roles/check_family.py`,
+  `${ORCH}/roles/check_metrics.py`,
   `${ORCH}/roles/check_plan.py`,
   `${ORCH}/roles/check_report.py`,
   `${ORCH}/roles/check_spec_refs.py`,
