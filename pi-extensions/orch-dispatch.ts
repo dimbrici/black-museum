@@ -469,7 +469,7 @@ export default function (pi: ExtensionAPI) {
     ],
     parameters: Type.Object({
       role: StringEnum(ROLES),
-      agent: Type.String({ description: "Unique agent name, [a-z][a-z0-9_-]{0,31}" }),
+      agent: Type.String({ description: "Unique agent name in the form <task>_<role>: lowercase letters, digits and hyphens, an underscore, then the role; at most 32 characters, e.g. t107_executor" }),
       briefPath: Type.Optional(
         Type.String({
           description:
@@ -505,7 +505,7 @@ export default function (pi: ExtensionAPI) {
         }),
       ),
       pane: Type.Optional(Type.String({ description: "Existing shell pane; omit to create a tab" })),
-      tabLabel: Type.Optional(Type.String({ description: "Tab label when creating a tab" })),
+      tabLabel: Type.Optional(Type.String({ description: "Tab label when creating a tab, in the form '<task> - <description>', e.g. 't101 - routing refinement'" })),
       tabCwd: Type.Optional(Type.String({ description: "Working directory for the new tab (default: the package worktree for an implementation dispatch, else the session cwd)" })),
       workspace: Type.Optional(Type.String({ description: "Workspace for the new tab (default: this orchestrator's own workspace; pass to place the worker elsewhere)" })),
       confirmMs: Type.Optional(Type.Number({ description: `Milliseconds to await turn+model confirmation (default ${DEFAULT_CONFIRM_MS})` })),
@@ -766,27 +766,21 @@ export default function (pi: ExtensionAPI) {
         model === undefined ? "unconfirmed" : sameModel(model, route.model) ? "ok" : "MISMATCH";
       const triggered = state === "working" || state === "blocked" || state === "done";
 
+      // One line when all is well: the orchestrator needs the outcome and where the files are, not
+      // every field (those are in `details`). Anything off gets its own line.
       const lines = [
-        `dispatched ${params.agent}  role=${params.role}`,
-        `  assigned model : ${route.provider}/${route.model}  thinking=${route.thinking ?? "inherited"}`,
-        `  session model  : ${model ?? "(not recorded yet)"}  -> ${modelOk}`,
-        `  skills         : ${skills.map((p) => basename(dirname(p))).join(", ")}`,
-        ...(deliveryRoute ? [`  route          : ${deliveryRoute} (record it in the ledger)`] : []),
-        `  pane           : ${pane}${tab ? `   tab=${tab}` : ""}`,
-        `  brief          : ${briefPath} (${briefBytes} bytes)`,
-        `  prompt         : ${promptNote ? `rejected: ${promptNote}` : "submitted"}${retried ? " (after one retry)" : ""}`,
-        `  ready before   : ${ready ? "yes" : "no (timed out waiting for idle)"}`,
-        `  state after    : ${state}`,
-        `  relay          : ${scriptPath}`,
-        `  settle gate    : the worker's final message must start with ${JSON.stringify(params.marker)}`,
+        `dispatched ${params.agent} role=${params.role} model=${route.provider}/${route.model} (${modelOk}) ` +
+          `${deliveryRoute ? `route=${deliveryRoute} (record it in the ledger) ` : ""}pane=${pane}${tab ? ` tab=${tab}` : ""} state=${state}`,
+        `brief ${briefPath} (${briefBytes} bytes); relay ${scriptPath}; it settles when its final message starts with ${JSON.stringify(params.marker)}, else the relay reports turn_ended`,
       ];
+      if (promptNote) lines.push(`WARNING: prompt rejected: ${promptNote}`);
+      if (retried) lines.push("note: the prompt was resubmitted once");
+      if (!ready) lines.push("WARNING: the worker did not reach idle before the prompt.");
       if (modelOk === "MISMATCH") {
-        lines.push(
-          "  WARNING: the live session is NOT on the assigned model. Fix this before trusting any output.",
-        );
+        lines.push("WARNING: the live session is NOT on the assigned model. Fix this before trusting any output.");
       }
       if (!triggered) {
-        lines.push("  WARNING: no working/blocked/done state was observed; the brief may not have started a turn.");
+        lines.push("WARNING: no working/blocked/done state was observed; the brief may not have started a turn.");
       }
 
       return {
@@ -1122,9 +1116,15 @@ export default function (pi: ExtensionAPI) {
       const args = [params.id, ...(params.reReview ? ["--re-review"] : [])];
       const result = await runHelper(ctx, HANDOFF_CHECK_RELATIVE, args);
       if (result.code === 2) throw new Error((result.stderr || result.stdout).trim() || "handoff check refused");
+      // Ready is one line; only the failed checks are listed otherwise.
+      const out = (result.stdout + result.stderr).trim().split("\n");
+      const text =
+        result.code === 0
+          ? `check_report: ready (${out.filter((l) => l.startsWith("ok ")).length} checks ok)`
+          : out.filter((l) => !l.startsWith("ok ")).join("\n");
       return {
-        content: [{ type: "text", text: (result.stdout + result.stderr).trim() }],
-        details: { ready: result.code === 0, code: result.code },
+        content: [{ type: "text", text }],
+        details: { ready: result.code === 0, code: result.code, lines: out },
       };
     },
   });
