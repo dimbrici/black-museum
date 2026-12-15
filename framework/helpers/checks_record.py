@@ -1,7 +1,7 @@
 """The record of passed checks: .planning/ledger/<ID>.checks.json.
 
-Written only by the check helpers (check_report.py on "ready", record_review.py on a
-PASS verdict), and read by merge_package.py. Each entry names the branch head it was
+Written only by the check helpers (the handoff check on "ready", the review recorder on a
+PASS verdict), and read by the merge step. Each entry names the branch head it was
 made at, so a later commit makes the record stale. The ledger text is prose the
 Orchestrator writes; this file is what the checks themselves said.
 
