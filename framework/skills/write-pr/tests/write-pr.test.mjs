@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-const script = fileURLToPath(new URL('../../framework/skills/write-pr/scripts/publish_pr.py', import.meta.url));
+const script = fileURLToPath(new URL('../scripts/publish_pr.py', import.meta.url));
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'write-pr-'));
