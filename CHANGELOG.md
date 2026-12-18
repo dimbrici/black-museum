@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.4.0](https://github.com/dimbrici/black-museum/compare/v0.3.0...v0.4.0) (2026-12-18)
+
+
+### Features
+
+* **bm:** install pi-meter as an optional pi package ([#72](https://github.com/dimbrici/black-museum/issues/72)) ([9577e1a](https://github.com/dimbrici/black-museum/commit/9577e1aa7a87c1697b7ca6ba11002ac0071db809))
+* **bm:** installing the CLI sets the machine up, and init only links a repo ([#94](https://github.com/dimbrici/black-museum/issues/94)) ([f264f0b](https://github.com/dimbrici/black-museum/commit/f264f0b56d485320fcf3098df0d89115254e7fab))
+* **bm:** pin pi-meter to v0.2.0 ([#80](https://github.com/dimbrici/black-museum/issues/80)) ([891eb6c](https://github.com/dimbrici/black-museum/commit/891eb6ca37dbd2d05da795c0cf122c2e0301464a))
+* **deliver-task:** build worker briefs from the package file ([#71](https://github.com/dimbrici/black-museum/issues/71)) ([63b98cb](https://github.com/dimbrici/black-museum/commit/63b98cb2c843b30836f2bf41591191ff91e23291))
+* **explore-feature:** plain steps, a gate in code and fresh readers for complex features ([#81](https://github.com/dimbrici/black-museum/issues/81)) ([1a2704c](https://github.com/dimbrici/black-museum/commit/1a2704cba0cd4be7303a4dfe524271f3b64bdf17))
+* **framework:** check the pi extensions as the fifth, outermost ring ([#66](https://github.com/dimbrici/black-museum/issues/66)) ([828a9f3](https://github.com/dimbrici/black-museum/commit/828a9f3c1aaa2590290a6c0445ae2aa82a1ab3e2))
+* **framework:** enforce delivery rules in code and add a light path ([#69](https://github.com/dimbrici/black-museum/issues/69)) ([ec05f91](https://github.com/dimbrici/black-museum/commit/ec05f91e8a98064fd1362b5ca032a37c77e77251))
+* **framework:** turn the fix cap, test, family and review rules into checks ([#70](https://github.com/dimbrici/black-museum/issues/70)) ([bcb83ad](https://github.com/dimbrici/black-museum/commit/bcb83ad1ea75d5d04f2337e7d389e0650da8c6ad))
+* **helpers:** check a high-risk plan before implementation ([#74](https://github.com/dimbrici/black-museum/issues/74)) ([fe855f0](https://github.com/dimbrici/black-museum/commit/fe855f0485968bdbc2c7032ab296d46b99a62612))
+* **helpers:** choose a low, medium or high risk route per package ([#73](https://github.com/dimbrici/black-museum/issues/73)) ([a2e6ae4](https://github.com/dimbrici/black-museum/commit/a2e6ae4dde92604f482db9ffa726f532c54d4900))
+* **orch:** let the orchestrator do low-risk work itself, and refuse it elsewhere ([#84](https://github.com/dimbrici/black-museum/issues/84)) ([aa67bcf](https://github.com/dimbrici/black-museum/commit/aa67bcfbf306c30bc030e94007eaeec321ac41b5))
+* **orch:** name each worker's pi session after the worker ([#78](https://github.com/dimbrici/black-museum/issues/78)) ([96bb80c](https://github.com/dimbrici/black-museum/commit/96bb80c9dacbd72b75d1bc9cd85f528774865051))
+* **routing:** gate Low work with CRAP and duplication checks instead of model size ([#92](https://github.com/dimbrici/black-museum/issues/92)) ([39f8f7b](https://github.com/dimbrici/black-museum/commit/39f8f7ba06ee17535e66f28fb86653074dd0eb0d))
+* **skills:** add a drift check between specs and code ([#79](https://github.com/dimbrici/black-museum/issues/79)) ([9a32982](https://github.com/dimbrici/black-museum/commit/9a32982d6e94123230dcc807fe14117f26b2b091))
+* **write-pr:** refresh authoring guidance and script publishing ([#96](https://github.com/dimbrici/black-museum/issues/96)) ([57a6eb4](https://github.com/dimbrici/black-museum/commit/57a6eb4599aee497aee87492c9259de092845809))
+
+
+### Bug Fixes
+
+* **bm:** keep skill test folders out of the package and payload ([#98](https://github.com/dimbrici/black-museum/issues/98)) ([3147c5b](https://github.com/dimbrici/black-museum/commit/3147c5bc38b60c2ed95bff3b3e74b3cc2f09e166))
+* **orch:** check a package file when ledger_update creates it ([#87](https://github.com/dimbrici/black-museum/issues/87)) ([691ae63](https://github.com/dimbrici/black-museum/commit/691ae633e67629e9f200f40b315dd027a05f84bc))
+* **orch:** close no tab unless herdr pane data says it is empty ([#82](https://github.com/dimbrici/black-museum/issues/82)) ([da06978](https://github.com/dimbrici/black-museum/commit/da06978dcf29f5df0a22fc9315b762de8a4a118b))
+* **orch:** create the executor's worktree and branch at dispatch ([#83](https://github.com/dimbrici/black-museum/issues/83)) ([8c74332](https://github.com/dimbrici/black-museum/commit/8c74332db8f0004aff56b4157705361cdfae341d))
+* **orch:** guard refusals say why, and the orchestrator may look with git ([#91](https://github.com/dimbrici/black-museum/issues/91)) ([dbe1bd1](https://github.com/dimbrici/black-museum/commit/dbe1bd1778c5abbe41354d07efcce8222ec46e6b))
+* **orch:** merge-back needs the checks' own record of a pass ([#85](https://github.com/dimbrici/black-museum/issues/85)) ([66ca15a](https://github.com/dimbrici/black-museum/commit/66ca15aa2ea93d8d77f65cfa6ed03a3418663872))
+* **orch:** refuse a report path outside the lane ([#88](https://github.com/dimbrici/black-museum/issues/88)) ([0ac3c09](https://github.com/dimbrici/black-museum/commit/0ac3c0924d6f249b1cefa4f12c9c5e98e42b1901))
+* **orch:** the handoff check reads the marker where the brief says to put it ([#86](https://github.com/dimbrici/black-museum/issues/86)) ([ba3c6fc](https://github.com/dimbrici/black-museum/commit/ba3c6fcd621695e594fb66734fbeb349eafbc80a))
+
 ## [0.3.0](https://github.com/dimbrici/black-museum/compare/v0.2.0...v0.3.0) (2026-12-12)
 
 
