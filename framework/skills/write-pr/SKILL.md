@@ -71,7 +71,22 @@ appears once is spelled out and never abbreviated.
 
 Framework vocabulary is the exception, because it is the repository's own
 language: package ids, marker names, decision ids (`D-49`), planning paths. Use
-them as-is, without gloss.
+them as-is, without gloss. The exception covers only names that appear
+literally in the diff. Domain words (trace, span, OTLP) are never framework
+vocabulary, however often the author uses them: they go through the term
+inventory below.
+
+### Term inventory
+
+Before you write, list every domain word the body will use. For each, ask:
+would a competent engineer who is new to this repository know it? Known words
+(HTTP, JSON, git) stay as they are. Every other word is defined where the
+reader first meets it, in one plain sentence with a small example, snippet or
+picture. The bridge concept is not the only term that needs this: a second
+central word left undefined loses the reader just as surely.
+
+When terms rest on each other (a span and a trace, a request and a session),
+define the smaller first, then show the bigger one made of it.
 
 ## Body structure: a gradient from the most important and shallowest to the least important and deepest
 
@@ -111,17 +126,77 @@ we did X, we saw Y, so we needed Z, and the thing that gives us Z is the
   graph, a list). Put a small type or schema next to the real example it is modelled
   on, and draw one real instance of the linked structure. Say how the structure is
   built or read ("rebuilt by following the parent ids").
+- When the body defines two or more connected terms, show one real instance of
+  the whole thing with each term labelled where it appears. Definitions explain
+  each word; the labelled instance shows how they fit together:
+
+  ```text
+  trace c370…  (one run)                     ← trace: the whole tree, one id
+  └─ orchestrator session   0.0 – 13.2 s     ← span: one timed step
+     └─ orch_dispatch       1.5 –  8.7 s
+        └─ worker session   1.8 –  8.3 s     ← parent link
+  ```
+
+- Then add a concept map in a collapsible `<details>` block (GitHub renders
+  mermaid inside it). It is an undirected graph, Obsidian style: one round node
+  per term from the inventory, and plain links meaning "these explain each
+  other". Ideas only: no files, tools or processes. About seven nodes. Mark a
+  concept **critical** with a red node and a ⚠ in its label when it ties to an
+  entry in "Are we reinventing the wheel?", a design choice with a real price,
+  or an open question. Under the map, list each red node with a link to that
+  entry, so the reader sees at once where issues may be. Skip the map when
+  there are fewer than three terms.
+
+  ```mermaid
+  graph LR
+    span((span)) --- trace((trace))
+    span --- parent((parent link))
+    span --- format(("⚠ span file format"))
+    classDef risk fill:#f4b6b6,stroke:#b00,stroke-width:3px,color:#000
+    classDef idea fill:#e6e6e6,stroke:#333,stroke-width:2px,color:#000
+    class format risk
+    class span,trace,parent idea
+  ```
+
 - No sentence that only announces ("Some background first"). Cut it.
 - If the change implements a decision made elsewhere, link the record and
   summarise the choice in a sentence. Do not re-argue it.
 
-### Layer 2: `## Design choices` (the decisions that shape the change)
+### Layer 2a: `## Are we reinventing the wheel?` (always present)
+
+Right after "Why this exists" and before "Design choices". Whether to build
+something comes before how to build it, and this section is lighter to read
+than the design choices.
+
+List every new thing the change brings in: a data structure, file format,
+config, command, concept, helper or module. For each, check whether something
+already does that job, in this repository, a dependency or a standard. Check
+before you call anything "standard", "plain" or "the same as X".
+
+- **No overlap:** one line naming what you checked, for example "No existing
+  retry helper in this repository or its dependencies."
+- **Overlap:** one entry, headed after the thing, with four bold leads in this
+  order:
+  - **What:** the existing thing we reinvent, and where it lives.
+  - **Why:** why we build our own anyway.
+  - **Pros:** what our own version gains, as bullets with bold lead-ins.
+  - **Cons:** what it costs, including keeping two things in sync.
+
+Reinventing can be the right call. The section exists so the reader sees it and
+can judge it. If the cons outweigh the pros, that is a design problem: fix the
+code before opening the PR, not the wording. If the change adds nothing new,
+write one line saying so.
+
+### Layer 2b: `## Design choices` (the decisions that shape the change)
 
 One entry per real decision, most consequential first. Each entry says what was
 chosen, why, the alternative that was not chosen, and the cost and benefit of
 each. A choice the reader would otherwise ask "why not the default?" about must
 be here: every flag, switch, default, new dependency or new file format the change
 introduces gets an entry. "It is opt-in" without "why not on by default" is a defect.
+Look past flags too: every repository or package boundary and every ordering the
+change picks is a decision. For each, name the simplest alternative. If you
+cannot name one, you have not yet seen the decision.
 
 Give each entry a plain heading that states the question, such as `### Why spans
 are opt-in, and not the new default`. Build each entry in this shape:
@@ -301,6 +376,14 @@ body asynchronously, inspect the stored text again after its checks finish.
 - The top of the body stands alone: a reader can stop after "Why this exists" and
   still know why the PR exists and what the key concept is.
 - Every named concept is defined where it first matters, with a small example; a data structure is shown as its shape, how its instances link, and one drawn instance.
+- Term inventory: read the body as a newcomer and underline every word you could
+  not explain to someone else. Each one is defined in the body or removed. Two or
+  more connected terms come with one labelled real instance. Three or more also
+  get the collapsible concept map, with every red node linked to its entry.
+- "Are we reinventing the wheel?" sits between "Why this exists" and "Design
+  choices", covers every new thing the change adds, and gives every overlap What,
+  Why, Pros and Cons. If writing it showed that the cons outweigh the pros, fix
+  the code first.
 - Every section is justified by a concept it explains (necessity test), and the
   concepts run from most important and shallowest at the top to least important and
   deepest at the bottom.
