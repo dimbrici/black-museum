@@ -160,7 +160,7 @@ test('pack: the tarball installs a real copy that runs with no checkout behind i
       const leaked = [...packedPaths].filter((p) => p.startsWith(prefix));
       assert.deepEqual(leaked, [], `the tarball ships nothing under ${prefix}`);
     }
-    const testFiles = [...packedPaths].filter((p) => /\.test\.|(^|\/)test\//.test(p));
+    const testFiles = [...packedPaths].filter((p) => /\.test\.|(^|\/)tests?\/|(^|\/)test_[^/]*\.py$/.test(p));
     assert.deepEqual(testFiles, [], 'the tarball ships no test files');
     assert.ok(
       !fs.existsSync(path.join(copy, '.bm-framework.json')),

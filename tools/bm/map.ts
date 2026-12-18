@@ -220,6 +220,8 @@ function pickFromSelection(
   for (const entry of entries) {
     const sourcePath = `${selection.from}/${entry.rel}`;
     if (isExcluded(sourcePath, excluded)) continue;
+    // Skill tests sit beside their scripts in the repo; they are not runtime payload.
+    if (entry.rel.split('/').some((part) => part === 'tests' || part === 'test')) continue;
     // A seed is declared once, in SEEDED_FILES, and is never part of a replaced root.
     if (seedSources.has(sourcePath)) continue;
     picked.push({ sourcePath, relInRoot: entry.rel });
