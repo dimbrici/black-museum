@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automatic gate for LOW-risk work: no new CRAP above 10, no new duplication.
+"""Record CRAP and duplication deltas for a package. A recorder, never a gate.
 
     check_metrics.py <repo> <ID>
     check_metrics.py <repo> --tree
@@ -13,16 +13,18 @@ A duplication finding is a head candidate (score 0.8 or more) whose language, pa
 and pair of node counts are not on base; line numbers are not compared, so moved code is
 not new.
 
-Prints one line per finding, then "check_metrics: pass" (exit 0) or "check_metrics: fail
-(<n> findings)" (exit 1). A missing tool, a timeout, a failing tool or an unreadable snapshot
-prints "FAIL gates: <reason>" and is recorded as UNMEASURED (exit 1). Exit 2 for usage or
-package errors. The result is recorded in .planning/ledger/<ID>.checks.json as "gate"
-(PASS, FAIL or UNMEASURED); the route choice reads it.
+These numbers measure shape, not correctness, so nothing routes or blocks on them: they are
+kept for evals and as evidence a reviewer may read. Prints "note <finding>" per finding, then
+"check_metrics: recorded (<n> findings)" (exit 0). A missing tool, a timeout, a failing tool or
+an unreadable snapshot prints "check_metrics: not measured: <reason>" (exit 0). Exit 2 for usage
+or package errors. The result is recorded in .planning/ledger/<ID>.checks.json as "metrics"
+(MEASURED or UNMEASURED, with the findings or the reason).
 
-`--tree` gates what is staged in the main tree against HEAD (the Orchestrator's fast track):
+`--tree` measures what is staged in the main tree against HEAD (the Orchestrator's fast track):
 the staged tree (`git write-tree`) gets a throwaway commit object, measured like a branch head,
 and the result is recorded in .planning/ledger/fast-track.checks.json with the tree sha as its
-commit. Nothing staged prints "check_metrics: nothing staged" (exit 2).
+commit. Nothing staged prints "check_metrics: nothing staged" (exit 2). It records metrics
+only: the fast-track gate the guard reads is written by the handoff check's --staged mode.
 """
 
 import os
@@ -245,26 +247,25 @@ def compare(base, head):
 
 
 def check(pkg, repo):
-    """Run the gate and record it. Returns (result, lines): PASS, FAIL or UNMEASURED, and one
-    line per finding (or the reason it could not be measured). None if the branch is missing."""
+    """Measure and record. Returns (result, lines): MEASURED or UNMEASURED, and one line per
+    finding (or the reason it could not be measured). None if the branch is missing."""
     head = checks_record.branch_head(repo, pkg["branch"])
     if head is None:
         return None, [f"branch {pkg['branch']} does not exist"]
-    return _gate_and_record(repo, pkg["id"], pkg["base"], head, head)
+    return _measure_and_record(repo, pkg["id"], pkg["base"], head, head)
 
 
-def _gate_and_record(repo, record_id, base, head, recorded):
+def _measure_and_record(repo, record_id, base, head, recorded):
     try:
         missing = [t for t in TOOLS if not shutil.which(t)]
         if missing:
             raise MeasureError(f"{missing[0]} is not installed")
         findings = compare(_measure(repo, base), _measure(repo, head))
-    except MeasureError as exc:
-        checks_record.record_gate(repo, record_id, recorded, "UNMEASURED", [str(exc)])
+    except Exception as exc:  # noqa: BLE001 - a recorder must never fail the check that calls it
+        checks_record.record(repo, record_id, "metrics", commit=recorded, result="UNMEASURED", findings=[str(exc)])
         return "UNMEASURED", [str(exc)]
-    result = "FAIL" if findings else "PASS"
-    checks_record.record_gate(repo, record_id, recorded, result, findings)
-    return result, findings
+    checks_record.record(repo, record_id, "metrics", commit=recorded, result="MEASURED", findings=findings)
+    return "MEASURED", findings
 
 
 def _git_out(repo, *args):
@@ -272,36 +273,47 @@ def _git_out(repo, *args):
     return res.stdout.strip() if res.returncode == 0 else None
 
 
-def check_tree(repo):
-    """Gate the staged changes in the main tree against HEAD. The staged tree gets a throwaway
-    commit object (no ref moves) so it is measured like a branch head; the record is
-    "fast-track" with the tree sha as its commit. (None, [reason]) if nothing is staged or git fails."""
+def staged_commit(repo):
+    """The staged changes in the main tree as a throwaway commit object on top of HEAD (no ref
+    moves), so they can be checked like a branch head: (head, commit, tree), or
+    (None, reason, None) if nothing is staged or git fails."""
     head = _git_out(repo, "rev-parse", "--verify", "-q", "HEAD^{commit}")
     head_tree = _git_out(repo, "rev-parse", "HEAD^{tree}")
     tree = _git_out(repo, "write-tree")
     if not (head and head_tree and tree):
-        return None, ["cannot read HEAD or the index"]
+        return None, "cannot read HEAD or the index", None
     if tree == head_tree:
-        return None, ["nothing staged"]
+        return None, "nothing staged", None
     commit = _git_out(
-        repo, "-c", "user.name=gate", "-c", "user.email=gate@localhost", "-c", "commit.gpgsign=false",
-        "commit-tree", tree, "-p", head, "-m", "gate",
+        repo, "-c", "user.name=staged", "-c", "user.email=staged@localhost", "-c", "commit.gpgsign=false",
+        "commit-tree", tree, "-p", head, "-m", "staged",
     )
     if commit is None:
-        return None, ["cannot make the gate commit"]
-    return _gate_and_record(repo, TREE_ID, head, commit, tree)
+        return None, "cannot make a commit of the staged tree", None
+    return head, commit, tree
+
+
+def check_tree(repo):
+    """Measure the staged changes in the main tree against HEAD; the record is "fast-track" with
+    the tree sha as its commit. (None, [reason]) if nothing is staged or git fails."""
+    head, commit, tree = staged_commit(repo)
+    if head is None:
+        return None, [commit]
+    return measure_staged(repo, head, commit, tree)
+
+
+def measure_staged(repo, head, commit, tree):
+    """Measure a staged_commit() result and record it under "fast-track" at the tree sha."""
+    return _measure_and_record(repo, TREE_ID, head, commit, tree)
 
 
 def _report(result, lines):
     if result == "UNMEASURED":
-        print(f"FAIL gates: {lines[0]}")
-        return 1
+        print(f"check_metrics: not measured: {lines[0]}")
+        return 0
     for line in lines:
-        print(f"FAIL {line}")
-    if lines:
-        print(f"check_metrics: fail ({len(lines)} findings)")
-        return 1
-    print("check_metrics: pass")
+        print(f"note {line}")
+    print(f"check_metrics: recorded ({len(lines)} findings)")
     return 0
 
 

@@ -24,6 +24,7 @@ from pkgtest import (
 
 sys.path.insert(0, HELPERS_DIR)
 import check_report
+import checks_record
 
 MARKER_LINE = "IMPLEMENTATION_READY_FOR_REVIEW: T1 REPORT=T1-report.md\n"
 
@@ -169,59 +170,46 @@ def test_ready_records_the_branch_head(env):
     with open(os.path.join(env.repo, ".planning", "ledger", "T1.checks.json")) as fh:
         record = json.load(fh)
     assert record["handoff"] == {"commit": head}
-    assert record["gate"]["result"] == "PASS"
+    assert record["metrics"]["result"] == "MEASURED"
 
 
-def test_gates_pass_on_a_low_risk_package(env):
+def test_metrics_are_a_note_on_a_low_risk_package(env):
     res = env.run_check()
-    assert "ok gates: no new CRAP above 10, no new duplication\n" in res.stdout
+    assert "note metrics: no new CRAP above 10, no new duplication\n" in res.stdout
     assert res.returncode == 0
 
 
-def test_gates_not_run_when_the_package_is_not_low_risk(env):
+def test_metrics_are_recorded_on_every_route(env):
     env.write_pkg(text=BASE_PKG.format(id="T1", report=env.report).replace("risk: LOW", "risk: MEDIUM"))
     res = env.run_check()
-    assert " gates:" not in res.stdout
+    assert "note metrics:" in res.stdout
     assert res.returncode == 0
 
 
-def test_gates_not_run_when_another_check_fails(env):
+def test_metrics_not_run_when_another_check_fails(env):
     os.remove(env.report)
-    assert " gates:" not in env.run_check().stdout
+    assert "note metrics" not in env.run_check().stdout
 
 
-def test_new_crap_is_a_note_not_a_failed_check(env):
+def test_new_crap_is_a_note_and_does_not_move_the_route(env):
     env.set_tools(crapper="""if [ -f src/a.py ]; then
 echo '{:entries [{:name "f", :namespace "m", :crap 20.0}]}' > .metrics/crap.edn
 else echo '{:entries []}' > .metrics/crap.edn; fi""")
     res = env.run_check()
     assert res.returncode == 0, res.stdout
-    assert "note gates: 1 new finding(s): crap: m f 20.0 (new); the package is now medium-risk and needs a review\n" in res.stdout
-    assert "FAIL gates" not in res.stdout
+    assert "note metrics: 1 new finding(s): crap: m f 20.0 (new)\n" in res.stdout
     assert "check_report: ready" in res.stdout
-
-
-def test_missing_tools_are_a_note_and_the_route_goes_medium(env):
-    os.remove(os.path.join(env.bin, "crapper"))
-    res = env.run_check()
-    if shutil.which("crapper", path=os.environ["PATH"]):
-        pytest.skip("a real crapper is installed")
-    assert res.returncode == 0
-    assert "note gates: crapper is not installed; the package is now medium-risk and needs a review\n" in res.stdout
     import choose_route
-    pkg = {"id": "T1", "risk": "LOW"}
-    assert choose_route.choose(pkg, env.repo)[0] == "medium-risk"
+    assert choose_route.choose({"id": "T1", "risk": "LOW"})[0] == "low-risk"
 
 
-def test_once_raised_the_gate_does_not_run_again(env):
+def test_missing_tools_are_a_note(env):
     os.remove(os.path.join(env.bin, "crapper"))
     if shutil.which("crapper", path=os.environ["PATH"]):
         pytest.skip("a real crapper is installed")
-    env.run_check()
-    env.set_tools(crapper="echo '{:entries []}' > .metrics/crap.edn")
-    out = env.run_check().stdout
-    assert "gates" not in out
-    assert "check_report: ready" in out
+    res = env.run_check()
+    assert res.returncode == 0
+    assert "note metrics: not measured: crapper is not installed\n" in res.stdout
 
 
 def test_not_ready_records_nothing(env):
@@ -701,3 +689,196 @@ def test_the_marker_line_in_the_executor_brief_passes_the_check():
     line = line.replace("{{id}}", "T1").replace("{{report}}", "reports/T1.md")
     ok, detail = check_report.check_marker({"id": "T1", "report": "r.md"}, "Work done.\n\n" + line + "\n")
     assert ok, detail
+
+
+# ---- --staged: the correctness floor on the Orchestrator's staged change (fast track) ----
+
+
+class StagedEnv:
+    """main carries src/a.py and a test; the package owns both; changes are staged, not committed."""
+
+    def __init__(self, tmp):
+        self.repo = make_repo(tmp)
+        write(os.path.join(self.repo, "src", "a.py"), "x = 1\n")
+        write(os.path.join(self.repo, "tests", "test_a.py"), "def test_a():\n    assert 1\n")
+        commit_all(self.repo, "base")
+        self.bin = os.path.join(tmp, "bin")
+        for name, body in (("crapper", "echo '{:entries []}' > .metrics/crap.edn"), ("dryer", "echo '{:candidates []}' > .metrics/dry.edn")):
+            path = os.path.join(self.bin, name)
+            write(path, f"#!/bin/sh\nmkdir -p .metrics\n{body}\n")
+            os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+        self.pkg()
+
+    def pkg(self, checks='["true"]', regression=None):
+        text = BASE_PKG.format(id="T1", report="unused.md").replace('checks: ["true"]', f"checks: {checks}")
+        if regression:
+            text = text.replace('evidence: "make test"}', f'evidence: "make test", regression_test: {regression!r}}}')
+        write_package(self.repo, "T1", text=text)
+
+    def stage(self, path, text=None):
+        full = os.path.join(self.repo, path)
+        if text is None:
+            os.remove(full)
+        else:
+            write(full, text)
+        git(self.repo, "add", "-A", "--", path)
+
+    def run(self, *extra):
+        path = self.bin + os.pathsep + os.environ["PATH"]
+        return run_script("check_report.py", self.repo, "T1", "--staged", *extra, env={"PATH": path})
+
+    def tree(self):
+        return git(self.repo, "write-tree").stdout.strip()
+
+    def record(self):
+        return checks_record.load(self.repo, "fast-track")
+
+
+@pytest.fixture
+def staged(tmp_path):
+    return StagedEnv(str(tmp_path))
+
+
+def test_staged_pass_records_a_gate_for_the_tree(staged):
+    staged.stage("src/a.py", "x = 2\n")
+    res = staged.run()
+    assert res.returncode == 0, res.stdout + res.stderr
+    for name in ("tests-kept", "owned", "secrets", "checks"):
+        assert f"ok {name}:" in res.stdout
+    assert res.stdout.splitlines()[-1] == "check_report: staged change passes"
+    record = staged.record()
+    assert record["gate"] == {"commit": staged.tree(), "result": "PASS", "findings": []}
+    assert record["metrics"]["commit"] == staged.tree()
+
+
+def test_staged_change_outside_the_package_fails(staged):
+    staged.stage("README.md", "changed\n")
+    res = staged.run()
+    assert res.returncode == 1
+    assert "FAIL owned: outside contract: README.md" in res.stdout
+    assert res.stdout.splitlines()[-1] == "check_report: staged change fails (1 failed)"
+    assert staged.record()["gate"]["result"] == "FAIL"
+    assert staged.record()["gate"]["commit"] == staged.tree()
+
+
+def test_staged_deleted_test_fails(staged):
+    staged.stage("tests/test_a.py")
+    assert "FAIL tests-kept: tests/test_a.py (deleted test)" in staged.run().stdout
+
+
+def test_staged_secret_fails(staged):
+    staged.stage("src/a.py", "key = 'AKIA" + "ABCDEFGHIJKLMNOP'\n")
+    assert "FAIL secrets: possible secret at src/a.py:1" in staged.run().stdout
+
+
+def test_staged_red_battery_fails(staged):
+    staged.pkg(checks='["true", "exit 3"]')
+    staged.stage("src/a.py", "x = 2\n")
+    res = staged.run()
+    assert res.returncode == 1
+    assert "FAIL checks: `exit 3` exits 3" in res.stdout
+
+
+def test_staged_battery_runs_on_the_staged_tree_not_the_working_tree(staged):
+    staged.pkg(checks='["grep -q staged src/a.py"]')
+    staged.stage("src/a.py", "staged = 1\n")
+    write(os.path.join(staged.repo, "src", "a.py"), "unstaged = 1\n")
+    assert staged.run().returncode == 0
+
+
+def test_staged_regression_test_must_fail_on_head_and_pass_staged(staged):
+    staged.pkg(regression="grep -q fixed src/a.py")
+    staged.stage("src/a.py", "fixed = 1\n")
+    res = staged.run()
+    assert res.returncode == 0, res.stdout
+    assert "ok regression: C1: fails on base, passes on head" in res.stdout
+
+
+def test_staged_regression_test_that_already_passes_fails(staged):
+    staged.pkg(regression="true")
+    staged.stage("src/a.py", "x = 2\n")
+    assert "FAIL regression: C1: passes on base, should fail" in staged.run().stdout
+
+
+def test_staged_metrics_never_fail_the_gate(staged):
+    os.remove(os.path.join(staged.bin, "crapper"))
+    if shutil.which("crapper", path=os.environ["PATH"]):
+        pytest.skip("a real crapper is installed")
+    staged.stage("src/a.py", "x = 2\n")
+    res = staged.run()
+    assert res.returncode == 0
+    assert "note metrics: not measured: crapper is not installed" in res.stdout
+
+
+def test_staged_nothing_staged(staged):
+    res = staged.run()
+    assert res.returncode == 2
+    assert res.stdout == "check_report: nothing staged\n"
+    assert staged.record() == {}
+
+
+def test_staged_moves_no_ref(staged):
+    staged.stage("src/a.py", "x = 2\n")
+    before = git(staged.repo, "for-each-ref").stdout
+    head = git(staged.repo, "rev-parse", "HEAD").stdout.strip()
+    staged.run()
+    assert git(staged.repo, "for-each-ref").stdout == before
+    assert git(staged.repo, "rev-parse", "HEAD").stdout.strip() == head
+
+
+def test_staged_refuses_handoff_flags(staged):
+    assert staged.run("--re-review").returncode == 2
+
+
+def test_staged_refuses_a_package_that_is_not_low_risk(staged):
+    text = BASE_PKG.format(id="T1", report="unused.md").replace("risk: LOW", "risk: MEDIUM")
+    write_package(staged.repo, "T1", text=text)
+    staged.stage("src/a.py", "x = 2\n")
+    res = staged.run()
+    assert res.returncode == 2
+    assert "check_report: package T1 is on the medium-risk route; the fast track takes only low-risk work" in res.stdout
+    assert staged.record() == {}
+
+
+def test_staged_refactor_package_checks_its_metric(staged):
+    text = BASE_PKG.format(id="T1", report="unused.md") + "refactor:\n  metric: lines\n  measure: 'echo 4'\n"
+    write_package(staged.repo, "T1", text=text)
+    staged.stage("src/a.py", "x = 2\n")
+    res = staged.run()
+    assert res.returncode == 1
+    assert "FAIL baseline:" in res.stdout and "lines: 4 -> 4 (lower is better)" in res.stdout
+
+
+def test_staged_metrics_run_on_the_gated_tree(staged):
+    staged.stage("src/a.py", "x = 2\n")
+    staged.run()
+    assert staged.record()["metrics"]["commit"] == staged.record()["gate"]["commit"]
+
+
+def test_a_crash_in_metrics_is_a_note_not_a_failure(env, monkeypatch):
+    def boom(*_a, **_k):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(check_report.check_metrics, "_measure", boom)
+    monkeypatch.setattr(check_report, "check_agent", lambda _n: (True, "idle"))
+    monkeypatch.setenv("PATH", env.bin + os.pathsep + os.environ["PATH"])
+    assert check_report.main([env.repo, "T1", "--no-agent"]) == 0
+    assert checks_record.load(env.repo, "T1")["metrics"] == {
+        "commit": git(env.repo, "rev-parse", "pkg/T1").stdout.strip(),
+        "result": "UNMEASURED",
+        "findings": ["disk gone"],
+    }
+
+
+def test_metrics_run_before_the_pass_is_recorded(staged, monkeypatch):
+    seen = {}
+
+    def spy(repo, *_a):
+        seen["gate"] = checks_record.load(repo, "fast-track").get("gate")
+        return "MEASURED", []
+
+    monkeypatch.setattr(check_report.check_metrics, "measure_staged", spy)
+    staged.stage("src/a.py", "x = 2\n")
+    assert check_report.main([staged.repo, "T1", "--staged"]) == 0
+    assert seen["gate"] is None
+    assert staged.record()["gate"]["result"] == "PASS"

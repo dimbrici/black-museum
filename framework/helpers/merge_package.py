@@ -95,7 +95,7 @@ def gate(repo, pkg):
     models = os.path.join(repo, ".planning", "orch", "roles", "models.yaml")
     try:
         choose_route.load_models(models)
-        route, reason = choose_route.choose(pkg, repo)
+        route, reason = choose_route.choose(pkg)
     except choose_route.RouteError as exc:
         return f"cannot tell the route, so cannot tell whether a review is needed: {exc}"
     if route != "low-risk":

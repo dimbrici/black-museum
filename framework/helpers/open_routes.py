@@ -49,7 +49,7 @@ def open_routes(models_path, repo):
         try:
             if models is None:
                 raise choose_route.RouteError("models.yaml cannot be read")
-            routes[pkg_id], why[pkg_id] = choose_route.choose(package_file.load(path), repo)
+            routes[pkg_id], why[pkg_id] = choose_route.choose(package_file.load(path))
         except (package_file.PackageError, choose_route.RouteError, AttributeError, TypeError, KeyError) as exc:
             routes[pkg_id], why[pkg_id] = "unknown", f"the package or models.yaml cannot be read ({exc})"
     return routes, why

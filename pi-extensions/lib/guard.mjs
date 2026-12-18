@@ -335,8 +335,8 @@ function decideOrchestrator({ toolName, input, fastTrack, why, fastTrackGate }) 
 }
 
 const GATE_NEEDED =
-  "on the fast track a commit needs a passing gate for exactly what is staged: stage the change, run orch_check_gates, " +
-  "then a plain `git commit -m ...`; if the gate fails, hand the work to a worker as a medium-risk package.";
+  "on the fast track a commit needs a passing gate for exactly what is staged: stage the change, run orch_check_gates with the package id, " +
+  "then a plain `git commit -m ...`; if the gate fails, fix the change and run it again, or hand the work to a worker.";
 
 /**
  * On the fast track a `git commit` is allowed only for exactly the tree the gate passed:

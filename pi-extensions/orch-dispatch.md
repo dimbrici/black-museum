@@ -418,19 +418,24 @@ with the helpers.
 `orch_check_handoff` answers `ready` in one line, or lists only the checks that failed; the full list is in the result's `details`. The checks are: marker, head commit named in
 the report, clean worktree, executor idle or gone, a claim per contract row, every cited spec
 section existing and named in the report's Spec coverage section, only owned paths changed, no
-secrets added. When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`.
-On low-risk work it then runs the automatic gate (`crapper` and `dryer` from PATH, base against
-branch head: no new CRAP above 10, no new duplication). A failed gate, or missing tools, is a
-note, not a failed check: it raises the package to medium risk for good, so a review is needed.
+secrets added. When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`,
+then records CRAP and duplication deltas (`crapper` and `dryer` from PATH, base against branch
+head) on every route. They measure shape, not correctness: the result is a note, never a failed
+check, and it never moves the package to another route. Missing tools leave a "not measured" note.
 
-`orch_check_gates` (no parameters) is the same gate for the fast track: it measures what is
-staged in the main tree against `HEAD` and records the result in
-`.planning/ledger/fast-track.checks.json`. The guard allows the Orchestrator's `git commit` on the
-fast track only after a pass for exactly the staged tree.
+`orch_check_gates` takes the package `id` and is the correctness floor for the fast track: it
+checks what is staged in the main tree against `HEAD` with the package's rules (the battery passes
+in the staged tree, no test weakened, each `regression_test` fails on `HEAD` and passes staged,
+only owned paths, no secret) and records the result in `.planning/ledger/fast-track.checks.json`.
+The guard allows the Orchestrator's `git commit` on the fast track only after a pass for exactly
+the staged tree. CRAP and duplication are recorded there too, never gated. It refuses a package
+that is not on the low-risk route, and a refactor package must also pass its baseline check. The
+battery runs in a `git archive` export of the staged tree, so a battery that needs untracked or
+ignored files (installed dependencies, build output) must set them up itself.
 
 `orch_merge_back` replaces the merge worker. It refuses unless the ledger's last state is
 `ACCEPTED` or `AWAITING_INTEGRATION` and a `## Merge authorized` section holds
-`scope: <branch> -> <base>`. It also needs the checks' own record (`.planning/ledger/<id>.checks.json`) at the current branch head: a ready handoff check, and for medium and high risk work (from the package and its gate record) a PASS review recorded by `orch_check_review` with `reviewFile`; low-risk work the gate raised counts as medium risk. Ledger prose does not count, and a new commit makes the records stale. It then checks the main tree is on the base and clean, that the delta
+`scope: <branch> -> <base>`. It also needs the checks' own record (`.planning/ledger/<id>.checks.json`) at the current branch head: a ready handoff check, and for medium and high risk work (from the package) a PASS review recorded by `orch_check_review` with `reviewFile`. Ledger prose does not count, and a new commit makes the records stale. It then checks the main tree is on the base and clean, that the delta
 is owned, runs the checks, merges with `--no-ff --no-commit`, runs the checks again, and commits.
 A conflict or a check that passed before and fails after aborts the merge. It never pushes,
 resets, or deletes a branch. Changes under `.planning/` never count as a dirty tree.
