@@ -65,6 +65,7 @@
     "framework/helpers/relay-lib.sh",
     "framework/helpers/relay-template.sh",
     "framework/skills/",
+    "!framework/skills/*/tests/",
     "pi-extensions/",
     "!pi-extensions/test/",
     "THIRD_PARTY_NOTICES.md"
