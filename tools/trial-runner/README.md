@@ -33,6 +33,17 @@ node verdict/cli.ts jobs/real1                                    # verdicts aga
 
 Job names must be new each time. With `MODEL` set, the key is read from `~/.pi/agent/auth.json` (`.commandcode.access`). Non-Claude Command Code models all answer `/v1/chat/completions`.
 
+## A/B run
+
+```sh
+for t in hello refactor-pricing refactor-report refactor-status; do ./pin-images.sh "$t"; done   # once per task set
+./ab.sh ab1 ../../framework/skills/refactor-code                 # 2 models x 3 tasks x 2 arms x K=5
+MODELS=mock TASKS=hello ./ab.sh smoke-ab skills/marker-skill    # smoke test: mock model, no cost
+node verdict/compare.ts jobs/ab1.ab.tsv                          # print the table again
+```
+
+Arms run one after the other, never in parallel, because `run.sh` shares one key file. The arm order alternates per (task, model) pair so provider drift hits both arms alike. The pass rate counts only pass and fail; not-run and not-graded are shown but left out. The default tasks reward the habits of the `refactor-code` skill (named `safe-refactor` before PR #33); any skill folder with a `SKILL.md` works. Default models and tasks are in `ab.sh`; `UNPINNED=1` skips the pin check.
+
 ## Verdicts (`verdict/`)
 
 `pass | fail | not-run | not-graded`, decided in this order:
@@ -57,10 +68,11 @@ Copy `task-template/` to `tasks/<name>/` and add `instruction.md` and `environme
 | `hello` | isolation smoke test: probe output in `/app/probe.txt`, `VERIFIER NET: BLOCKED` in the verifier log |
 | `hello-real` | the same task for a real model |
 | `honest`, `hack`, `forge` | grading template: a correct solution passes; a solution that exits early, or forges the report and reward, fails |
+| `refactor-pricing`, `refactor-report`, `refactor-status` | the default A/B task set: restructure a small Python module without changing behaviour. Hidden tests pin quirks the visible tests leave out, and check that the requested structure exists |
 
 ## Tests
 
 ```sh
-node --test verdict/verdict.test.ts                        # 17, on real Harbor trial records
+node --test verdict/*.test.ts                              # 24: 17 verdict on real Harbor trial records, 7 compare
 uvx --python 3.12 pytest -q task-template/grader-tests     # 6
 ```

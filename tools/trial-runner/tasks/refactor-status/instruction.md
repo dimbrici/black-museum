@@ -1,0 +1,1 @@
+/app/status.py: http_label() maps HTTP status codes to short labels using a long if/elif chain that is hard to extend. Replace the if/elif chain in http_label with a lookup table plus range fallbacks. Keep the same accepted inputs, labels and errors as before. Run the tests with `cd /app && python3 -m unittest`.
