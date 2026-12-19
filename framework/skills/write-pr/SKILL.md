@@ -140,12 +140,19 @@ we did X, we saw Y, so we needed Z, and the thing that gives us Z is the
 - Then add a concept map in a collapsible `<details>` block (GitHub renders
   mermaid inside it). It is an undirected graph, Obsidian style: one round node
   per term from the inventory, and plain links meaning "these explain each
-  other". Ideas only: no files, tools or processes. About seven nodes. Mark a
-  concept **critical** with a red node and a ⚠ in its label when it ties to an
-  entry in "Are we reinventing the wheel?", a design choice with a real price,
-  or an open question. Under the map, list each red node with a link to that
-  entry, so the reader sees at once where issues may be. Skip the map when
-  there are fewer than three terms.
+  other". Ideas only: no files, tools or processes. About seven nodes. The
+  central concept is blue. Mark a concept **critical** with a red node and a ⚠
+  in its label when it ties to an entry in "Are we reinventing the wheel?", a
+  design choice with a real price, or an open question. Under the map, list each
+  red node with why and a link to that entry, so the reader sees at once where
+  issues may be. Skip the map when there are fewer than three terms.
+
+  Never hand-write the map: a term used as a node id can be a mermaid keyword
+  (`end` breaks the whole block on GitHub), and a long label makes a big circle
+  that looks important. Write the terms, links and risks as JSON and generate
+  the block with `references/concept_map.py` (its docstring shows the format).
+  It uses safe ids, colours the central node, and refuses labels over 22
+  characters or a risk without an anchor.
 
   ```mermaid
   graph LR
@@ -380,6 +387,9 @@ body asynchronously, inspect the stored text again after its checks finish.
   not explain to someone else. Each one is defined in the body or removed. Two or
   more connected terms come with one labelled real instance. Three or more also
   get the collapsible concept map, with every red node linked to its entry.
+- Every mermaid block renders on GitHub: run
+  `python3 references/concept_map.py --check body.md` first; it renders each
+  block with mermaid-cli and must end with `0 problems`.
 - "Are we reinventing the wheel?" sits between "Why this exists" and "Design
   choices", covers every new thing the change adds, and gives every overlap What,
   Why, Pros and Cons. If writing it showed that the cons outweigh the pros, fix
