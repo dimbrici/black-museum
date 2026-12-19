@@ -13,7 +13,13 @@ map.json:
 Node ids are generated (n1, n2, ...), so a term can never collide with a mermaid
 keyword such as `end`, and never starts with `o` or `x` (read as an edge head).
 """
-import json, re, shutil, subprocess, sys, tempfile, pathlib
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
 
 MAX_NODES, MAX_LABEL = 8, 22
 RESERVED = {"end", "graph", "flowchart", "subgraph", "style", "class", "classdef", "click",
@@ -75,10 +81,10 @@ def build(spec):
 
 def check(path):
     text = pathlib.Path(path).read_text()
-    blocks = re.findall(r"^```mermaid\n(.*?)^```", text, re.S | re.M)
+    blocks = re.findall(r"^```mermaid\n(.*?)^```", text, re.DOTALL | re.MULTILINE)
     bad = 0
     for i, src in enumerate(blocks, 1):
-        ids = re.findall(r"(?:^|---|-->|==>|-\.->|&)\s*([A-Za-z_][\w-]*)\s*(?=[\[\(\{>]|-|$)", src, re.M)
+        ids = re.findall(r"(?:^|---|-->|==>|-\.->|&)\s*([A-Za-z_][\w-]*)\s*(?=[\[\(\{>]|-|$)", src, re.MULTILINE)
         for word in ids:
             if word.lower() in RESERVED:
                 print(f"block {i}: node id {word!r} is a mermaid keyword"); bad += 1
@@ -97,7 +103,7 @@ def check(path):
                 src_f, png = pathlib.Path(d, f"{i}.mmd"), pathlib.Path(d, f"{i}.svg")
                 src_f.write_text(src)
                 r = subprocess.run(cmd + ["-q", "-p", str(cfg), "-i", str(src_f), "-o", str(png)],
-                                   capture_output=True, text=True)
+                                   check=False, capture_output=True, text=True)
                 if r.returncode:
                     err = next((l for l in r.stderr.splitlines() if "Error" in l or "Expecting" in l), r.stderr[-300:])
                     print(f"block {i}: does not render: {err}"); bad += 1
