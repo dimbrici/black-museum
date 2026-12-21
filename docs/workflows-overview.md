@@ -89,18 +89,18 @@ The diagram's refactoring column still shows the old eight-step refactor variant
 | Decision-side pairs separate by fresh context, not family | ORCH:15 |
 | No silent fallback; stop, record, ask the human | ORCH:34 |
 | Bad or missing routing file: stop before dispatch | ORCH:35 |
-| Relay is a plain watch-only script, no model, no tokens, watches ONE agent, wakes the orchestrator when the agent's turn ends with the marker | DISPATCH (`orch-dispatch.md`) |
-| RELAY_EVENT with settled / blocked / error; deduplicated by task ID | ORCH:48; ORCH:50; ORCH:57 |
-| Orchestrator verifies exact marker, complete report, baseline + scope, authorization, actual agent state | ORCH:48 |
+| Relay is a plain watch-only script, no model, no tokens, watches ONE agent, wakes the orchestrator when the worker's `orch_report` writes `<report>.result.json` | DISPATCH (`orch-dispatch.md`) |
+| RELAY_EVENT with settled / question / turn_ended / provider_error / idle_no_delivery / gone; deduplicated by task ID | ORCH:48; ORCH:50; ORCH:57 |
+| Orchestrator verifies structured result, complete report, baseline + scope, authorization, actual agent state | ORCH:48 |
 | `idle` or `done` is proof; `blocked`, `unknown`, disappearance, or an unverified local claim is not | ORCH:48 |
-| Decision-side agents call back directly with a marker, no `--wait` | ORCH:52 |
+| Decision-side workers dispatched by `orch_dispatch` also finish via `orch_report` (or a configured direct callback without `--wait`) | ORCH:52 |
 | States PLANNING (when Planner work is needed), READY, AUTHORIZED, IMPLEMENTING, READY_FOR_REVIEW, REVIEWING, ACCEPTED, BLOCKED, ESCALATED | ORCH, States and stop conditions; EXEC, States and task ledger. Conditional PLANNING points to ORCH, Classification and planning and EXEC, Briefs, including Planner rework. |
 
 ## Deliberate omissions and caveats
 
 - **No arrows between states.** ORCH:65 and EXEC:88 only list the states ("lightweight states such as"). They do not define a transition table, so the diagram does not invent one. It shows the chips in source order and says so in its caption.
 - **Board ownership is not drawn as a human gate.** The documents make the Orchestrator the owner of the tsk board (DISPATCH). No document says the human gates it, so it appears in the Orchestrator box.
-- **Left out because the documents are too detailed or conditional to draw faithfully:** risk tiers (ORCH:21-25), provider readiness check (ORCH:33), the sandbox pre-proof gate (ORCH:40), spec-doubt sessions (EXEC:13), worktree execution (EXEC:38-40), minor-lane conflict and return budget (DEC:31-33), the minor batch cap (DEC:37: "default cap: the 4 most relevant, adjustable"), Herdr tab hygiene (DISPATCH, `orch_stop` and `orch_sweep`), `REVIEW_INSUFFICIENT` and `BRIEF_REJECTED` (EXEC:59), `HANDOFF_FAILED` (ORCH:44), and the decision-item state list (DEC:57-59). Their detail would crowd the picture and they are not needed to understand the main flow.
+- **Left out because the documents are too detailed or conditional to draw faithfully:** risk tiers (ORCH:21-25), provider readiness check (ORCH:33), the sandbox pre-proof gate (ORCH:40), spec-doubt sessions (EXEC:13), worktree execution (EXEC:38-40), minor-lane conflict and return budget (DEC:31-33), the minor batch cap (DEC:37: "default cap: the 4 most relevant, adjustable"), Herdr tab hygiene (DISPATCH, `orch_stop` and `orch_sweep`), `insufficient` and `brief_rejected` outcomes (EXEC:59), `HANDOFF_FAILED` (ORCH:44), and the decision-item state list (DEC:57-59). Their detail would crowd the picture and they are not needed to understand the main flow.
 - **MEMORY.md** and `.planning/workflow/` were read. They hold operational facts and board tooling, and nothing in them was used as a diagram source.
 - The authorship rows use section anchors because source edits move line numbers. Other line receipts remain historical; this package does not repair unrelated overview claims.
 - This overview describes source policy, not activation. Consumer/global propagation is separate; source alignment does not complete spec A7 or close T214.
