@@ -13,6 +13,31 @@ import os
 import subprocess
 
 SUFFIX = ".checks.json"
+RESULT_SUFFIX = ".result.json"
+
+
+def result_path(report_path):
+    """The orch_report result file sits beside the report."""
+    return report_path + RESULT_SUFFIX
+
+
+def read_worker_result(report_path):
+    """Read <report_path>.result.json written by orch_report.
+
+    Returns (data, None) on a valid object with string `kind` and `outcome`,
+    else (None, detail).
+    """
+    target = result_path(report_path)
+    try:
+        with open(target, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return None, f"result file not found: {target} (the worker must finish with orch_report)"
+    except (OSError, ValueError) as exc:
+        return None, f"unreadable result file {target}: {exc}"
+    if not isinstance(data, dict) or not isinstance(data.get("kind"), str) or not isinstance(data.get("outcome"), str):
+        return None, f"invalid result file {target}: expected JSON object with kind and outcome"
+    return data, None
 
 
 def path(repo, pkg_id):

@@ -11,12 +11,11 @@ On "ready" it records the branch head in .planning/ledger/<ID>.checks.json (chec
 which merge_package.py requires.
 
 Checks:
-  marker    report exists; its last non-empty line is the marker line
-            "IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>" (the executor brief says the
-            report ends with it); no BLOCKED / NOT IMPLEMENTED in the lines above it
-            (case-sensitive)
-  commit    branch has commits not on base, and the report names the branch head
-            (full sha or a prefix of at least 7 characters)
+  result    report exists and is non-empty; `<report>.result.json` (written by
+            orch_report) has kind="implementation" and outcome="ready"; no
+            BLOCKED / NOT IMPLEMENTED in the report text (case-sensitive)
+  commit    branch has commits not on base, and the result's head_sha matches
+            the branch head (full sha or a prefix of at least 7 characters)
   clean     the package worktree (or the repo) has no uncommitted or untracked files
   agent     unless --no-agent or no executor: `herdr agent get <executor>` says
             idle/done, or agent_not_found. HERDR_BIN overrides the herdr binary.
@@ -68,8 +67,8 @@ import choose_route
 import package_file
 
 USAGE = "usage: check_report.py <repo> <ID> [--re-review] [--no-agent]"
-MARKER = "IMPLEMENTATION_READY_FOR_REVIEW:"
 BANNED = ("BLOCKED", "NOT IMPLEMENTED")
+MIN_SHA = 7
 SECRET_LINE = [
     re.compile(p)
     for p in (
@@ -104,23 +103,27 @@ def abs_dir(repo, path):
     return path if os.path.isabs(path) else os.path.normpath(os.path.join(repo, path))
 
 
-def check_marker(pkg, report_text):
+def check_result(pkg, report_text, worker_result, result_err):
     if report_text is None:
         return False, f"report not found: {pkg['report']}"
-    lines = [l for l in report_text.splitlines() if l.strip()]
-    if not lines:
+    if not report_text.strip():
         return False, "report is empty"
-    want = f"{MARKER} {pkg['id']}"
-    last = lines[-1].strip()
-    if not (last == want or last.startswith(want + " ")):
-        return False, f"the last line must be the marker line '{want} REPORT=<path>'"
+    if worker_result is None:
+        return False, result_err or f"result file not found for {pkg['report']}"
+    if worker_result.get("kind") != "implementation":
+        return False, f"result kind is '{worker_result.get('kind')}', expected 'implementation'"
+    outcome = worker_result.get("outcome")
+    if outcome != "ready":
+        reason = worker_result.get("reason")
+        extra = f" ({reason})" if isinstance(reason, str) and reason.strip() else ""
+        return False, f"result outcome is '{outcome}', not 'ready'{extra}"
     for word in BANNED:
-        if word in "\n".join(lines[:-1]):
+        if word in report_text:
             return False, f"report contains '{word}'"
-    return True, "report marker present"
+    return True, "implementation result is ready"
 
 
-def check_commit(pkg, repo, report_text):
+def check_commit(pkg, repo, worker_result):
     base, branch = pkg["base"], pkg["branch"]
     head = git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}^{{commit}}")
     if head.returncode != 0:
@@ -131,12 +134,15 @@ def check_commit(pkg, repo, report_text):
     if int(count.stdout.strip()) == 0:
         return False, f"{branch} has no commits beyond {base}"
     sha = head.stdout.strip()
-    if report_text is None:
-        return False, "no report to name the head"
-    for n in range(len(sha), 6, -1):
-        if sha[:n] in report_text:
-            return True, f"{branch} at {sha[:7]}, named in report"
-    return False, f"report does not name the head {sha[:7]}"
+    given = worker_result.get("head_sha") if isinstance(worker_result, dict) else None
+    if not isinstance(given, str) or not given.strip():
+        return False, f"result does not name the head {sha[:MIN_SHA]}"
+    given = given.strip()
+    if len(given) < MIN_SHA:
+        return False, f"result head_sha '{given}' is shorter than {MIN_SHA} characters"
+    if not sha.startswith(given):
+        return False, f"result head_sha {given[:MIN_SHA]} does not match branch head {sha[:MIN_SHA]}"
+    return True, f"{branch} at {sha[:MIN_SHA]}, matched by result"
 
 
 def check_clean(wt):
@@ -233,7 +239,7 @@ def delta_files(pkg, repo):
     res = git(repo, "diff", "--name-only", f"{pkg['base']}...{pkg['branch']}")
     if res.returncode != 0:
         return None
-    return [l for l in res.stdout.splitlines() if l]
+    return [line for line in res.stdout.splitlines() if line]
 
 
 TEST_NAME_RE = re.compile(r"(^test_.*\.py|_test\.py|_test\.go|\.test\.[^/]*|\.spec\.[^/]*)\Z")
@@ -439,11 +445,12 @@ def main(argv):
             report_text = fh.read()
     except OSError:
         report_text = None
+    worker_result, result_err = checks_record.read_worker_result(report_path)
     wt = abs_dir(repo, pkg["worktree"]) if pkg.get("worktree") else repo
 
     results = [
-        ("marker", check_marker(pkg, report_text)),
-        ("commit", check_commit(pkg, repo, report_text)),
+        ("result", check_result(pkg, report_text, worker_result, result_err)),
+        ("commit", check_commit(pkg, repo, worker_result)),
         ("clean", check_clean(wt)),
     ]
     if "--no-agent" not in flags and pkg.get("executor"):
