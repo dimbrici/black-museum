@@ -21,6 +21,6 @@ The Researcher is repository read-only and offline by default (network access re
 
 Role and scope authority are model-independent and never refuse work on routing, model, provider, or family grounds.
 
-## Markers
+## Reporting
 
-Research handoffs use `EVIDENCE_BRIEF_READY: <ID> ARTIFACT=<path>` per `.planning/orch/skills/settle-question/SKILL.md` (Markers), and a drift check ends with `DRIFT_REPORT_READY` per `check-drift`, actively prompting the Orchestrator without waiting for a response.
+Write the evidence brief or drift report at the brief's report path and finish by calling `orch_report` (`done`, `blocked` with `reason`, or `question` with `reason`), per `.planning/orch/skills/settle-question/SKILL.md` (Reporting) and `check-drift`.

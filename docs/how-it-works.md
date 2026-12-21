@@ -92,7 +92,7 @@ The Executor implements only its brief, records checks and assumptions, and repo
 An impossible or contradictory brief stops work; it is not permission to redesign.
 The Orchestrator checks report completeness, commit existence, clean worktree, and worker state before review dispatch.
 The Independent Reviewer checks required behavior, evidence, scope, authorization, and maintainability against the contract.
-A reliable verdict is `PASS` or `FAIL`; inability to provide one is `REVIEW_INSUFFICIENT`.
+A reliable verdict is `pass` or `fail`; inability to provide one is `insufficient` (reported via `orch_report`).
 The Orchestrator can make one replacement review assignment within an existing route; a route change returns to the human.
 
 A correctable same-scope failure may enter a bounded correction loop.
@@ -153,24 +153,18 @@ The [dispatch extension](../pi-extensions/orch-dispatch.ts) checks service avail
 Invalid or unavailable assignments stop dispatch rather than silently selecting a fallback.
 For HIGH-risk work, dispatch refuses a reviewer whose route has the Executor's model family (`family` in `models.yaml`), and it records the tree before every review so a later check can prove the reviewer changed nothing.
 
-`orch_dispatch` starts work and arms a watch-only relay; `orch_status` reads live state, session model, and the last turn each worker ended.
+`orch_dispatch` starts work (passing `--orch-result` and `--orch-kind` so the worker gets `orch_report`) and arms a watch-only relay; `orch_status` reads live state, session model, the worker's result outcome, and the last turn it ended.
 `orch_stop` requests retirement, checks disappearance before closing an unlabelled pane, and closes the tab once its last pane is gone.
 `orch_sweep` runs the four-level workspace hygiene sweep: kills orphaned relays, closes empty task tabs in the current workspace (never labelled layout panes), lists untracked files in linked worktrees, and prunes gone worktrees.
-The generated relay treats the worker's turn end as its report: it reads the final message from the worker's pi session file and signals settlement when that message carries the expected marker.
-A final message without the marker files a `turn_ended` event with the saved message, and the relay keeps watching.
+Every orchestrated worker finishes by calling `orch_report` (`pi-extensions/orch-report.ts`), which validates its arguments against the report file (and git for a `ready` implementation) and writes `<report>.result.json`.
+The generated relay settles when that fresh result file carries a terminal outcome, emits `question` when the worker asks for clarification, and otherwise saves the worker's final message and emits `turn_ended` while keeping watch.
 [How subagents work](how-subagents-work.md) walks through the whole loop with diagrams.
 Settlement is weaker than verified completion: the Orchestrator must inspect the full report, baseline, scope, authorization, and actual worker state.
 Only verified `idle` or `done` supports completion; blocked, unknown, disappearance, silence, or a timeout does not.
 A relay cannot approve work, update the board, retry the assignment, or kill its worker.
 
-Markers are recognizable outcome strings, such as `IMPLEMENTATION_READY_FOR_REVIEW`, not proof that acceptance requirements passed.
-`IMPLEMENTATION_BLOCKED` records inability to finish; `BRIEF_REJECTED` identifies a contradictory or impossible brief.
-`TASK_CONTRACT_READY` identifies a Planner handoff; `REVIEW_COMPLETE` and `REVIEW_INSUFFICIENT` identify review outcomes.
-`HANDOFF_FAILED` is reserved for terminal inability to meet acceptance safely.
-A generic report ending might read `IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>`; actual assignments supply their identifier and report location. Decision handoffs use `DECISION_ARTIFACT_READY`, `CONFORMANCE_COMPLETE`, `BATCH_PRESENTED`, and `EVIDENCE_BRIEF_READY` for decisions, conformance, batch presentation, and research respectively; a drift check ends with `DRIFT_REPORT_READY`.
-
-Planning, implementation, and independent review use the Orchestrator-owned relay, with no worker callback required.
-Decision-side handoffs instead actively prompt the registered Orchestrator with the appropriate marker, without waiting for its response.
+Structured `orch_report` outcomes (`ready` / `blocked` / `brief_rejected` for implementation, `pass` / `fail` / `insufficient` for review, `match` / `mismatch` / `insufficient` for read-back, `done` / `blocked` for other roles, plus `question` for any role) replace hand-typed text markers; `HANDOFF_FAILED` remains the Orchestrator's stop class for terminal inability to meet acceptance safely.
+Orchestrated workers settle through the Orchestrator-owned relay with no manual callback; where a decision-side brief configures a direct callback instead, it prompts the registered Orchestrator without waiting.
 Callback submission and `RELAY_EVENT` both trigger verification; neither establishes completion.
 The [inbox implementation](../pi-extensions/lib/orch-events.mjs) retains event files, but claims them before live delivery.
 A crash between claim and delivery can leave retained evidence without a live notification; delivery is not guaranteed.

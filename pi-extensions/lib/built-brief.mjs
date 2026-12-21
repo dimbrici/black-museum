@@ -6,9 +6,19 @@
 export const BUILT_ROLES = ["implementation", "reviewer"];
 
 /**
+ * What the worker was dispatched to do, which decides the outcomes its `orch_report` call
+ * may give (lib/orch-report.mjs). It reaches the worker as `--orch-kind`.
+ */
+function workKind(p) {
+  if (p.role === "implementation") return "implementation";
+  if (p.role === "reviewer") return p.readback ? "readback" : "review";
+  return "other";
+}
+
+/**
  * @param {{role: string, package?: string, briefPath?: string, reportPath: string,
  *          fixCycle?: number, findings?: string, readback?: boolean}} p
- * @returns {{error: string} | {build: false} | {build: true, out: string, args: string[]}}
+ * @returns {{error: string} | {build: false, kind: string} | {build: true, kind: string, out: string, args: string[]}}
  */
 export function briefPlan(p) {
   const pkg = p.package?.trim();
@@ -17,7 +27,7 @@ export function briefPlan(p) {
       return { error: `refused: fixCycle, findings and readback are only for built briefs (${BUILT_ROLES.join(", ")})` };
     }
     if (!p.briefPath) return { error: `refused: role ${p.role} needs briefPath` };
-    return { build: false };
+    return { build: false, kind: workKind(p) };
   }
   if (p.readback && p.role !== "reviewer") return { error: "refused: readback is a reviewer dispatch" };
   if (!pkg) return { error: `refused: a ${p.role} dispatch needs package (the package id)` };
@@ -30,5 +40,5 @@ export function briefPlan(p) {
   if (p.fixCycle !== undefined) args.push("--fix", String(p.fixCycle));
   if (p.findings !== undefined) args.push("--findings", p.findings);
   if (p.readback) args.push("--readback");
-  return { build: true, out, args };
+  return { build: true, kind: workKind(p), out, args };
 }

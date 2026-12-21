@@ -20,14 +20,11 @@ It has a claim for every contract row, by its id.
 
 It has a `Spec coverage` section. For each spec section listed above, name it and list the requirements your change touches with the evidence for each (test, command, `path:line`). If the package names no spec section, say so in one line.
 
-## Markers
+## Finishing
 
-Your report ends with exactly one of these:
+Write {{report}} first, then call `orch_report` as your last action. The Orchestrator only learns that you finished from that tool — there is no marker line to type.
 
-- `IMPLEMENTATION_READY_FOR_REVIEW: {{id}} REPORT={{report}}` only when every contract row is implemented, committed and reported, the Spec coverage section answers every cited section, and nothing is blocked.
-- `IMPLEMENTATION_BLOCKED: {{id}} REASON=<reason> REPORT={{report}}` when you started but cannot finish.
-- `BRIEF_REJECTED: {{id}} REASON=<reason> REPORT={{report}}` for a contradictory or unimplementable brief, with evidence in the report.
-
-A blocked or rejected report never ends with the ready marker.
-
-Your final message is what the Orchestrator receives. Its first line is the exact marker line, followed by the report or a summary pointing to the report file. The marker never appears only in the file. If you are blocked or have a question, end the turn with a final message that says so; never stop silently.
+- `outcome: "ready"` with `head_sha` (the branch HEAD commit) and a short `summary` — only when every contract row is implemented, committed and reported, the `Spec coverage` section answers every cited section, the worktree is clean, and nothing is blocked.
+- `outcome: "blocked"` with `reason` — when you started but cannot finish.
+- `outcome: "brief_rejected"` with `reason` — for a contradictory or unimplementable brief, with evidence in the report.
+- `outcome: "question"` with `reason` (the question itself) — when you need clarification from the Orchestrator before continuing (no report file needed yet; wait for the Orchestrator's answer, then finish with `orch_report`).

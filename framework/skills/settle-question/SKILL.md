@@ -51,14 +51,9 @@ The architect orders minor items that passed the conformance check by relevance 
 
 The architect is a single writer, triager, integrator, and conformance checker. Queue depth is surfaced; if the architect is unavailable or stalled, all decision-side work stops and the Orchestrator reports to the human. The human may reassign the route (data-only, recorded) or authorize partitioned parallel architect instances — never two writers on one artifact. No other role assumes architect writes or judgments.
 
-## Markers
+## Reporting
 
-```text
-DECISION_ARTIFACT_READY: <ID> ARTIFACT=<path>
-CONFORMANCE_COMPLETE: <ID> RESULT=<pass|fail|dissent> LOG_ENTRY=<id>
-BATCH_PRESENTED: <ID> ARTIFACT=<path>
-EVIDENCE_BRIEF_READY: <ID> ARTIFACT=<path>
-```
+Decision-side workers dispatched through `orch_dispatch` write their artifact at the report path in their brief and finish by calling `orch_report` (`done`, `blocked` with `reason`, or `question` with `reason`), stating the item id and artifact path in `summary`. Where a direct callback is configured instead, the callback names the item id, disposition, and artifact or log-entry path.
 
 ## States
 

@@ -2,7 +2,7 @@
 # Shared helpers for watch-only Orchestrator relays.
 #
 # A relay does ONE thing: watch a delegated agent and, when it has settled AND its
-# report carries the expected marker, wake the Orchestrator. It never edits the
+# orch_report result file is written, wake the Orchestrator. It never edits the
 # board, never judges an outcome, and never re-submits the task brief.
 #
 # THE ORCHESTRATOR OWNS THE BOARD. The relay's event NAMES the board task (TSK_ID)

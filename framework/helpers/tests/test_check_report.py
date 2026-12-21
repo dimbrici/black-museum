@@ -25,8 +25,6 @@ from pkgtest import (
 sys.path.insert(0, HELPERS_DIR)
 import check_report
 
-MARKER_LINE = "IMPLEMENTATION_READY_FOR_REVIEW: T1 REPORT=T1-report.md\n"
-
 GOOD_REPORT = """Head: {sha}
 
 C1 holds: a works.
@@ -34,8 +32,7 @@ C1 holds: a works.
 ## Spec coverage
 
 - Feature A: done.
-
-""" + MARKER_LINE
+"""
 
 
 def head(sha):
@@ -56,18 +53,26 @@ class Env:
         self.bin = os.path.join(tmp, "bin")
         self.set_tools(crapper="echo '{:entries []}' > .metrics/crap.edn", dryer="echo '{:candidates []}' > .metrics/dry.edn")
         self.write_pkg()
-        self.write_report(GOOD_REPORT.format(sha=self.sha))
+        self.write_report(GOOD_REPORT.format(sha=self.sha), sha=self.sha)
 
     def write_pkg(self, extra="", text=None):
         body = text or BASE_PKG.format(id="T1", report=self.report) + extra
         write_package(self.repo, "T1", text=body)
 
-    def write_report(self, text):
-        # A report ends with its marker line, as the executor brief says; tests that
-        # exercise a bad marker write their own text and name IMPLEMENTATION_ in it.
-        if "IMPLEMENTATION_" not in text:
-            text = text.rstrip("\n") + "\n\n" + MARKER_LINE
+    def write_result(self, payload):
+        path = self.report + ".result.json"
+        if payload is None:
+            if os.path.exists(path):
+                os.remove(path)
+        elif isinstance(payload, str):
+            write(path, payload)
+        else:
+            write(path, json.dumps(payload) + "\n")
+
+    def write_report(self, text, sha=None):
         write(self.report, text)
+        if sha is not None:
+            self.write_result({"kind": "implementation", "outcome": "ready", "head_sha": sha, "reason": None, "summary": "done", "by": "orch_report"})
 
     def set_herdr(self, code, out, err=""):
         write(
@@ -99,7 +104,7 @@ class Env:
         write(os.path.join(self.repo, path), content)
         sha = commit_all(self.repo)
         git(self.repo, "checkout", "-q", "main")
-        self.write_report(GOOD_REPORT.format(sha=sha))
+        self.write_report(GOOD_REPORT.format(sha=sha), sha=sha)
 
     def set_specs(self, line):
         text = BASE_PKG.format(id="T1", report=self.report)
@@ -124,7 +129,7 @@ class KeptEnv(Env):
         git(t, "rebase", "-q", "main")
         sha = git(t, "rev-parse", "HEAD").stdout.strip()
         git(t, "checkout", "-q", "main")
-        self.write_report(GOOD_REPORT.format(sha=sha))
+        self.write_report(GOOD_REPORT.format(sha=sha), sha=sha)
 
     def on_branch(self, files=(), delete=()):
         git(self.repo, "checkout", "-q", "pkg/T1")
@@ -134,7 +139,7 @@ class KeptEnv(Env):
             os.remove(os.path.join(self.repo, path))
         sha = commit_all(self.repo, "more")
         git(self.repo, "checkout", "-q", "main")
-        self.write_report(GOOD_REPORT.format(sha=sha))
+        self.write_report(GOOD_REPORT.format(sha=sha), sha=sha)
 
     def reg(self, cmd):
         text = BASE_PKG.format(id="T1", report=self.report).replace(
@@ -157,7 +162,7 @@ def test_all_pass(env):
     env.write_pkg("executor: t1-exec\n")
     res = env.run_check()
     assert res.returncode == 0, res.stdout + res.stderr
-    for name in ("marker", "commit", "clean", "agent", "claims", "specs", "owned", "secrets"):
+    for name in ("result", "commit", "clean", "agent", "claims", "specs", "owned", "secrets"):
         assert f"ok {name}:" in res.stdout
     assert "check_report: ready" in res.stdout
 
@@ -230,50 +235,60 @@ def test_not_ready_records_nothing(env):
     assert not os.path.exists(os.path.join(env.repo, ".planning", "ledger", "T1.checks.json"))
 
 
-def test_marker_missing_file(env):
+def test_result_missing_report_file(env):
     os.remove(env.report)
     res = env.run_check()
-    assert "FAIL marker:" in res.stdout
+    assert "FAIL result:" in res.stdout
     assert res.returncode == 1
 
 
-def test_marker_not_on_the_last_line(env):
-    env.write_report(f"{MARKER_LINE}\n{env.sha} C1\n\n## Spec coverage\nFeature A\n")
-    env.assert_fail("marker")
+def test_result_empty_report_file(env):
+    env.write_report("   \n")
+    res = env.run_check()
+    assert "FAIL result:" in res.stdout
+    assert res.returncode == 1
 
 
-def test_marker_without_report_path_is_fine(env):
-    env.write_report(f"{env.sha} C1\n\n## Spec coverage\nFeature A\n\nIMPLEMENTATION_READY_FOR_REVIEW: T1\n")
-    assert env.run_check().returncode == 0
+def test_result_missing_result_file(env):
+    env.write_result(None)
+    res = env.run_check()
+    assert "FAIL result:" in res.stdout
+    assert "FAIL commit:" in res.stdout
+    assert res.returncode == 1
 
 
-def test_marker_of_a_longer_id_is_not_this_package(env):
-    env.write_report(f"{env.sha} C1\n\n## Spec coverage\nFeature A\n\nIMPLEMENTATION_READY_FOR_REVIEW: T10 REPORT=x.md\n")
-    env.assert_fail("marker")
+def test_result_invalid_json(env):
+    env.write_result("{bad")
+    res = env.run_check()
+    assert "FAIL result:" in res.stdout
+    assert res.returncode == 1
 
 
-def test_marker_wrong_id(env):
-    env.write_report(f"{env.sha} C1\n\n## Spec coverage\nFeature A\n\nIMPLEMENTATION_READY_FOR_REVIEW: T2 REPORT=x.md\n")
-    env.assert_fail("marker")
-
-
-def test_marker_leading_blank_lines_ok(env):
-    env.write_report("\n\n" + GOOD_REPORT.format(sha=env.sha))
-    assert env.run_check().returncode == 0
+@pytest.mark.parametrize("payload", [
+    {"kind": "implementation", "outcome": "blocked", "head_sha": None, "reason": "stuck", "summary": ""},
+    {"kind": "implementation", "outcome": "brief_rejected", "head_sha": None, "reason": "contradictory", "summary": ""},
+    {"kind": "implementation", "outcome": "question", "head_sha": None, "reason": "which?", "summary": ""},
+    {"kind": "implementation", "outcome": "no_report", "head_sha": None, "reason": "stopped", "summary": ""},
+    {"kind": "review", "outcome": "ready", "head_sha": None, "reason": None, "summary": ""},
+])
+def test_result_non_ready_or_wrong_kind(env, payload):
+    payload = {**payload, "head_sha": env.sha}
+    env.write_result(payload)
+    env.assert_fail("result")
 
 
 def body(env, extra):
-    return GOOD_REPORT.format(sha=env.sha).replace(MARKER_LINE, extra + "\n\n" + MARKER_LINE)
+    return GOOD_REPORT.format(sha=env.sha) + "\n" + extra + "\n"
 
 
-def test_marker_blocked_word_in_body(env):
+def test_result_blocked_word_in_body(env):
     env.write_report(body(env, "BLOCKED on X"))
-    env.assert_fail("marker")
+    env.assert_fail("result")
     env.write_report(body(env, "NOT IMPLEMENTED yet"))
-    env.assert_fail("marker")
+    env.assert_fail("result")
 
 
-def test_marker_lowercase_blocked_is_fine(env):
+def test_result_lowercase_blocked_is_fine(env):
     env.write_report(body(env, "nothing blocked"))
     assert env.run_check().returncode == 0
 
@@ -291,18 +306,23 @@ def test_commit_no_new_commits(env):
     env.assert_fail("commit")
 
 
-def test_commit_sha_not_in_report(env):
-    env.write_report(GOOD_REPORT.format(sha="deadbee"))
+def test_commit_head_sha_mismatch(env):
+    env.write_result({"kind": "implementation", "outcome": "ready", "head_sha": "deadbee", "reason": None, "summary": "done"})
+    env.assert_fail("commit")
+
+
+def test_commit_head_sha_missing(env):
+    env.write_result({"kind": "implementation", "outcome": "ready", "head_sha": None, "reason": None, "summary": "done"})
     env.assert_fail("commit")
 
 
 def test_commit_short_sha_prefix_ok(env):
-    env.write_report(GOOD_REPORT.format(sha=env.sha[:7]))
+    env.write_result({"kind": "implementation", "outcome": "ready", "head_sha": env.sha[:7], "reason": None, "summary": "done"})
     assert env.run_check().returncode == 0
 
 
 def test_commit_too_short_prefix(env):
-    env.write_report(GOOD_REPORT.format(sha=env.sha[:6]))
+    env.write_result({"kind": "implementation", "outcome": "ready", "head_sha": env.sha[:6], "reason": None, "summary": "done"})
     env.assert_fail("commit")
 
 
@@ -386,7 +406,7 @@ def test_owned_unowned_file(env):
     write(os.path.join(env.repo, "other", "z.py"), "1\n")
     sha = commit_all(env.repo)
     git(env.repo, "checkout", "-q", "main")
-    env.write_report(GOOD_REPORT.format(sha=sha))
+    env.write_report(GOOD_REPORT.format(sha=sha), sha=sha)
     res = env.assert_fail("owned")
     assert "other/z.py" in res.stdout
 
@@ -691,13 +711,18 @@ def test_no_baseline_line_without_refactor(env):
     assert "baseline" not in env.run_check().stdout
 
 
-def test_the_marker_line_in_the_executor_brief_passes_the_check():
-    """The brief and the check must agree: the fragment's own ready line, as the last line, is accepted."""
+def test_executor_brief_names_orch_report_ready_outcome():
+    """The brief and the check must agree: the fragment tells the worker to call orch_report with ready and head_sha."""
     fragment = os.path.join(HELPERS_DIR, "..", "skills", "deliver-task", "fragments", "implementation.md")
     with open(fragment, encoding="utf-8") as fh:
         text = fh.read()
-    assert "Your report ends with exactly one of these" in text
-    line = re.search(r"`(IMPLEMENTATION_READY_FOR_REVIEW: \{\{id\}\} REPORT=\{\{report\}\})`", text).group(1)
-    line = line.replace("{{id}}", "T1").replace("{{report}}", "reports/T1.md")
-    ok, detail = check_report.check_marker({"id": "T1", "report": "r.md"}, "Work done.\n\n" + line + "\n")
+    assert "orch_report" in text
+    assert '`outcome: "ready"`' in text
+    assert "`head_sha`" in text
+    ok, detail = check_report.check_result(
+        {"id": "T1", "report": "r.md"},
+        "Work done.\n",
+        {"kind": "implementation", "outcome": "ready", "head_sha": "0123456"},
+        None,
+    )
     assert ok, detail

@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 
@@ -31,34 +32,53 @@ def repo(tmp_path):
     return repo
 
 
-def review(repo, text):
-    write(os.path.join(repo, "rev.md"), text)
+def review(repo, text, result=None):
+    review_path = os.path.join(repo, "rev.md")
+    write(review_path, text)
+    result_path = review_path + ".result.json"
+    if result is None:
+        if os.path.exists(result_path):
+            os.remove(result_path)
+    elif isinstance(result, str):
+        write(result_path, result)
+    else:
+        write(result_path, json.dumps(result) + "\n")
     return run_script("record_review.py", repo, "T1", "rev.md")
 
 
 def test_pass_is_recorded_at_the_branch_head(repo):
-    res = review(repo, "all rows ok\nOK\nREVIEW_COMPLETE: T1 RESULT=PASS REPORT=rev.md\n")
+    res = review(repo, "all rows ok\nOK\n", {"kind": "review", "outcome": "pass", "summary": "ok"})
     assert res.returncode == 0, res.stderr
     head = checks_record.branch_head(repo, "pkg/T1")
     assert checks_record.current(repo, "T1", "review", head) == {"commit": head, "result": "PASS"}
 
 
 def test_fail_is_recorded_as_fail(repo):
-    assert review(repo, "finding\nREVIEW_COMPLETE: T1 RESULT=FAIL REPORT=rev.md\n").returncode == 0
+    res = review(repo, "finding\n", {"kind": "review", "outcome": "fail", "summary": "1 finding"})
+    assert res.returncode == 0, res.stderr
     assert checks_record.load(repo, "T1")["review"]["result"] == "FAIL"
 
 
-@pytest.mark.parametrize("text", [
-    "no marker here\n",
-    "REVIEW_INSUFFICIENT: T1 REQUIRED_CAPABILITY=x REASON=y REPORT=rev.md\n",
-    "REVIEW_COMPLETE: T2 RESULT=PASS REPORT=rev.md\n",
-    "REVIEW_COMPLETE: T1 RESULT=PASS REPORT=rev.md\nmore text after it\n",
+@pytest.mark.parametrize("result", [
+    None,
+    "{not json",
+    {"kind": "review", "outcome": "insufficient", "reason": "no tool", "summary": ""},
+    {"kind": "review", "outcome": "question", "reason": "clarify?", "summary": ""},
+    {"kind": "review", "outcome": "no_report", "reason": "stopped", "summary": ""},
+    {"kind": "readback", "outcome": "match", "summary": ""},
+    {"kind": "implementation", "outcome": "ready", "summary": ""},
 ])
-def test_nothing_is_recorded_without_a_marker_for_this_package(repo, text):
-    res = review(repo, text)
+def test_nothing_is_recorded_without_a_review_verdict(repo, result):
+    res = review(repo, "all rows ok\n", result)
     assert res.returncode == 1
     assert checks_record.load(repo, "T1") == {}
 
 
 def test_missing_review_file_is_an_error(repo):
     assert run_script("record_review.py", repo, "T1", "nope.md").returncode == 2
+
+
+def test_empty_review_file_records_nothing(repo):
+    res = review(repo, "   \n", {"kind": "review", "outcome": "pass", "summary": "ok"})
+    assert res.returncode == 1
+    assert checks_record.load(repo, "T1") == {}
