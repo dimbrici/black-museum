@@ -322,6 +322,73 @@ async function skillsFor(pi: ExtensionAPI, cwd: string, role: string): Promise<s
 }
 
 /**
+ * The brief a worker will get, ready to send, or a thrown refusal: built from the package
+ * file or taken from the caller, then checked for size and for the report path and marker
+ * the relay will watch. It starts nothing; the caller launches the worker.
+ */
+async function prepareBrief(pi: ExtensionAPI, ctx: ExtensionContext, params: any, plan: any, reportPath: string) {
+  const cwd = ctx.cwd;
+  let skills: string[];
+  let briefPath: string;
+  let deliveryRoute: string | undefined;
+  if (plan.build) {
+    // Implementation and review briefs are built from the package file and the
+    // deliver-task fragments; the build also picks the skills to attach.
+    const built = await runHelper(ctx, BUILD_BRIEF_RELATIVE, plan.args);
+    if (built.code !== 0) throw new Error(`refused: ${(built.stderr || built.stdout).trim() || "brief build failed"}`);
+    const result = asJson(built.stdout);
+    if (!result?.brief || !Array.isArray(result.skills)) throw new Error(`build_brief gave no brief: ${built.stdout.trim()}`);
+    briefPath = result.brief;
+    skills = result.skills;
+    deliveryRoute = typeof result.route === "string" ? result.route : undefined;
+  } else {
+    briefPath = absolute(cwd, params.briefPath!);
+    skills = await skillsFor(pi, cwd, params.role);
+  }
+
+  if (!existsSync(briefPath)) throw new Error(`brief not found: ${briefPath}`);
+  const briefBytes = statSync(briefPath).size;
+  if (briefBytes > MAX_BRIEF_BYTES) {
+    throw new Error(
+      `brief is ${briefBytes} bytes (limit ${MAX_BRIEF_BYTES}); prompt the agent with the path instead`,
+    );
+  }
+  const brief = readFileSync(briefPath, "utf8");
+
+  // P1 single-sourcing: the report path and marker are authored once, in the
+  // brief. Refuse before any herdr call when the brief does not literally name
+  // them (study DELIVERY-STUDY-T160 §1.A: 11 lanes dispatched on a bare path no
+  // brief ever stated). Both the as-given and the normalised path count, so a
+  // brief may author the path relative to the repo.
+  if (!params.allowUnmatchedBrief) {
+    // The extension host loads this module once at session start: if the
+    // session predates the P1P3 change, briefMismatch is undefined and a
+    // bare call crashes every dispatch. Fail with the remedy, not a TypeError.
+    if (typeof briefMismatch !== "function") {
+      throw new Error(
+        "refused: the loaded orch_dispatch predates the brief cross-check " +
+          "(briefMismatch missing). Run /reload and dispatch again."
+      );
+    }
+    const mismatches = briefMismatch(brief, params.reportPath, reportPath, plan.marker);
+    if (mismatches.length > 0) {
+      const echoed = mismatches
+        .map((what) =>
+          what === "reportPath"
+            ? `reportPath (given ${JSON.stringify(params.reportPath)}, normalised ${JSON.stringify(reportPath)})`
+            : `marker ${JSON.stringify(plan.marker)}`,
+        )
+        .join(" and ");
+      throw new Error(
+        `refused: the brief ${briefPath} does not literally contain ${echoed}. ` +
+          "Fix the brief or the argument; override only with allowUnmatchedBrief=true and a recorded reason.",
+      );
+    }
+  }
+  return { briefPath, brief, briefBytes, skills, deliveryRoute };
+}
+
+/**
  * Read-only availability probe. Never prints or transmits a secret value.
  *
  * `pi auth check` only knows providers it can build without loading packages, so a
@@ -547,23 +614,8 @@ export default function (pi: ExtensionAPI) {
         workerCwd = asJson(prepared.stdout)?.worktree;
         if (!workerCwd) throw new Error(`prepare_worktree gave no worktree: ${prepared.stdout.trim()}`);
       }
-      let skills: string[];
-      let briefPath: string;
-      let deliveryRoute: string | undefined;
-      if (plan.build) {
-        // Implementation and review briefs are built from the package file and the
-        // deliver-task fragments; the build also picks the skills to attach.
-        const built = await runHelper(ctx, BUILD_BRIEF_RELATIVE, plan.args);
-        if (built.code !== 0) throw new Error(`refused: ${(built.stderr || built.stdout).trim() || "brief build failed"}`);
-        const result = asJson(built.stdout);
-        if (!result?.brief || !Array.isArray(result.skills)) throw new Error(`build_brief gave no brief: ${built.stdout.trim()}`);
-        briefPath = result.brief;
-        skills = result.skills;
-        deliveryRoute = typeof result.route === "string" ? result.route : undefined;
-      } else {
-        briefPath = absolute(cwd, params.briefPath!);
-        skills = await skillsFor(pi, cwd, params.role);
-      }
+      const reportPath = absolute(cwd, params.reportPath);
+      const { briefPath, brief, briefBytes, skills, deliveryRoute } = await prepareBrief(pi, ctx, params, plan, reportPath);
       await assertProviderReady(pi, route.provider, route.model);
 
       // A review is tied to a package: its risk decides the family rule, and the tree is
@@ -579,47 +631,6 @@ export default function (pi: ExtensionAPI) {
         if (taken.code !== 0) throw new Error(`refused: could not record the tree before review: ${(taken.stderr || taken.stdout).trim()}`);
       }
 
-      if (!existsSync(briefPath)) throw new Error(`brief not found: ${briefPath}`);
-      const briefBytes = statSync(briefPath).size;
-      if (briefBytes > MAX_BRIEF_BYTES) {
-        throw new Error(
-          `brief is ${briefBytes} bytes (limit ${MAX_BRIEF_BYTES}); prompt the agent with the path instead`,
-        );
-      }
-      const brief = readFileSync(briefPath, "utf8");
-
-      const reportPath = absolute(cwd, params.reportPath);
-
-      // P1 single-sourcing: the report path and marker are authored once, in the
-      // brief. Refuse before any herdr call when the brief does not literally name
-      // them (study DELIVERY-STUDY-T160 §1.A: 11 lanes dispatched on a bare path no
-      // brief ever stated). Both the as-given and the normalised path count, so a
-      // brief may author the path relative to the repo.
-      if (!params.allowUnmatchedBrief) {
-        // The extension host loads this module once at session start: if the
-        // session predates the P1P3 change, briefMismatch is undefined and a
-        // bare call crashes every dispatch. Fail with the remedy, not a TypeError.
-        if (typeof briefMismatch !== "function") {
-          throw new Error(
-            "refused: the loaded orch_dispatch predates the brief cross-check " +
-              "(briefMismatch missing). Run /reload and dispatch again."
-          );
-        }
-        const mismatches = briefMismatch(brief, params.reportPath, reportPath, marker);
-        if (mismatches.length > 0) {
-          const echoed = mismatches
-            .map((what) =>
-              what === "reportPath"
-                ? `reportPath (given ${JSON.stringify(params.reportPath)}, normalised ${JSON.stringify(reportPath)})`
-                : `marker ${JSON.stringify(marker)}`,
-            )
-            .join(" and ");
-          throw new Error(
-            `refused: the brief ${briefPath} does not literally contain ${echoed}. ` +
-              "Fix the brief or the argument; override only with allowUnmatchedBrief=true and a recorded reason.",
-          );
-        }
-      }
       // A live watcher on this relayTask would be silently overwritten, mixing two
       // lanes into one relay log (observed: CAMPAIGN-S1-FIX-C1-REVPLAN). Refuse.
       const liveWatch = join(relayDir(cwd), `${params.relayTask}-watch.sh`);
