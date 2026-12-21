@@ -67,6 +67,7 @@ function makeBox() {
     stateFile: join(root, "state.json"),
     promptsFile: join(root, "prompts.log"),
     report: join(root, "report.md"),
+    result: join(root, "report.md.result.json"),
     stamp: join(root, "armed.stamp"),
     log: join(root, "relay.log"),
     lib: join(root, "relay-lib.sh"),
@@ -149,9 +150,21 @@ exit 0
   box.gone = () =>
     writeFileSync(box.stateFile, JSON.stringify({ error: { code: "agent_not_found", message: "no such agent" } }), "utf8");
   box.unparseable = () => writeFileSync(box.stateFile, "this is not json at all", "utf8");
-  box.withReport = (marker) => {
-    writeFileSync(box.report, `body\n${marker}\n`, "utf8");
+  box.withReport = (body) => {
+    writeFileSync(box.report, `body\n${body}\n`, "utf8");
     spawnSync("touch", ["-t", "203001010000.00", box.report]);
+  };
+  let resultTick = 0;
+  box.writeResult = (fields) => {
+    // Each call bumps mtime by a distinct second in the future so two rapid results
+    // in one test always get distinct `result-<mtime>` ids.
+    resultTick += 1;
+    const payload = { kind: "implementation", outcome: "ready", head_sha: null, reason: null, summary: "all green", by: "orch_report", ...fields };
+    writeFileSync(box.result, `${JSON.stringify(payload)}\n`, "utf8");
+    const stamp = new Date(Date.now() + resultTick * 2000);
+    const pad = (n) => String(n).padStart(2, "0");
+    const touchTs = `${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}${pad(stamp.getHours())}${pad(stamp.getMinutes())}.${pad(stamp.getSeconds())}`;
+    spawnSync("touch", ["-t", touchTs, box.result]);
   };
   // Session entries in the shape pi writes; each call appends one.
   let entryCount = 0;
@@ -194,7 +207,7 @@ function startRelay(box, extraEnv = {}) {
       agent: "t9_executor",
       task: "T9-IMPL",
       report: box.report,
-      marker: "READY: T9",
+      result: box.result,
       tskId: "T9",
       relayLib: box.lib,
       stamp: box.stamp,
@@ -248,6 +261,7 @@ function waitFor(predicate, timeoutMs = 6000) {
 }
 
 const settled = (prompts) => prompts.filter((line) => line.includes("STATUS=settled"));
+const questionEvents = (prompts) => prompts.filter((line) => line.includes("STATUS=question"));
 const goneEvents = (prompts) => prompts.filter((line) => line.includes("STATUS=gone"));
 const providerEvents = (prompts) => prompts.filter((line) => line.includes("STATUS=provider_error"));
 const idleMissedEvents = (prompts) => prompts.filter((line) => line.includes("STATUS=idle_no_delivery"));
@@ -258,7 +272,7 @@ describe("generated script shape", () => {
       agent: "t9_executor",
       task: "T9-IMPL",
       report: "/tmp/r.md",
-      marker: "READY: T9",
+      result: "/tmp/r.md.result.json",
       tskId: "T9",
       relayLib: "/tmp/relay-lib.sh",
       stamp: "/tmp/armed",
@@ -268,8 +282,9 @@ describe("generated script shape", () => {
     assert.equal(field("AGENT"), "t9_executor");
     assert.equal(field("TASK"), "T9-IMPL");
     assert.equal(field("REPORT"), "/tmp/r.md");
-    assert.equal(field("MARKER"), "READY: T9");
+    assert.equal(field("RESULT"), "/tmp/r.md.result.json");
     assert.equal(field("TSK_ID"), "T9");
+    assert.equal(field("MARKER"), undefined);
   });
 
   test("shellQuote survives a single quote in a value", () => {
@@ -286,38 +301,53 @@ describe("generated script shape", () => {
   });
 
   test("the relay never reads the report file to settle", () => {
-    const text = relayScript({ agent: "a", task: "t", report: "/tmp/r.md", marker: "m", tskId: "", relayLib: "l", stamp: "/tmp/s", log: "g" });
-    assert.ok(!/grep[^\n]*"\$REPORT"/.test(text), "the report file is still grepped for the marker");
+    const text = relayScript({ agent: "a", task: "t", report: "/tmp/r.md", result: "/tmp/r.md.result.json", tskId: "", relayLib: "l", stamp: "/tmp/s", log: "g" });
+    assert.ok(!/grep[^\n]*"\$REPORT"/.test(text), "the report file is still grepped for a marker");
     assert.ok(!/-nt "\$STAMP"/.test(text), "the report file is still compared with the stamp");
     assert.ok(!/\bfresh=|\bdm=/.test(text), "the marker/freshness variables are still there");
   });
 
   test("the poll interval is overridable and defaults to 20", () => {
-    const text = relayScript({ agent: "a", task: "t", report: "r", marker: "m", tskId: "", relayLib: "l", stamp: "s", log: "g" });
+    const text = relayScript({ agent: "a", task: "t", report: "r", result: "r.result.json", tskId: "", relayLib: "l", stamp: "s", log: "g" });
     assert.match(text, /sleep "\$\{RELAY_POLL_SECONDS:-20\}"/);
     assert.ok(!/sleep 20/.test(text));
   });
 });
 
 describe("settle branch", () => {
-  test("a final message with the marker settles and exits", async () => {
+  test("a fresh orch_report result settles and exits", async () => {
     box.state({ agent_status: "idle" });
-    box.turnEnd("READY: T9");
+    box.writeResult({ outcome: "ready", summary: "all checks green" });
     await box.relayExit;
     assert.deepEqual(goneEvents(box.prompts()), []);
     assert.equal(settled(box.prompts()).length, 1);
     assert.match(settled(box.prompts())[0], /^orchestrator\tRELAY_EVENT: TASK=T9-IMPL AGENT=t9_executor STATUS=settled WAIT_GET=done /);
     assert.match(settled(box.prompts())[0], /TSK_ID=T9 ORCHESTRATOR_ACTION=update-tsk-board/);
+    assert.match(settled(box.prompts())[0], /OUTCOME=ready .*SUMMARY='all checks green'/);
   });
 
-  test("a fresh report file with the marker no longer settles: only a turn end does", async () => {
+  test("a fresh report file or final message alone never settles: only the result file does", async () => {
     box.withReport("READY: T9");
+    box.turnEnd("READY: T9");
     box.state({ agent_status: "idle" });
     await new Promise((done) => setTimeout(done, 1500));
-    assert.deepEqual(settled(box.prompts()), [], "the report file must not settle the lane");
-    assert.deepEqual(box.inboxEvents(), []);
-    assert.equal(box.relay.exitCode, null, "still watching: no turn end has been reported");
-    box.turnEnd("READY: T9");
+    assert.deepEqual(settled(box.prompts()), [], "neither the report file nor a final message may settle the lane");
+    assert.equal(box.relay.exitCode, null, "still watching: no result file has been written");
+    box.writeResult({ outcome: "ready", summary: "reported via tool" });
+    await box.relayExit;
+    assert.equal(settled(box.prompts()).length, 1);
+  });
+
+  test("a question result emits question and keeps watching until a settling result arrives", async () => {
+    box.state({ agent_status: "idle" });
+    box.writeResult({ outcome: "question", reason: "Which API version?", summary: "" });
+    await waitFor(() => questionEvents(box.prompts()).length >= 1);
+    await new Promise((done) => setTimeout(done, 400));
+    assert.equal(questionEvents(box.prompts()).length, 1);
+    assert.match(questionEvents(box.prompts())[0], /OUTCOME=question .*QUESTION='Which API version\?'/);
+    assert.match(questionEvents(box.prompts())[0], /ORCHESTRATOR_ACTION=inspect-agent/);
+    assert.equal(box.relay.exitCode, null, "question must not end the watch");
+    box.writeResult({ outcome: "ready", summary: "done with v2" });
     await box.relayExit;
     assert.equal(settled(box.prompts()).length, 1);
   });
@@ -369,7 +399,7 @@ describe("blocked branch", () => {
     box.state({ agent_status: "blocked", message: "provider_error: first" });
     await waitFor(() => providerEvents(box.prompts()).length === 1);
     box.state({ agent_status: "working" });
-    await new Promise((done) => setTimeout(done, 300));
+    await waitFor(() => relayLog(box).includes("state=working"));
     box.state({ agent_status: "blocked", message: "provider_error: second" });
     await waitFor(() => providerEvents(box.prompts()).length === 2);
     assert.equal(providerEvents(box.prompts()).length, 2);
@@ -382,10 +412,10 @@ describe("blocked branch", () => {
     assert.match(providerEvents(box.prompts())[0], /LABEL=unreported/);
   });
 
-  test("blocked, then a marked turn end settles rather than escalating twice", async () => {
+  test("blocked, then a fresh result settles rather than escalating twice", async () => {
     box.state({ agent_status: "blocked", message: "provider_error: late" });
     await waitFor(() => providerEvents(box.prompts()).length === 1);
-    box.turnEnd("READY: T9");
+    box.writeResult({ outcome: "ready", summary: "recovered" });
     box.state({ agent_status: "idle" });
     await box.relayExit;
     assert.equal(settled(box.prompts()).length, 1);
@@ -457,7 +487,7 @@ describe("emit-first transport (Release 2)", () => {
   test("with a writable inbox the settled event is a file, and no prompt is sent", async () => {
     box.openInbox();
     box.state({ agent_status: "idle" });
-    const turnId = box.turnEnd("READY: T9");
+    box.writeResult({ outcome: "ready", summary: "all checks green" });
     await box.relayExit;
     const events = box.inboxEvents();
     assert.equal(events.length, 1, JSON.stringify(events));
@@ -466,11 +496,12 @@ describe("emit-first transport (Release 2)", () => {
     assert.equal(event.task, "T9-IMPL");
     assert.equal(event.agent, "t9_executor");
     assert.equal(event.status, "settled");
-    assert.equal(event.wait_get, "idle", "a turn-end settle reports the agent's actual state");
-    assert.equal(event.artifact_or_report, join(box.finalDir, `T9-IMPL-turn-${turnId}.md`));
+    assert.equal(event.wait_get, "idle", "a result settle reports the agent's actual state");
+    assert.equal(event.artifact_or_report, box.report);
     assert.equal(event.tsk_id, "T9");
     assert.equal(event.orchestrator_action, "update-tsk-board");
     assert.equal(event.relay_log, box.log);
+    assert.equal(event.extra, `OUTCOME=ready RESULT='${box.result}' SUMMARY='all checks green'`);
     assert.match(event.ts, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     // Exactly one delivery: the fallback prompt must not also have fired.
     assert.deepEqual(box.prompts(), []);
@@ -492,7 +523,7 @@ describe("emit-first transport (Release 2)", () => {
   test("when the inbox cannot be written the relay still delivers the R1 text prompt", async () => {
     // The box default is an unwritable inbox: same relay, other channel taken away.
     box.state({ agent_status: "idle" });
-    box.turnEnd("READY: T9");
+    box.writeResult({ outcome: "ready", summary: "ok" });
     await box.relayExit;
     assert.equal(settled(box.prompts()).length, 1);
     assert.match(box.prompts()[0], /^orchestrator\tRELAY_EVENT: TASK=T9-IMPL .*STATUS=settled/);
@@ -565,30 +596,21 @@ test("relay_is_gone reads agent_not_found from stderr, the shape real herdr writ
 
 describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
   const REPORT_ABS = "/tmp/scen/reports/LANE-run.md";
-  test("passes when the brief literally carries the path and the marker", () => {
-    const brief = `Report: write to ${REPORT_ABS}. Final line exactly:\nDONE: LANE`;
-    assert.deepEqual(briefMismatch(brief, REPORT_ABS, REPORT_ABS, "DONE: LANE"), []);
+  test("passes when the brief literally carries the path", () => {
+    const brief = `Report: write to ${REPORT_ABS}, then call orch_report.`;
+    assert.deepEqual(briefMismatch(brief, REPORT_ABS, REPORT_ABS), []);
   });
 
   test("a brief may author the path relatively: the as-given string counts", () => {
-    const brief = "Write reports/LANE-run.md ending DONE: LANE";
-    assert.deepEqual(briefMismatch(brief, "reports/LANE-run.md", REPORT_ABS, "DONE: LANE"), []);
+    const brief = "Write reports/LANE-run.md and call orch_report.";
+    assert.deepEqual(briefMismatch(brief, "reports/LANE-run.md", REPORT_ABS), []);
   });
 
   test("names reportPath when neither form appears (habit A: bare path dispatched)", () => {
-    const brief = "Write reports/LANE-run.md ending DONE: LANE";
-    assert.deepEqual(briefMismatch(brief, "reports/LANE.md", "/tmp/scen/reports/LANE.md", "DONE: LANE"), [
+    const brief = "Write reports/LANE-run.md and call orch_report.";
+    assert.deepEqual(briefMismatch(brief, "reports/LANE.md", "/tmp/scen/reports/LANE.md"), [
       "reportPath",
     ]);
-  });
-
-  test("names marker when the marker is absent", () => {
-    const brief = `Write ${REPORT_ABS} and finish when done.`;
-    assert.deepEqual(briefMismatch(brief, REPORT_ABS, REPORT_ABS, "READY_FOR_REVIEW: LANE"), ["marker"]);
-  });
-
-  test("names both failures together", () => {
-    assert.deepEqual(briefMismatch("nothing here", "x.md", "/tmp/x.md", "NOPE"), ["reportPath", "marker"]);
   });
 
   test("orch-dispatch.ts runs the check before any herdr work, flag-gated", () => {
@@ -627,29 +649,29 @@ describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
     assert.ok(refusal < firstHerdrWork, "refusal must precede the first herdr tab/agent call");
   });
 
-  test("orch-dispatch.ts settles nothing by itself: orch_status reads the last saved turn", () => {
+  test("orch-dispatch.ts settles nothing by itself: orch_status reads the fresh result and last saved turn", () => {
     const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
-    assert.doesNotMatch(text, /\.includes\(relay\.marker\)/, "no second marker rule in orch-dispatch.ts");
+    assert.doesNotMatch(text, /\.includes\(relay\.marker\)/, "no marker rule in orch-dispatch.ts");
     assert.doesNotMatch(text, /markerSeen/);
+    assert.match(text, /freshResult\(/);
     assert.match(text, /lastSavedTurn\(/);
-    assert.match(text, /import \{ lastSavedTurn \} from "\.\/lib\/session-turn\.mjs";/);
+    assert.match(text, /import \{ freshResult, lastSavedTurn \} from "\.\/lib\/session-turn\.mjs";/);
     assert.match(text, /finalDir: field\("FINAL_DIR"\)/);
   });
 
-  test("the marker rule is defined once, in session-turn.mjs", () => {
+  test("no extension parses text for a marker: result rules live once in orch-report.mjs and session-turn.mjs", () => {
     const libDir = join(import.meta.dirname, "..", "lib");
     const extDir = join(import.meta.dirname, "..");
     const sources = [
       ...readdirSync(libDir).filter((name) => name.endsWith(".mjs")).map((name) => join(libDir, name)),
       ...readdirSync(extDir).filter((name) => name.endsWith(".ts")).map((name) => join(extDir, name)),
     ];
-    const defining = sources.filter((file) => /function classifyTurn\b/.test(readFileSync(file, "utf8")));
-    assert.deepEqual(defining.map((file) => file.split("/").pop()), ["session-turn.mjs"]);
-    // Only session-turn.mjs and the relay's brief cross-check (briefMismatch, which asks
-    // whether a brief names the marker) may call includes() on a marker.
+    const definingStatus = sources.filter((file) => /function resultStatus\b/.test(readFileSync(file, "utf8")));
+    assert.deepEqual(definingStatus.map((file) => file.split("/").pop()), ["session-turn.mjs"]);
+    const definingRead = sources.filter((file) => /function readResult\b/.test(readFileSync(file, "utf8")));
+    assert.deepEqual(definingRead.map((file) => file.split("/").pop()), ["orch-report.mjs"]);
     for (const file of sources) {
       const name = file.split("/").pop();
-      if (name === "session-turn.mjs" || name === "relay-script.mjs") continue;
       assert.doesNotMatch(readFileSync(file, "utf8"), /\.includes\(\s*(?:[\w.]+\.)?marker\b/, name);
     }
   });
@@ -665,28 +687,28 @@ describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
   });
 });
 
-// --- turn end as the completion signal --------------------------------------------
+// --- orch_report result as the completion signal -----------------------------------
 //
-// The worker's final message is its report: the relay reads it out of the worker's
-// pi session file, so completion no longer depends on a report file at an agreed path.
+// The worker finishes by calling `orch_report`, which writes `<report>.result.json`.
+// That file settles the lane (or asks a question); without it, a turn end saves the
+// worker's final message from its pi session file and emits `turn_ended`.
 
-describe("turn end is the completion signal", () => {
-  test("a final message carrying the marker settles, with the saved message as the report", async () => {
+describe("orch_report result is the completion signal", () => {
+  test("a fresh result settles, even with no final message after the tool call", async () => {
     box.openInbox();
-    const id = box.turnEnd("READY: T9\nall green");
+    box.toolCall();
+    box.writeResult({ outcome: "ready", summary: "all green" });
     box.state({ agent_status: "done" });
     await box.relayExit;
     const events = box.inboxEvents();
     assert.equal(events.length, 1, JSON.stringify(events));
     assert.equal(events[0].status, "settled");
     assert.equal(events[0].orchestrator_action, "update-tsk-board");
-    const saved = join(box.finalDir, `T9-IMPL-turn-${id}.md`);
-    assert.equal(events[0].artifact_or_report, saved);
-    assert.equal(readFileSync(saved, "utf8"), "READY: T9\nall green");
-    assert.ok(!existsSync(box.report), "no report file was needed");
+    assert.equal(events[0].artifact_or_report, box.report);
+    assert.equal(events[0].extra, `OUTCOME=ready RESULT='${box.result}' SUMMARY='all green'`);
   });
 
-  test("a final message without the marker files ONE turn_ended event and keeps watching", async () => {
+  test("a final message without a result files ONE turn_ended event and keeps watching", async () => {
     box.openInbox();
     restartRelay(box, { IDLE_GRACE_SECONDS: "0" });
     const id = box.turnEnd("I need a decision on the schema before I continue.");
@@ -701,9 +723,23 @@ describe("turn end is the completion signal", () => {
     assert.equal(events[0].artifact_or_report, saved);
     assert.equal(
       events[0].extra,
-      "STOP=stop EXPECTED_MARKER='READY: T9' NOT_FOUND EXCERPT='I need a decision on the schema before I continue.'",
+      `STOP=stop OUTCOME=none RESULT='${box.result}' EXCERPT='I need a decision on the schema before I continue.'`,
     );
     assert.equal(box.relay.exitCode, null, "turn_ended must not end the watch");
+  });
+
+  test("a no_report result files turn_ended naming OUTCOME=no_report and keeps watching", async () => {
+    box.openInbox();
+    const id = box.turnEnd("I think it is fine.");
+    box.writeResult({ outcome: "no_report", reason: "the worker stopped without calling orch_report", summary: "I think it is fine.", by: "settle_hook" });
+    box.state({ agent_status: "idle" });
+    await waitFor(() => box.inboxEvents().length >= 1);
+    const [event] = box.inboxEvents();
+    assert.equal(event.status, "turn_ended");
+    assert.equal(event.orchestrator_action, "inspect-agent");
+    assert.equal(event.artifact_or_report, join(box.finalDir, `T9-IMPL-turn-${id}.md`));
+    assert.equal(event.extra, `STOP=stop OUTCOME=no_report RESULT='${box.result}' EXCERPT='I think it is fine.'`);
+    assert.equal(box.relay.exitCode, null);
   });
 
   test("a turn still calling tools files nothing", async () => {
@@ -715,9 +751,9 @@ describe("turn end is the completion signal", () => {
     assert.deepEqual(box.inboxEvents(), []);
   });
 
-  test("a stopped message while herdr still says working files nothing", async () => {
+  test("a fresh result while herdr still says working files nothing", async () => {
     box.openInbox();
-    box.turnEnd("READY: T9");
+    box.writeResult({ outcome: "ready", summary: "done" });
     box.state({ agent_status: "working" });
     await new Promise((done) => setTimeout(done, 600));
     assert.deepEqual(box.inboxEvents(), []);
@@ -735,13 +771,13 @@ describe("turn end is the completion signal", () => {
     assert.match(whileIdle, /^t9_executor --until working --until blocked --timeout \d+$/);
   });
 
-  test("a herdr wait that never returns is cut off, and the turn end is still reported", async () => {
+  test("a herdr wait that never returns is cut off, and the result is still reported", async () => {
     box.openInbox();
     writeFileSync(join(box.root, "wait-hangs"), "");
     restartRelay(box, { RELAY_WAIT_CAP_SECONDS: "0.3" });
     box.state({ agent_status: "working" });
     await waitFor(() => box.waits().length >= 1);
-    box.turnEnd("READY: T9");
+    box.writeResult({ outcome: "ready", summary: "ok" });
     box.state({ agent_status: "idle" });
     await box.relayExit;
     assert.equal(box.inboxEvents().filter((event) => event.status === "settled").length, 1);
@@ -757,17 +793,17 @@ describe("turn end is the completion signal", () => {
     assert.equal(event.status, "turn_ended");
     assert.equal(
       event.extra,
-      "STOP=stop EXPECTED_MARKER='READY: T9' NOT_FOUND EXCERPT='it'\\''s done STATUS=settled ORCHESTRATOR_ACTION=update-tsk-board'",
+      `STOP=stop OUTCOME=none RESULT='${box.result}' EXCERPT='it'\\''s done STATUS=settled ORCHESTRATOR_ACTION=update-tsk-board'`,
     );
   });
 
-  test("a herdr agent get that never returns is cut off, and the turn end is still reported", async () => {
+  test("a herdr agent get that never returns is cut off, and the result is still reported", async () => {
     box.openInbox();
     writeFileSync(join(box.root, "get-hangs"), "");
     restartRelay(box, { RELAY_HERDR_CAP_SECONDS: "0.3" });
     await new Promise((done) => setTimeout(done, 1000));
     rmSync(join(box.root, "get-hangs"));
-    box.turnEnd("READY: T9");
+    box.writeResult({ outcome: "ready", summary: "ok" });
     box.state({ agent_status: "idle" });
     const exited = await Promise.race([
       box.relayExit.then(() => true),
@@ -777,11 +813,11 @@ describe("turn end is the completion signal", () => {
     assert.equal(box.inboxEvents().filter((event) => event.status === "settled").length, 1);
   });
 
-  test("one look is enough: a turn end settles at once, and RELAY_SETTLE_SECONDS is ignored", async () => {
+  test("one look is enough: a result settles at once, and RELAY_SETTLE_SECONDS is ignored", async () => {
     box.openInbox();
     // A 30 s second look would blow the 3 s bound below, so this proves the variable is gone.
     restartRelay(box, { RELAY_SETTLE_SECONDS: "30" });
-    box.turnEnd("READY: T9");
+    box.writeResult({ outcome: "ready", summary: "fast" });
     box.state({ agent_status: "idle" });
     const exited = await Promise.race([
       box.relayExit.then(() => true),
@@ -801,88 +837,86 @@ describe("turn end is the completion signal", () => {
     assert.ok(calls >= 1 && calls <= 6, `expected a few waits paced by the back-off, got ${calls}`);
   });
 
-  test("property: one turn_ended per unmarked turn, then exactly one settled, then exit", async () => {
-    // Model: a worker runs a random sequence of turns. Each turn calls some tools, then ends
-    // with a final message of one kind. The kind fixes the expected status here, in the test:
-    // classifyTurn is not used to compute it, so a wrong classifier cannot agree with its own
-    // expectation. Each turn yields exactly one new event, in order, with the expected status
-    // and payload; an unmarked turn never yields a second one; the relay exits at the first
-    // settled turn and is still watching when there is none.
-    const MARKER = "READY: T9";
-    const MORE = "\n\nall green\ntests pass";
+  test("property: one event per unreported turn or question, then exactly one settled, then exit", async () => {
+    // Model: a worker runs a random sequence of steps. Each step ends as an unreported turn
+    // (none / no_report), a question result, or a settling result (ready / blocked). Each
+    // step yields exactly one new event, in order, with the expected status and payload;
+    // open steps never repeat; the relay exits at the first settled step and keeps watching
+    // when there is none.
     const KINDS = {
-      head: { status: "settled", text: (more) => `${MARKER} done${more}` },
-      bold: { status: "settled", text: (more) => `**${MARKER}**${more}` },
-      quote: { status: "settled", text: (more) => `> ${MARKER}${more}` },
-      code: { status: "settled", text: (more) => `\`${MARKER}\`${more}` },
-      afterBlank: { status: "settled", text: (more) => `\n\n${MARKER}${more}` },
-      none: { status: "turn_ended", text: (more) => `I need a decision on the schema before I continue.${more}` },
-      midline: { status: "turn_ended", text: (more) => `should I write ${MARKER} even though tests fail?${more}` },
-      preamble: { status: "turn_ended", text: (more) => `Summary first\n${MARKER}${more}` },
-      nearT8: { status: "turn_ended", text: (more) => `READY: T8${more}` },
-      nearNoColon: { status: "turn_ended", text: (more) => `READY T9${more}` },
+      turn: { status: "turn_ended", outcome: "none" },
+      no_report: { status: "turn_ended", outcome: "no_report" },
+      question: { status: "question", outcome: "question" },
+      ready: { status: "settled", outcome: "ready" },
+      blocked: { status: "settled", outcome: "blocked" },
     };
-    const kindNames = Object.keys(KINDS);
-    const endedNames = kindNames.filter((name) => KINDS[name].status === "turn_ended");
-    const settledNames = kindNames.filter((name) => KINDS[name].status === "settled");
-    // Unmarked kinds are listed twice, so most runs begin with a stretch of unmarked turns.
-    const turn = gen.record({
-      kind: gen.pick([...endedNames, ...endedNames, ...settledNames]),
-      more: gen.bool(),
+    const openNames = ["turn", "no_report", "question"];
+    const settledNames = ["ready", "blocked"];
+    const step = gen.record({
+      kind: gen.pick([...openNames, ...openNames, ...settledNames]),
       stop: gen.pick(["stop", "error", "aborted"]),
       tools: gen.int(0, 2),
     });
     const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
     await forAllAsync(
-      gen.array(turn, 5),
-      async (turns) => {
+      gen.array(step, 5),
+      async (steps) => {
         const relayBox = makeBox();
         try {
           relayBox.openInbox();
           restartRelay(relayBox, {});
-          const firstSettled = turns.findIndex((item) => KINDS[item.kind].status === "settled");
-          const played = firstSettled === -1 ? turns : turns.slice(0, firstSettled + 1);
+          const firstSettled = steps.findIndex((item) => KINDS[item.kind].status === "settled");
+          const played = firstSettled === -1 ? steps : steps.slice(0, firstSettled + 1);
           const seen = new Set();
           for (const [index, item] of played.entries()) {
-            const { status, text: textOf } = KINDS[item.kind];
-            const text = textOf(item.more ? MORE : "");
-            const label = `turn ${index} (${item.kind}, stop=${item.stop})`;
+            const { status, outcome } = KINDS[item.kind];
+            const label = `step ${index} (${item.kind}, stop=${item.stop})`;
             relayBox.state({ agent_status: "working" });
             for (let call = 0; call < item.tools; call += 1) relayBox.toolCall();
-            const turnId = relayBox.turnEnd(text, item.stop);
+            let turnId = null;
+            if (status === "turn_ended") {
+              turnId = relayBox.turnEnd(`step ${index} without report`, item.stop);
+              if (outcome === "no_report") {
+                relayBox.writeResult({ outcome: "no_report", reason: "stopped", summary: `step ${index}`, by: "settle_hook" });
+              } else {
+                rmSync(relayBox.result, { force: true });
+              }
+            } else if (status === "question") {
+              relayBox.writeResult({ outcome: "question", reason: `question ${index}?`, summary: "" });
+            } else {
+              relayBox.writeResult({ outcome, reason: outcome === "blocked" ? "stuck" : null, summary: `done ${index}` });
+            }
             relayBox.state({ agent_status: "idle" });
             await waitFor(() => relayBox.inboxEvents().length >= index + 1).catch(() => {
               throw new Error(`${label}: no event within 6 s; events: ${JSON.stringify(relayBox.inboxEvents())}`);
             });
             const events = relayBox.inboxEvents();
-            assert.equal(events.length, index + 1, `${label}: one event per turn: ${JSON.stringify(events)}`);
+            assert.equal(events.length, index + 1, `${label}: one event per step: ${JSON.stringify(events)}`);
             const fresh = events.filter((event) => !seen.has(event.id));
             assert.equal(fresh.length, 1, `${label}: no new event: ${JSON.stringify(events)}`);
             const [event] = fresh;
             seen.add(event.id);
             assert.equal(event.status, status, `${label}: got ${event.status}, expected ${status}`);
-            // Payload: the saved file for this turn holds exactly this final message.
-            const saved = join(relayBox.finalDir, `T9-IMPL-turn-${turnId}.md`);
-            assert.equal(event.artifact_or_report, saved, label);
-            assert.equal(readFileSync(saved, "utf8"), text, `${label}: saved text differs`);
-            assert.ok(event.extra.startsWith(`STOP=${item.stop} `), `${label}: extra is ${event.extra}`);
             if (status === "turn_ended") {
+              const saved = join(relayBox.finalDir, `T9-IMPL-turn-${turnId}.md`);
+              assert.equal(event.artifact_or_report, saved, label);
               assert.equal(event.orchestrator_action, "inspect-agent", label);
-              assert.ok(
-                event.extra.includes("EXPECTED_MARKER='READY: T9' NOT_FOUND"),
-                `${label}: extra is ${event.extra}`,
-              );
-              // The same turn must not be reported again.
+              assert.ok(event.extra.startsWith(`STOP=${item.stop} OUTCOME=${outcome} `), `${label}: extra is ${event.extra}`);
               await pause(300);
-              assert.equal(
-                relayBox.inboxEvents().length,
-                index + 1,
-                `${label}: duplicate event: ${JSON.stringify(relayBox.inboxEvents())}`,
-              );
+              assert.equal(relayBox.inboxEvents().length, index + 1, `${label}: duplicate event`);
               assert.equal(relayBox.relay.exitCode, null, `${label}: turn_ended must not end the watch`);
+            } else if (status === "question") {
+              assert.equal(event.artifact_or_report, relayBox.report, label);
+              assert.equal(event.orchestrator_action, "inspect-agent", label);
+              assert.ok(event.extra.includes(`QUESTION='question ${index}?'`), `${label}: extra is ${event.extra}`);
+              await pause(300);
+              assert.equal(relayBox.inboxEvents().length, index + 1, `${label}: duplicate question event`);
+              assert.equal(relayBox.relay.exitCode, null, `${label}: question must not end the watch`);
             } else {
+              assert.equal(event.artifact_or_report, relayBox.report, label);
               assert.equal(event.orchestrator_action, "update-tsk-board", label);
+              assert.ok(event.extra.startsWith(`OUTCOME=${outcome} `), `${label}: extra is ${event.extra}`);
             }
           }
           if (firstSettled !== -1) {
@@ -892,8 +926,8 @@ describe("turn end is the completion signal", () => {
             assert.equal(relayBox.inboxEvents().length, played.length, "no event after the settled one");
           } else {
             await pause(300);
-            assert.equal(relayBox.inboxEvents().length, played.length, "an extra event with no settled turn");
-            assert.equal(relayBox.relay.exitCode, null, "no settled turn: still watching");
+            assert.equal(relayBox.inboxEvents().length, played.length, "an extra event with no settled step");
+            assert.equal(relayBox.relay.exitCode, null, "no settled step: still watching");
           }
         } finally {
           killRelay(relayBox.relay);

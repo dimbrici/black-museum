@@ -162,15 +162,21 @@ export function lastSavedTurn(finalDir, task) {
   }
 }
 
+function resultId(fresh) {
+  return nameSafe(`result-${Math.round(fresh.mtimeMs)}-${fresh.result.outcome}-${fresh.result.at ?? ""}`);
+}
+
 /**
  * Command line for the relay:
  *   node session-turn.mjs <sessionFile> <armedAtMs> <resultPath> <outDir> <task>
  * A result written after the arm time settles the lane, or asks a question: it prints
- *   result-<mtime> <settled|question> <resultPath> orch_report <summary|question> <outcome>
+ *   result-<mtime>-<outcome>-<at> <settled|question> <resultPath> orch_report <summary|question> <outcome>
  * (a worker that called orch_report ends its run on that tool call, so there may be no
  * final message at all). Otherwise, on a turn end it saves the final message to
  * <outDir>/<task>-turn-<id>.md (once per turn) and prints
  *   <id> turn_ended <savedFile|-> <stopReason> <excerpt> <outcome|none>
+ * If a fresh `no_report` result exists but the session file has no readable turn end,
+ * it still prints `turn_ended` from the result so the lane does not stall until idle grace.
  * Six tab-separated, never-empty fields; nothing when there is neither. It always exits 0:
  * a reading problem is "nothing seen", which the relay's idle watchdog still covers.
  */
@@ -180,17 +186,23 @@ function main([sessionFile, armedAt, resultPath, outDir, task]) {
   const status = resultStatus(fresh?.result);
   if (status !== "turn_ended") {
     const said = status === "question" ? fresh.result.reason : fresh.result.summary;
-    const fields = [`result-${Math.round(fresh.mtimeMs)}`, status, resultPath, "orch_report", String(said ?? "").slice(0, EXCERPT_CHARS), fresh.result.outcome];
+    const fields = [resultId(fresh), status, resultPath, "orch_report", String(said ?? "").slice(0, EXCERPT_CHARS), fresh.result.outcome];
     process.stdout.write(`${fields.map(field).join("\t")}\n`);
     return;
   }
-  let end;
+  let end = null;
   try {
     end = lastTurnEnd(readSessionTail(sessionFile), armedAtMs);
   } catch {
+    end = null;
+  }
+  if (!end) {
+    if (fresh?.result.outcome === "no_report") {
+      const fields = [resultId(fresh), "turn_ended", "-", "settle_hook", String(fresh.result.summary ?? "").slice(0, EXCERPT_CHARS), "no_report"];
+      process.stdout.write(`${fields.map(field).join("\t")}\n`);
+    }
     return;
   }
-  if (!end) return;
   const id = nameSafe(end.id);
   let saved = "-";
   try {
@@ -206,7 +218,7 @@ function main([sessionFile, armedAt, resultPath, outDir, task]) {
     saved = "-";
     process.stderr.write(`session-turn: could not save the final message: ${error?.message ?? error}\n`);
   }
-  const fields = [id, "turn_ended", saved, end.stopReason, end.text.slice(0, EXCERPT_CHARS), fresh?.result.outcome ?? "none"];
+  const fields = [id, "turn_ended", saved, nameSafe(end.stopReason), end.text.slice(0, EXCERPT_CHARS), fresh?.result.outcome ?? "none"];
   process.stdout.write(`${fields.map(field).join("\t")}\n`);
 }
 

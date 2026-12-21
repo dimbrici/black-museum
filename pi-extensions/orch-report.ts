@@ -17,19 +17,21 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { execFileSync } from "node:child_process";
-import { statSync } from "node:fs";
+import { readFileSync, rmSync, statSync } from "node:fs";
 import { Type } from "typebox";
 
 import {
   ALL_OUTCOMES,
   NUDGE,
+  OPEN_OUTCOMES,
+  OUTCOMES,
   checkReport,
-  settleStep,
   noReportResult,
+  readResult,
+  reportPathFor,
+  settleStep,
   writeResult,
 } from "./lib/orch-report.mjs";
-
-const RESULT_SUFFIX = ".result.json";
 
 function git(cwd: string, args: string[]): string | null {
   try {
@@ -40,9 +42,10 @@ function git(cwd: string, args: string[]): string | null {
 }
 
 function reportExists(resultPath: string): boolean {
-  const report = resultPath.endsWith(RESULT_SUFFIX) ? resultPath.slice(0, -RESULT_SUFFIX.length) : "";
+  const report = reportPathFor(resultPath);
+  if (!report) return false;
   try {
-    return !!report && statSync(report).size > 0;
+    return statSync(report).isFile() && readFileSync(report, "utf8").trim().length > 0;
   } catch {
     return false;
   }
@@ -50,7 +53,12 @@ function reportExists(resultPath: string): boolean {
 
 /** The text of the newest assistant message in the run, for a no_report summary. */
 function lastAssistantText(event: any): string {
-  const messages: any[] = event?.context?.messages ?? event?.messages ?? [];
+  const messages: any[] =
+    event?.context?.contextMessages ??
+    event?.context?.llmMessages ??
+    event?.context?.messages ??
+    event?.messages ??
+    [];
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const m = messages[i];
     if (m?.role !== "assistant") continue;
@@ -86,6 +94,7 @@ export default function (pi: ExtensionAPI) {
     resultPath = flag("orch-result");
     kind = flag("orch-kind") || "other";
     if (!resultPath) return;
+    const allowedOutcomes: readonly string[] = OUTCOMES[kind as keyof typeof OUTCOMES] ?? ALL_OUTCOMES;
     pi.registerTool({
       name: "orch_report",
       label: "Report to the Orchestrator",
@@ -95,16 +104,14 @@ export default function (pi: ExtensionAPI) {
       promptSnippet: "Finish the assignment by reporting the outcome to the Orchestrator",
       promptGuidelines: [
         "When your assigned work is finished, or you cannot finish it, call orch_report as your last action.",
-        "Write the report file before you call orch_report.",
+        "Write the report file before you call orch_report (outcome question needs no report file yet).",
       ],
       parameters: Type.Object({
-        outcome: Type.Union(ALL_OUTCOMES.map((o: string) => Type.Literal(o)), {
-          description:
-            "implementation: ready | blocked | brief_rejected; review: pass | fail | insufficient; " +
-            "readback: match | mismatch | insufficient; other work: done | blocked",
+        outcome: Type.Union(allowedOutcomes.map((o: string) => Type.Literal(o)), {
+          description: `One of: ${allowedOutcomes.join(" | ")}`,
         }),
         head_sha: Type.Optional(Type.String({ description: "Implementation only: the commit to review (HEAD, at least 7 characters)" })),
-        reason: Type.Optional(Type.String({ description: "Why, for blocked, brief_rejected or insufficient" })),
+        reason: Type.Optional(Type.String({ description: "Why (for blocked, brief_rejected or insufficient), or the question itself (for question)" })),
         summary: Type.String({ description: "Two or three sentences for the Orchestrator" }),
       }),
       async execute(_id: string, params: any, _signal: any, _onUpdate: any, ctx: any) {
@@ -113,7 +120,7 @@ export default function (pi: ExtensionAPI) {
         const facts = {
           reportExists: reportExists(resultPath),
           head: needsGit ? git(cwd, ["rev-parse", "HEAD"]) : null,
-          clean: needsGit ? git(cwd, ["status", "--porcelain"]) === "" : false,
+          clean: needsGit ? git(cwd, ["status", "--porcelain", "--", ".", ":(exclude).planning"]) === "" : false,
         };
         const checked = checkReport(kind, params, facts);
         if (!checked.ok) throw new Error(`orch_report refused: ${checked.problem}`);
@@ -128,14 +135,29 @@ export default function (pi: ExtensionAPI) {
     } as any);
   });
 
-  // A new run (the Orchestrator prompted again) must report again.
-  pi.on("agent_start", async () => {
+  // A new top-level prompt (the Orchestrator prompted again) must report again. Use
+  // `before_agent_start` (fired once per prompt) rather than `agent_start` (which Pi also
+  // fires on `agent.continue()` after a nudge, which would wipe `nudged` and loop forever).
+  // Clear any prior open result (question or no_report) so it cannot shadow this run's turn end.
+  pi.on("before_agent_start", async () => {
     reported = false;
     nudged = false;
+    if (resultPath) {
+      const prior = readResult(resultPath);
+      if (prior && OPEN_OUTCOMES.includes(prior.outcome)) {
+        try {
+          rmSync(resultPath, { force: true });
+        } catch {
+          // Best effort: the next orch_report or settle_hook write will still replace it.
+        }
+      }
+    }
   });
 
   pi.on("agent_before_settle", async (event: any) => {
     if (!resultPath) return undefined;
+    // Never nudge into a provider error or abort; let the relay report STOP=error/aborted.
+    if (event?.outcome === "error" || event?.outcome === "aborted") return undefined;
     const step = settleStep({ reported, nudged });
     if (step === "nudge") {
       nudged = true;
@@ -145,7 +167,11 @@ export default function (pi: ExtensionAPI) {
       };
     }
     if (step === "no_report") {
-      writeResult(resultPath, noReportResult(kind, lastAssistantText(event)));
+      try {
+        writeResult(resultPath, noReportResult(kind, lastAssistantText(event)));
+      } catch {
+        // Never crash settle if the path is unwritable; the relay's turn_ended/idle watchdog still fires.
+      }
       reported = true;
     }
     return undefined;

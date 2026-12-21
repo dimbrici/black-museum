@@ -5,7 +5,10 @@
 //
 // Node built-ins only, so the rules can be tested without loading the pi runtime.
 
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
+export const RESULT_SUFFIX = ".result.json";
 
 /** What a worker was dispatched to do. orch_dispatch passes it as `--orch-kind`. */
 export const KINDS = Object.freeze(["implementation", "review", "readback", "other"]);
@@ -40,7 +43,14 @@ export const NUDGE =
 
 /** The result file sits beside the report, so one path names both. */
 export function resultPathFor(reportPath) {
-  return `${reportPath}.result.json`;
+  return `${reportPath}${RESULT_SUFFIX}`;
+}
+
+/** The report file corresponding to a result path, or "" if it does not end with RESULT_SUFFIX. */
+export function reportPathFor(resultPath) {
+  return typeof resultPath === "string" && resultPath.endsWith(RESULT_SUFFIX)
+    ? resultPath.slice(0, -RESULT_SUFFIX.length)
+    : "";
 }
 
 /**
@@ -107,16 +117,26 @@ export function noReportResult(kind, finalText) {
 
 /** Write a result atomically, stamped with the time, so a reader never sees half a file. */
 export function writeResult(path, result, now = new Date()) {
+  mkdirSync(dirname(path), { recursive: true });
   const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify({ ...result, at: now.toISOString() }, null, 2)}\n`, "utf8");
-  renameSync(temp, path);
+  try {
+    writeFileSync(temp, `${JSON.stringify({ ...result, at: now.toISOString() }, null, 2)}\n`, "utf8");
+    renameSync(temp, path);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
 }
 
-/** The result at `path`, or null when it is missing or unreadable. Never throws. */
+/** The result at `path` if its kind and outcome are valid, else null. Never throws. */
 export function readResult(path) {
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8"));
-    return parsed && typeof parsed === "object" && typeof parsed.outcome === "string" ? parsed : null;
+    if (!parsed || typeof parsed !== "object") return null;
+    const allowed = OUTCOMES[parsed.kind];
+    if (!allowed) return null;
+    if (parsed.outcome !== "no_report" && !allowed.includes(parsed.outcome)) return null;
+    return parsed;
   } catch {
     return null;
   }

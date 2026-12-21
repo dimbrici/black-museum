@@ -1,5 +1,5 @@
-// Tests for lib/session-turn.mjs: reading "did the worker end its turn, and what did
-// it say?" out of a pi session file. That final message is the worker's report.
+// Tests for lib/session-turn.mjs: checking for a fresh `orch_report` result file and,
+// when none exists, reading the worker's final message out of its pi session file.
 //
 // Example tests pin the shapes pi really writes; property tests pin the invariants
 // over arbitrary session histories (see ./property.mjs for replaying a failure).
@@ -317,10 +317,24 @@ describe("readSessionTail and the CLI", () => {
     const file = join(dir, "r.jsonl");
     writeFileSync(file, jsonl([user(), assistant({ stopReason: "toolUse" })]));
     const result = join(dir, "T9.md.result.json");
-    writeFileSync(result, JSON.stringify({ kind: "review", outcome: "fail", summary: "two findings" }));
+    writeFileSync(result, JSON.stringify({ kind: "review", outcome: "fail", summary: "two findings", at: "2026-12-21T10:00:00.000Z" }));
     const [id, status, final, stop, excerpt, outcome] = cli(file, String(ARMED), result, dir, "T9").stdout.trimEnd().split("\t");
-    assert.match(id, /^result-\d+$/);
+    assert.match(id, /^result-\d+-fail-/);
     assert.deepEqual([status, final, stop, excerpt, outcome], ["settled", result, "orch_report", "two findings", "fail"]);
+  });
+
+  test("CLI: two results with the same mtime still get distinct ids when outcome or timestamp differs", () => {
+    const file = join(dir, "same-mtime.jsonl");
+    writeFileSync(file, jsonl([user(), assistant({ stopReason: "toolUse" })]));
+    const result = join(dir, "T9.md.result.json");
+    const ts = (ARMED + 5000) / 1000;
+    writeFileSync(result, JSON.stringify({ kind: "implementation", outcome: "question", reason: "Which?", at: "2026-12-21T10:00:01.000Z" }));
+    utimesSync(result, ts, ts);
+    const id1 = cli(file, String(ARMED), result, dir, "T9").stdout.split("\t")[0];
+    writeFileSync(result, JSON.stringify({ kind: "implementation", outcome: "ready", summary: "done", at: "2026-12-21T10:00:02.000Z" }));
+    utimesSync(result, ts, ts);
+    const id2 = cli(file, String(ARMED), result, dir, "T9").stdout.split("\t")[0];
+    assert.notEqual(id1, id2);
   });
 
   test("CLI: a question keeps the lane open and carries the question", () => {
@@ -332,14 +346,16 @@ describe("readSessionTail and the CLI", () => {
     assert.deepEqual(fields.slice(1), ["question", result, "orch_report", "Which API version?", "question"]);
   });
 
-  test("CLI: a no_report result is a turn end that names its outcome", () => {
+  test("CLI: a no_report result is a turn end that names its outcome, even without a readable session file", () => {
     const file = join(dir, "n.jsonl");
     writeFileSync(file, jsonl([user(), assistant({ text: "I think it is fine" })]));
     const result = join(dir, "T9.md.result.json");
-    writeFileSync(result, JSON.stringify({ kind: "review", outcome: "no_report", summary: "" }));
+    writeFileSync(result, JSON.stringify({ kind: "review", outcome: "no_report", summary: "stopped early" }));
     const fields = cli(file, String(ARMED), result, dir, "T9").stdout.trimEnd().split("\t");
     assert.equal(fields[1], "turn_ended");
     assert.equal(fields[5], "no_report");
+    const noSession = cli(join(dir, "missing.jsonl"), String(ARMED), result, dir, "T9").stdout.trimEnd().split("\t");
+    assert.deepEqual(noSession.slice(1), ["turn_ended", "-", "settle_hook", "stopped early", "no_report"]);
   });
 
   test("CLI property: the printed line always has six non-empty fields", () => {

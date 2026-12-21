@@ -2,7 +2,7 @@
 # Shared helpers for watch-only Orchestrator relays.
 #
 # A relay does ONE thing: watch a delegated agent and, when it has settled AND its
-# report carries the expected marker, wake the Orchestrator. It never edits the
+# orch_report result file is written, wake the Orchestrator. It never edits the
 # board, never judges an outcome, and never re-submits the task brief.
 #
 # THE ORCHESTRATOR OWNS THE BOARD. The relay's event NAMES the board task (TSK_ID)
@@ -181,9 +181,11 @@ relay_wake() {  # $1=MESSAGE
 # Orchestrator which board task to update; it makes no claim about WHAT the status
 # should become, because that is a judgement the Orchestrator makes after reading
 # the report.
-relay_fire() {  # $1=TASK $2=AGENT $3=REPORT
+relay_fire() {  # $1=TASK $2=AGENT $3=REPORT [extra]
+  local extra="${4:-}"
+  [ -n "$extra" ] && extra=" $extra"
   relay_wake \
-"RELAY_EVENT: TASK=$1 AGENT=$2 STATUS=settled WAIT_GET=done ARTIFACT_OR_REPORT=$3 TSK_ID=${TSK_ID:-none} ORCHESTRATOR_ACTION=update-tsk-board RELAY_LOG=${RELAY_LOG:-}"
+"RELAY_EVENT: TASK=$1 AGENT=$2 STATUS=settled WAIT_GET=done ARTIFACT_OR_REPORT=$3 TSK_ID=${TSK_ID:-none} ORCHESTRATOR_ACTION=update-tsk-board RELAY_LOG=${RELAY_LOG:-}${extra}"
 }
 
 # One event of a chosen STATUS. ORCHESTRATOR_ACTION=inspect-agent: these events ask
@@ -196,8 +198,8 @@ relay_fire_status() {  # $1=TASK $2=AGENT $3=STATUS $4=WAIT_GET $5=REPORT [extra
 "RELAY_EVENT: TASK=$1 AGENT=$2 STATUS=$3 WAIT_GET=$4 ARTIFACT_OR_REPORT=$5 TSK_ID=${TSK_ID:-none} ORCHESTRATOR_ACTION=inspect-agent RELAY_LOG=${RELAY_LOG:-}${extra}"
 }
 
-relay_settle() {  # $1=TASK $2=AGENT $3=REPORT
-  relay_fire "$1" "$2" "$3"
+relay_settle() {  # $1=TASK $2=AGENT $3=REPORT [extra]
+  relay_fire "$1" "$2" "$3" "${4:-}"
   relay_log "relay event sent (TSK_ID=${TSK_ID:-none})"
 }
 

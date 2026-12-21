@@ -4,10 +4,10 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { describe, test } from "node:test";
+import { afterEach, describe, test } from "node:test";
 
 import {
   KINDS,
@@ -16,17 +16,30 @@ import {
   checkReport,
   noReportResult,
   readResult,
+  reportPathFor,
   resultPathFor,
   settleStep,
   writeResult,
 } from "../lib/orch-report.mjs";
 import { jitiStaticPath } from "./jiti-path.mjs";
 
+const tempRoots = [];
+const makeTemp = (prefix = "orch-report-") => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempRoots.push(dir);
+  return dir;
+};
+afterEach(() => {
+  while (tempRoots.length) rmSync(tempRoots.pop(), { recursive: true, force: true });
+});
+
 const facts = (over = {}) => ({ reportExists: true, head: "0123456789abcdef", clean: true, ...over });
 
-describe("resultPathFor", () => {
-  test("sits beside the report", () => {
+describe("resultPathFor and reportPathFor", () => {
+  test("sits beside the report and round-trips", () => {
     assert.equal(resultPathFor("/r/T1.report.md"), "/r/T1.report.md.result.json");
+    assert.equal(reportPathFor("/r/T1.report.md.result.json"), "/r/T1.report.md");
+    assert.equal(reportPathFor("/r/other.json"), "");
   });
 });
 
@@ -136,9 +149,9 @@ describe("noReportResult", () => {
 });
 
 describe("writeResult and readResult", () => {
-  test("round-trip, stamped with the time", () => {
-    const dir = mkdtempSync(join(tmpdir(), "orch-report-"));
-    const path = join(dir, "r.md.result.json");
+  test("round-trip, stamped with the time, creating missing parent directories", () => {
+    const dir = makeTemp();
+    const path = join(dir, "nested", "r.md.result.json");
     writeResult(path, { kind: "other", outcome: "done", head_sha: null, reason: null, summary: "", by: "orch_report" }, new Date("2026-12-21T10:00:00Z"));
     const back = readResult(path);
     assert.equal(back.outcome, "done");
@@ -146,11 +159,19 @@ describe("writeResult and readResult", () => {
     assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), back);
   });
 
-  test("readResult is null when the file is missing or not JSON", () => {
-    const dir = mkdtempSync(join(tmpdir(), "orch-report-"));
+  test("readResult is null when missing, invalid JSON, or invalid kind/outcome", () => {
+    const dir = makeTemp();
     assert.equal(readResult(join(dir, "none.json")), null);
     writeFileSync(join(dir, "bad.json"), "{", "utf8");
     assert.equal(readResult(join(dir, "bad.json")), null);
+    writeFileSync(join(dir, "spoof.json"), JSON.stringify({ kind: "implementation", outcome: "ready FOO=bar" }), "utf8");
+    assert.equal(readResult(join(dir, "spoof.json")), null);
+    writeFileSync(join(dir, "wrong-kind.json"), JSON.stringify({ kind: "unknown", outcome: "done" }), "utf8");
+    assert.equal(readResult(join(dir, "wrong-kind.json")), null);
+    writeFileSync(join(dir, "mismatch.json"), JSON.stringify({ kind: "implementation", outcome: "pass" }), "utf8");
+    assert.equal(readResult(join(dir, "mismatch.json")), null);
+    writeFileSync(join(dir, "noreport.json"), JSON.stringify({ kind: "review", outcome: "no_report" }), "utf8");
+    assert.equal(readResult(join(dir, "noreport.json")).outcome, "no_report");
   });
 });
 
@@ -187,7 +208,7 @@ describe("orch-report.ts entry", () => {
   }
 
   function repo() {
-    const dir = mkdtempSync(join(tmpdir(), "orch-report-repo-"));
+    const dir = makeTemp("orch-report-repo-");
     const git = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
     git("init", "-q");
     git("config", "user.email", "t@example.com");
@@ -213,7 +234,8 @@ describe("orch-report.ts entry", () => {
     const register = await load();
     if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
     const { dir, head } = repo();
-    const report = join(tmpdir(), `orch-report-${process.pid}-${Date.now()}.md`);
+    const outDir = makeTemp("orch-report-out-");
+    const report = join(outDir, "report.md");
     writeFileSync(report, "# report", "utf8");
     // The report lives outside the repo, so the worktree stays clean.
     const pi = fakePi({ "orch-result": resultPathFor(report), "orch-kind": "implementation" });
@@ -227,33 +249,92 @@ describe("orch-report.ts entry", () => {
     assert.equal(await pi.handlers.agent_before_settle({ entries: [] }, { cwd: dir }), undefined);
   });
 
+  test("uncommitted .planning files do not block a ready implementation", async (t) => {
+    const register = await load();
+    if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
+    const { dir, head } = repo();
+    mkdirSync(join(dir, ".planning", "ledger"), { recursive: true });
+    writeFileSync(join(dir, ".planning", "ledger", "T1.md"), "# ledger\n", "utf8");
+    const report = join(dir, ".planning", "T1-report.md");
+    writeFileSync(report, "# report", "utf8");
+    const pi = fakePi({ "orch-result": resultPathFor(report), "orch-kind": "implementation" });
+    register(pi);
+    await pi.handlers.session_start?.({}, { cwd: dir });
+    const tool = pi.tools.find((x) => x.name === "orch_report");
+    const out = await tool.execute("id", { outcome: "ready", head_sha: head.slice(0, 7), summary: "ok" }, undefined, undefined, { cwd: dir });
+    assert.equal(out.terminate, true);
+    assert.equal(readResult(resultPathFor(report)).outcome, "ready");
+  });
+
   test("a refused call throws, so the worker sees the problem", async (t) => {
     const register = await load();
     if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
-    const dir = mkdtempSync(join(tmpdir(), "orch-report-"));
+    const dir = makeTemp();
     const pi = fakePi({ "orch-result": join(dir, "missing.md.result.json"), "orch-kind": "review" });
     register(pi);
     await pi.handlers.session_start?.({}, { cwd: dir });
     const tool = pi.tools.find((x) => x.name === "orch_report");
     await assert.rejects(tool.execute("id", { outcome: "pass", summary: "" }, undefined, undefined, { cwd: dir }), /write the report first/);
     assert.equal(existsSync(join(dir, "missing.md.result.json")), false);
+    // A whitespace-only report is also refused.
+    writeFileSync(join(dir, "missing.md"), "   \n", "utf8");
+    await assert.rejects(tool.execute("id", { outcome: "pass", summary: "" }, undefined, undefined, { cwd: dir }), /write the report first/);
   });
 
-  test("stopping without orch_report nudges once, then writes no_report", async (t) => {
+  test("question works before the report directory exists, and before_agent_start clears open results", async (t) => {
     const register = await load();
     if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
-    const dir = mkdtempSync(join(tmpdir(), "orch-report-"));
+    const dir = makeTemp();
+    const result = join(dir, "future", "r.md.result.json");
+    const pi = fakePi({ "orch-result": result, "orch-kind": "implementation" });
+    register(pi);
+    await pi.handlers.session_start?.({}, { cwd: dir });
+    const tool = pi.tools.find((x) => x.name === "orch_report");
+    await tool.execute("id", { outcome: "question", reason: "Which schema?", summary: "" }, undefined, undefined, { cwd: dir });
+    assert.equal(readResult(result).outcome, "question");
+    await pi.handlers.before_agent_start?.({}, { cwd: dir });
+    assert.equal(existsSync(result), false, "open question result cleared on next before_agent_start");
+  });
+
+  test("stopping without orch_report nudges once (even if agent_start fires on continue), then writes no_report from contextMessages", async (t) => {
+    const register = await load();
+    if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
+    const dir = makeTemp();
     const result = join(dir, "r.md.result.json");
     const pi = fakePi({ "orch-result": result, "orch-kind": "review" });
     register(pi);
     await pi.handlers.session_start?.({}, { cwd: dir });
-    await pi.handlers.agent_start?.({}, { cwd: dir });
-    const first = await pi.handlers.agent_before_settle({ entries: [] }, { cwd: dir });
+    await pi.handlers.before_agent_start?.({}, { cwd: dir });
+    const event = {
+      outcome: "completed",
+      entries: [],
+      context: { contextMessages: [{ role: "assistant", content: [{ type: "text", text: "looks good to me" }] }] },
+    };
+    const first = await pi.handlers.agent_before_settle(event, { cwd: dir });
     assert.equal(first.continue, true);
     assert.equal(first.entries.at(-1).type, "custom_message");
     assert.equal(first.entries.at(-1).content, NUDGE);
-    const second = await pi.handlers.agent_before_settle({ entries: [] }, { cwd: dir });
+    // Pi fires agent_start again when continuing after continue: true; it must not reset nudged.
+    await pi.handlers.agent_start?.({}, { cwd: dir });
+    const second = await pi.handlers.agent_before_settle(event, { cwd: dir });
     assert.equal(second, undefined);
-    assert.equal(readResult(result).outcome, "no_report");
+    const saved = readResult(result);
+    assert.equal(saved.outcome, "no_report");
+    assert.equal(saved.summary, "looks good to me");
+  });
+
+  test("agent_before_settle does not nudge on error or aborted outcomes", async (t) => {
+    const register = await load();
+    if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
+    const dir = makeTemp();
+    const result = join(dir, "r.md.result.json");
+    const pi = fakePi({ "orch-result": result, "orch-kind": "review" });
+    register(pi);
+    await pi.handlers.session_start?.({}, { cwd: dir });
+    await pi.handlers.before_agent_start?.({}, { cwd: dir });
+    for (const outcome of ["error", "aborted"]) {
+      assert.equal(await pi.handlers.agent_before_settle({ outcome, entries: [] }, { cwd: dir }), undefined);
+    }
+    assert.equal(existsSync(result), false);
   });
 });
