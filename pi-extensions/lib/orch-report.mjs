@@ -10,19 +10,26 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 /** What a worker was dispatched to do. orch_dispatch passes it as `--orch-kind`. */
 export const KINDS = Object.freeze(["implementation", "review", "readback", "other"]);
 
-/** The outcomes each kind may report. One table, so an outcome can't land on the wrong kind. */
+/**
+ * The outcomes each kind may report. One table, so an outcome can't land on the wrong kind.
+ * Every kind may also ask a `question`: the run ends, the worker stays in its pane, and the
+ * Orchestrator answers with a prompt; the worker then reports again.
+ */
 export const OUTCOMES = Object.freeze({
-  implementation: Object.freeze(["ready", "blocked", "brief_rejected"]),
-  review: Object.freeze(["pass", "fail", "insufficient"]),
-  readback: Object.freeze(["match", "mismatch", "insufficient"]),
-  other: Object.freeze(["done", "blocked"]),
+  implementation: Object.freeze(["ready", "blocked", "brief_rejected", "question"]),
+  review: Object.freeze(["pass", "fail", "insufficient", "question"]),
+  readback: Object.freeze(["match", "mismatch", "insufficient", "question"]),
+  other: Object.freeze(["done", "blocked", "question"]),
 });
 
 /** Every outcome, for the tool's parameter schema. `no_report` is written only by the settle hook. */
 export const ALL_OUTCOMES = Object.freeze([...new Set(Object.values(OUTCOMES).flat())]);
 
-/** Outcomes that need a reason. */
-const NEEDS_REASON = new Set(["blocked", "brief_rejected", "insufficient"]);
+/** Outcomes that need a reason; for a question, the reason is the question. */
+const NEEDS_REASON = new Set(["blocked", "brief_rejected", "insufficient", "question"]);
+
+/** Outcomes that leave the lane open: the worker is waiting for an answer, or never reported. */
+export const OPEN_OUTCOMES = Object.freeze(["question", "no_report"]);
 
 const MIN_SHA = 7;
 
@@ -51,9 +58,13 @@ export function checkReport(kind, params, facts) {
   if (!allowed.includes(outcome)) {
     return { ok: false, problem: `outcome must be one of ${allowed.join(", ")} for ${kind} work, not '${outcome}'` };
   }
-  if (!facts.reportExists) return { ok: false, problem: "the report file does not exist; write the report first, then call orch_report" };
+  if (outcome !== "question" && !facts.reportExists) {
+    return { ok: false, problem: "the report file does not exist; write the report first, then call orch_report" };
+  }
   const reason = params.reason?.trim() || null;
-  if (NEEDS_REASON.has(outcome) && !reason) return { ok: false, problem: `outcome ${outcome} needs a reason` };
+  if (NEEDS_REASON.has(outcome) && !reason) {
+    return { ok: false, problem: outcome === "question" ? "outcome question needs the question, in reason" : `outcome ${outcome} needs a reason` };
+  }
 
   let headSha = null;
   if (kind === "implementation" && outcome === "ready") {

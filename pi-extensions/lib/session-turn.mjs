@@ -1,10 +1,10 @@
-// "Has the worker ended its turn, and what did it say?" -- read out of the worker's own
-// pi session file.
+// "Has the worker reported, and if not, has it ended its turn and what did it say?"
 //
-// This is what makes a worker's turn end its report, the way a subagent's
-// final message is its result: the relay no longer depends on the worker remembering to
-// write a file at an agreed path. pi always writes the session file, so a turn end cannot
-// be skipped or land in the wrong folder.
+// A worker reports by calling `orch_report`, which writes `<report>.result.json`
+// (lib/orch-report.mjs). That file, written after the relay was armed, is the only thing
+// that settles a lane: nothing here parses the model's text for a marker. When there is no
+// result yet, the worker's final message is read out of its own pi session file and saved,
+// so the Orchestrator can see why it stopped.
 //
 // A turn has ended when the NEWEST message entry is an assistant message whose
 // stopReason is not `toolUse` (stop, error, aborted) and which was written after the
@@ -12,7 +12,8 @@
 // answered -- is a turn in progress. Non-message entries (custom, compaction,
 // model_change, ...) are metadata and never decide.
 //
-// Node built-ins only: the generated relay runs this file directly as a command.
+// Node built-ins only (and the sibling orch-report.mjs): the generated relay runs this
+// file directly as a command.
 
 import {
   closeSync,
@@ -28,6 +29,8 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { readResult } from "./orch-report.mjs";
 
 /** How much of the session file's end is read. A final message larger than this is not seen. */
 export const TAIL_BYTES = 1_048_576;
@@ -71,16 +74,29 @@ export function lastTurnEnd(text, armedAtMs) {
 }
 
 /**
- * `settled` when the final message's first non-empty line starts with the dispatched
- * marker, else `turn_ended`. Markdown emphasis or quoting before the marker is ignored.
- * Only the first line counts: a worker that quotes the marker later ("should I write
- * READY: T9 even though tests fail?") has not reported.
+ * The worker's result at `resultPath` if it was written after the relay was armed, as
+ * `{ result, mtimeMs }`, else null. The result comes from the worker's `orch_report` call
+ * (lib/orch-report.mjs); this is the only thing that settles a lane. Never throws.
  */
-export function classifyTurn(text, marker) {
-  if (!marker) return "turn_ended";
-  const first = (String(text).split("\n").find((line) => line.trim()) ?? "").trimStart();
-  const bare = first.replace(/^[*_`#>-]+\s*/, "");
-  return first.startsWith(marker) || bare.startsWith(marker) ? "settled" : "turn_ended";
+export function freshResult(resultPath, armedAtMs) {
+  try {
+    const mtimeMs = statSync(resultPath).mtimeMs;
+    if (!(mtimeMs > armedAtMs)) return null;
+    const result = readResult(resultPath);
+    return result ? { result, mtimeMs } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a fresh result means for the lane: `settled` (the work is handed over), `question`
+ * (the worker waits for an answer; the lane stays open), or `turn_ended` (the settle hook
+ * wrote no_report, so read the final message).
+ */
+export function resultStatus(result) {
+  if (!result || result.outcome === "no_report") return "turn_ended";
+  return result.outcome === "question" ? "question" : "settled";
 }
 
 /**
@@ -109,11 +125,11 @@ const nameSafe = (value) => String(value).replace(/[^A-Za-z0-9._-]/g, "-").repla
 const field = (value) => String(value).replace(/\s+/g, " ").trim() || "-";
 
 /**
- * The newest saved turn of `task` in `finalDir` (as main() names them), read back and
- * classified with the same marker rule: `{ file, status, savedAt, excerpt }`, or null when
- * there is none or it cannot be read. Newest by mtime, ties broken by name. Never throws.
+ * The newest saved turn of `task` in `finalDir` (as main() names them), read back:
+ * `{ file, savedAt, excerpt }`, or null when there is none or it cannot be read. Newest by
+ * mtime, ties broken by name. Never throws.
  */
-export function lastSavedTurn(finalDir, task, marker) {
+export function lastSavedTurn(finalDir, task) {
   try {
     const prefix = `${nameSafe(task)}-turn-`;
     let newest = null;
@@ -138,7 +154,6 @@ export function lastSavedTurn(finalDir, task, marker) {
     const text = readFileSync(newest.file, "utf8");
     return {
       file: newest.file,
-      status: classifyTurn(text, marker),
       savedAt: new Date(newest.mtimeMs).toISOString(),
       excerpt: text.replace(/\s+/g, " ").trim().slice(0, EXCERPT_CHARS),
     };
@@ -149,17 +164,29 @@ export function lastSavedTurn(finalDir, task, marker) {
 
 /**
  * Command line for the relay:
- *   node session-turn.mjs <sessionFile> <armedAtMs> <marker> <outDir> <task>
- * On a turn end it saves the final message to <outDir>/<task>-turn-<id>.md (once per
- * turn) and prints one line of five tab-separated, never-empty fields:
- *   <id> <settled|turn_ended> <savedFile|-> <stopReason> <excerpt>
- * Otherwise it prints nothing. It always exits 0: a reading problem is "no turn end
- * seen", which the relay's idle watchdog still covers.
+ *   node session-turn.mjs <sessionFile> <armedAtMs> <resultPath> <outDir> <task>
+ * A result written after the arm time settles the lane, or asks a question: it prints
+ *   result-<mtime> <settled|question> <resultPath> orch_report <summary|question> <outcome>
+ * (a worker that called orch_report ends its run on that tool call, so there may be no
+ * final message at all). Otherwise, on a turn end it saves the final message to
+ * <outDir>/<task>-turn-<id>.md (once per turn) and prints
+ *   <id> turn_ended <savedFile|-> <stopReason> <excerpt> <outcome|none>
+ * Six tab-separated, never-empty fields; nothing when there is neither. It always exits 0:
+ * a reading problem is "nothing seen", which the relay's idle watchdog still covers.
  */
-function main([sessionFile, armedAt, marker, outDir, task]) {
+function main([sessionFile, armedAt, resultPath, outDir, task]) {
+  const armedAtMs = Number(armedAt);
+  const fresh = freshResult(resultPath, armedAtMs);
+  const status = resultStatus(fresh?.result);
+  if (status !== "turn_ended") {
+    const said = status === "question" ? fresh.result.reason : fresh.result.summary;
+    const fields = [`result-${Math.round(fresh.mtimeMs)}`, status, resultPath, "orch_report", String(said ?? "").slice(0, EXCERPT_CHARS), fresh.result.outcome];
+    process.stdout.write(`${fields.map(field).join("\t")}\n`);
+    return;
+  }
   let end;
   try {
-    end = lastTurnEnd(readSessionTail(sessionFile), Number(armedAt));
+    end = lastTurnEnd(readSessionTail(sessionFile), armedAtMs);
   } catch {
     return;
   }
@@ -179,7 +206,7 @@ function main([sessionFile, armedAt, marker, outDir, task]) {
     saved = "-";
     process.stderr.write(`session-turn: could not save the final message: ${error?.message ?? error}\n`);
   }
-  const fields = [id, classifyTurn(end.text, marker), saved, end.stopReason, end.text.slice(0, EXCERPT_CHARS)];
+  const fields = [id, "turn_ended", saved, end.stopReason, end.text.slice(0, EXCERPT_CHARS), fresh?.result.outcome ?? "none"];
   process.stdout.write(`${fields.map(field).join("\t")}\n`);
 }
 

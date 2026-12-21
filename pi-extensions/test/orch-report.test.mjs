@@ -33,10 +33,10 @@ describe("resultPathFor", () => {
 describe("OUTCOMES", () => {
   test("names the outcomes each kind may report", () => {
     assert.deepEqual(KINDS, ["implementation", "review", "readback", "other"]);
-    assert.deepEqual(OUTCOMES.implementation, ["ready", "blocked", "brief_rejected"]);
-    assert.deepEqual(OUTCOMES.review, ["pass", "fail", "insufficient"]);
-    assert.deepEqual(OUTCOMES.readback, ["match", "mismatch", "insufficient"]);
-    assert.deepEqual(OUTCOMES.other, ["done", "blocked"]);
+    assert.deepEqual(OUTCOMES.implementation, ["ready", "blocked", "brief_rejected", "question"]);
+    assert.deepEqual(OUTCOMES.review, ["pass", "fail", "insufficient", "question"]);
+    assert.deepEqual(OUTCOMES.readback, ["match", "mismatch", "insufficient", "question"]);
+    assert.deepEqual(OUTCOMES.other, ["done", "blocked", "question"]);
   });
 });
 
@@ -99,6 +99,13 @@ describe("checkReport", () => {
 
   test("insufficient needs a reason", () => {
     assert.match(checkReport("readback", { outcome: "insufficient", summary: "" }, facts()).problem, /reason/);
+  });
+
+  test("any kind may ask a question, before any report exists", () => {
+    assert.match(checkReport("implementation", { outcome: "question", summary: "" }, facts()).problem, /the question, in reason/);
+    const r = checkReport("implementation", { outcome: "question", reason: "Which API version?", summary: "" }, facts({ reportExists: false, clean: false }));
+    assert.equal(r.ok, true);
+    assert.equal(r.result.reason, "Which API version?");
   });
 
   test("an unknown kind is refused", () => {
