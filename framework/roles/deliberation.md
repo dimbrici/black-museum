@@ -20,6 +20,6 @@ The Decision Maker is strictly repository read-only, has no human contact, never
 
 Role and scope authority are model-independent and never refuse work on routing, model, provider, or family grounds.
 
-## Markers
+## Reporting
 
-Decision Maker handoffs use `DECISION_ARTIFACT_READY: <ID> ARTIFACT=<path>`, per `.planning/orch/skills/settle-question/SKILL.md` (Markers).
+Write the decision artifact at the brief's report path and finish by calling `orch_report` (`done`, `blocked` with `reason`, or `question` with `reason`), per `.planning/orch/skills/settle-question/SKILL.md` (Reporting).

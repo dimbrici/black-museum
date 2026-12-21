@@ -10,13 +10,11 @@ Rerun the package checks yourself, with cache writing suppressed or on a copy, a
 
 Write {{report}} with: the reviewed commit (from your own `git rev-parse`), the checks you ran and their results, then either `OK` or each finding with its row, its reproduction and the smallest fix. Nothing else.
 
-## Markers
+## Finishing
 
-The findings file ends with exactly one of these, and so does the first line of your final message:
+Write {{report}} first, then call `orch_report` as your last action. The Orchestrator only learns your verdict from that tool — there is no marker line to type.
 
-```text
-REVIEW_COMPLETE: {{id}} RESULT=<PASS|FAIL> REPORT={{report}}
-REVIEW_INSUFFICIENT: {{id}} REQUIRED_CAPABILITY=<capability> REASON=<reason> REPORT={{report}}
-```
-
-PASS when the file says `OK`; FAIL when it holds at least one finding. `REVIEW_INSUFFICIENT` marks a capability gap the work itself shows, never a refusal on routing or model grounds. If you are blocked or have a question, end the turn with a final message that says so; never stop silently.
+- `outcome: "pass"` — when the file says `OK`.
+- `outcome: "fail"` — when the file holds at least one finding.
+- `outcome: "insufficient"` with `reason` — for a capability gap the work itself shows, never a refusal on routing or model grounds.
+- `outcome: "question"` with `reason` (the question itself) — when you need clarification before finishing (no report file needed yet; wait for the Orchestrator's answer, then finish with `orch_report`).

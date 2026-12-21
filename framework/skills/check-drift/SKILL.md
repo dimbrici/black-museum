@@ -30,12 +30,6 @@ Write the report at the path in your brief. It starts with the drift id, the com
 
 Keep each row short. A row the human cannot decide from the report alone is not finished.
 
-## Marker
+## Finishing
 
-The report ends with this line, and so does the first line of your final message:
-
-```text
-DRIFT_REPORT_READY: <drift-id> ROWS=<number of mismatch rows> REPORT=<path>
-```
-
-If you are blocked or have a question, end the turn with a final message that says so; never stop silently.
+Write the drift report at the path in your brief, then call `orch_report` (`done`, `blocked` with `reason`, or `question` with `reason`) with a short summary naming the drift id and mismatch count.
