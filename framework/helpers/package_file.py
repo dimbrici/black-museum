@@ -212,9 +212,10 @@ def _glob_regex(pattern):
     return re.compile("".join(out) + r"\Z", re.DOTALL)
 
 
-# Ledger and package files sit under .planning/ and may be uncommitted; they never make
-# a tree count as dirty.
-STATUS_PATHSPEC = ("--", ".", ":(exclude).planning")
+# Ledger and package files sit under .planning/ and may be uncommitted, and running Python
+# checks leaves __pycache__ folders behind; neither ever makes a tree count as dirty.
+# The orch_report tool holds the same list for the worker's own check.
+STATUS_PATHSPEC = ("--", ".", ":(exclude).planning", ":(exclude,glob)**/__pycache__/**")
 
 def owns(owned_paths, relpath):
     for entry in owned_paths:

@@ -36,6 +36,12 @@ export const OPEN_OUTCOMES = Object.freeze(["question", "no_report"]);
 
 const MIN_SHA = 7;
 
+/**
+ * What a clean worktree ignores: the ledger, and the folders Python checks leave behind.
+ * framework/helpers/package_file.py holds the same list for the handoff check and the merge.
+ */
+export const STATUS_PATHSPEC = Object.freeze(["--", ".", ":(exclude).planning", ":(exclude,glob)**/__pycache__/**"]);
+
 /** The message the settle hook adds once when a worker tries to stop without a result. */
 export const NUDGE =
   "You stopped without calling orch_report. The Orchestrator only learns that you finished from that tool. " +

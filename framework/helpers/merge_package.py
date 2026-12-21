@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Merge an accepted package branch into its base, with every precondition checked.
 
-    merge_package.py <repo> <ID> [--dry-run]
+    merge_package.py <repo> <ID> [--dry-run | --status]
+
+--status changes nothing: it prints what steps 2 and 3 below would read, as one JSON object
+(state, authorized, scope, head, handoff, review, route, reason, report), for orch_finish.
 
 Run in the main tree. Steps, stopping at the first failure:
   1. load .planning/ledger/<ID>.package.yaml
@@ -22,6 +25,7 @@ authorized or a precondition failed, 4 conflict, 5 regression after merge.
 Never pushes, resets or deletes branches.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -31,7 +35,7 @@ import checks_record
 import choose_route
 import package_file
 
-USAGE = "usage: merge_package.py <repo> <ID> [--dry-run]"
+USAGE = "usage: merge_package.py <repo> <ID> [--dry-run | --status]"
 STATES = ["PLANNING", "READY", "AUTHORIZED", "IMPLEMENTING", "READY_FOR_REVIEW", "REVIEWING", "ACCEPTED", "AWAITING_INTEGRATION", "INTEGRATED", "BLOCKED", "ESCALATED"]
 MERGEABLE = ("ACCEPTED", "AWAITING_INTEGRATION")
 
@@ -63,13 +67,17 @@ def state_of(heading):
     return None
 
 
+def ledger_path(repo, pkg):
+    return os.path.join(repo, ".planning", "ledger", f"{pkg['id']}.md")
+
+
 def ledger_state_and_auth(repo, pkg):
-    path = os.path.join(repo, ".planning", "ledger", f"{pkg['id']}.md")
+    """The last recorded state, whether this merge is authorized, and the scope line that says so."""
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(ledger_path(repo, pkg), encoding="utf-8") as fh:
             secs = sections(fh.read())
     except OSError:
-        fail(3, f"not authorized: no ledger file {path}")
+        secs = []
     state = None
     for heading, _ in secs:
         s = state_of(heading)
@@ -83,6 +91,34 @@ def ledger_state_and_auth(repo, pkg):
     return state, authorized, scope
 
 
+def route_of(repo, pkg):
+    models = os.path.join(repo, ".planning", "orch", "roles", "models.yaml")
+    choose_route.load_models(models)
+    return choose_route.choose(pkg, repo)
+
+
+def status(repo, pkg):
+    """What the merge would find in the ledger and the check records. Changes nothing."""
+    state, authorized, scope = ledger_state_and_auth(repo, pkg)
+    head = checks_record.branch_head(repo, pkg["branch"])
+    review = checks_record.current(repo, pkg["id"], "review", head) if head else None
+    try:
+        route, reason = route_of(repo, pkg)
+    except choose_route.RouteError as exc:
+        route, reason = None, str(exc)
+    return {
+        "state": state,
+        "authorized": authorized,
+        "scope": scope.removeprefix("scope: "),
+        "head": head,
+        "handoff": bool(head and checks_record.current(repo, pkg["id"], "handoff", head)),
+        "review": review.get("result") if review else None,
+        "route": route,
+        "reason": reason,
+        "report": pkg["report"],
+    }
+
+
 def gate(repo, pkg):
     """Refuse unless the checks themselves recorded a pass at the branch head: the handoff
     check always, and a PASS review when the route has a reviewer. Returns a problem or None."""
@@ -92,17 +128,15 @@ def gate(repo, pkg):
     if not checks_record.current(repo, pkg["id"], "handoff", head):
         return (f"no handoff check recorded at {pkg['branch']} head {head[:7]}: "
                 "run orch_check_handoff and get 'ready' (a later commit makes the record stale)")
-    models = os.path.join(repo, ".planning", "orch", "roles", "models.yaml")
     try:
-        choose_route.load_models(models)
-        route, reason = choose_route.choose(pkg, repo)
+        route, reason = route_of(repo, pkg)
     except choose_route.RouteError as exc:
         return f"cannot tell the route, so cannot tell whether a review is needed: {exc}"
     if route != "low-risk":
         review = checks_record.current(repo, pkg["id"], "review", head)
         if not review or review.get("result") != "PASS":
             return (f"route is {route} ({reason}) and no PASS review is recorded at head {head[:7]}: "
-                    "dispatch a reviewer and run orch_check_review with its review file")
+                    "dispatch a reviewer, then run orch_finish")
     return None
 
 
@@ -126,7 +160,7 @@ def run_checks(repo, checks):
 def main(argv):
     flags = {a for a in argv if a.startswith("--")}
     pos = [a for a in argv if not a.startswith("--")]
-    if len(pos) != 2 or flags - {"--dry-run"}:
+    if len(pos) != 2 or flags - {"--dry-run", "--status"} or len(flags) > 1:
         sys.stderr.write(USAGE + "\n")
         return 2
     repo, pkg_id, dry = os.path.abspath(pos[0]), pos[1], "--dry-run" in flags
@@ -136,8 +170,13 @@ def main(argv):
         for p in exc.problems:
             sys.stderr.write(f"merge_package: {p}\n")
         return 2
+    if "--status" in flags:
+        print(json.dumps(status(repo, pkg)))
+        return 0
     base, branch = pkg["base"], pkg["branch"]
 
+    if not os.path.isfile(ledger_path(repo, pkg)):
+        fail(3, f"not authorized: no ledger file {ledger_path(repo, pkg)}")
     state, authorized, scope = ledger_state_and_auth(repo, pkg)
     if state == "INTEGRATED":
         print(f"merge_package: {pkg_id} already integrated")

@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import sys
@@ -312,3 +313,59 @@ def test_unknown_route_refuses(env):
 def test_dry_run_checks_the_gate_too(env):
     os.remove(checks_record.path(env.repo, "T1"))
     assert env.run_merge("--dry-run").returncode == 3
+
+
+CACHE = "mkdir -p tests/__pycache__ && touch tests/__pycache__/a.pyc"
+
+
+def test_python_cache_left_by_the_checks_does_not_block_the_merge(env):
+    env.write_pkg(checks=f'["{CACHE}"]')
+    res = env.run_merge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "__pycache__" not in git(env.repo, "ls-files").stdout
+
+
+def test_python_cache_already_in_the_main_tree_does_not_block_the_merge(env):
+    write(os.path.join(env.repo, "src", "__pycache__", "a.pyc"), "x")
+    assert env.run_merge().returncode == 0
+
+
+def status_of(env):
+    res = env.run_merge("--status")
+    assert res.returncode == 0, res.stdout + res.stderr
+    return json.loads(res.stdout)
+
+
+def test_status_reports_what_the_merge_would_check_and_changes_nothing(env):
+    before = env.head()
+    got = status_of(env)
+    assert got == {
+        "state": "ACCEPTED",
+        "authorized": True,
+        "scope": "pkg/T1 -> main",
+        "head": checks_record.branch_head(env.repo, "pkg/T1"),
+        "handoff": True,
+        "review": None,
+        "route": "low-risk",
+        "reason": got["reason"],
+        "report": env.report,
+    }
+    assert env.head() == before
+
+
+def test_status_of_a_package_without_a_ledger_file_or_records(env):
+    os.remove(os.path.join(env.repo, ".planning", "ledger", "T1.md"))
+    os.remove(checks_record.path(env.repo, "T1"))
+    got = status_of(env)
+    assert (got["state"], got["authorized"], got["handoff"]) == (None, False, False)
+
+
+def test_status_ignores_a_review_of_an_older_commit(env):
+    env.record("review")
+    assert status_of(env)["review"] == "PASS"
+    git(env.repo, "checkout", "-q", "pkg/T1")
+    write(os.path.join(env.repo, "src", "a.py"), "x = 2\n")
+    commit_all(env.repo)
+    git(env.repo, "checkout", "-q", "main")
+    got = status_of(env)
+    assert (got["handoff"], got["review"]) == (False, None)

@@ -249,12 +249,14 @@ describe("orch-report.ts entry", () => {
     assert.equal(await pi.handlers.agent_before_settle({ entries: [] }, { cwd: dir }), undefined);
   });
 
-  test("uncommitted .planning files do not block a ready implementation", async (t) => {
+  test("uncommitted .planning files and Python cache folders do not block a ready implementation", async (t) => {
     const register = await load();
     if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
     const { dir, head } = repo();
     mkdirSync(join(dir, ".planning", "ledger"), { recursive: true });
     writeFileSync(join(dir, ".planning", "ledger", "T1.md"), "# ledger\n", "utf8");
+    mkdirSync(join(dir, "tests", "__pycache__"), { recursive: true });
+    writeFileSync(join(dir, "tests", "__pycache__", "a.pyc"), "x", "utf8");
     const report = join(dir, ".planning", "T1-report.md");
     writeFileSync(report, "# report", "utf8");
     const pi = fakePi({ "orch-result": resultPathFor(report), "orch-kind": "implementation" });
