@@ -6,7 +6,7 @@
 export const BUILT_ROLES = ["implementation", "reviewer"];
 
 /**
- * @param {{role: string, package?: string, briefPath?: string, reportPath: string,
+ * @param {{role: string, package?: string, briefPath?: string, reportPath: string, marker?: string,
  *          fixCycle?: number, findings?: string, readback?: boolean}} p
  * @returns {{error: string} | {build: false} | {build: true, out: string, args: string[]}}
  */
@@ -17,6 +17,7 @@ export function briefPlan(p) {
       return { error: `refused: fixCycle, findings and readback are only for built briefs (${BUILT_ROLES.join(", ")})` };
     }
     if (!p.briefPath) return { error: `refused: role ${p.role} needs briefPath` };
+    if (!p.marker?.trim()) return { error: `refused: role ${p.role} needs marker, the exact marker its brief asks for` };
     return { build: false };
   }
   if (p.readback && p.role !== "reviewer") return { error: "refused: readback is a reviewer dispatch" };

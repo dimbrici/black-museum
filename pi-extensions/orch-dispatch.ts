@@ -467,7 +467,7 @@ export default function (pi: ExtensionAPI) {
     promptSnippet: "Start a worker on its role's assigned model and arm a completion relay",
     promptGuidelines: [
       "Use orch_dispatch instead of hand-typing 'herdr agent start' so the worker always runs the model its role is assigned; never pass a model yourself.",
-      "Give orch_dispatch a role, an agent name, the report path plus settle marker the relay should watch, and either a package id (implementation and reviewer: the brief is built from the package file) or a brief file path (other roles).",
+      "Give orch_dispatch a role, an agent name, the report path, and either a package id (implementation and reviewer: the brief and its marker come from the package file) or a brief file path plus the marker that brief asks for (other roles).",
       "A relay only reports; use orch_status to read a worker's real state and model, and orch_stop to retire it.",
     ],
     parameters: Type.Object({
@@ -480,7 +480,12 @@ export default function (pi: ExtensionAPI) {
         }),
       ),
       reportPath: Type.String({ description: "Report the relay waits for" }),
-      marker: Type.String({ description: "Marker string that must appear in that report" }),
+      marker: Type.Optional(
+        Type.String({
+          description:
+            "Only for roles other than implementation and reviewer: the exact marker the brief asks the worker to end with. An implementation or review brief brings its own marker, so leave it out there.",
+        }),
+      ),
       relayTask: Type.String({ description: "Relay TASK name, e.g. T9-B-R2-REVIEW" }),
       allowUnmatchedBrief: Type.Optional(
         Type.Boolean({
@@ -544,19 +549,25 @@ export default function (pi: ExtensionAPI) {
       let skills: string[];
       let briefPath: string;
       let deliveryRoute: string | undefined;
+      let marker: string;
       if (plan.build) {
         // Implementation and review briefs are built from the package file and the
-        // deliver-task fragments; the build also picks the skills to attach.
+        // deliver-task fragments; the build also picks the skills to attach and names the
+        // marker, copied from the text the worker reads. A marker argument is ignored here.
         const built = await runHelper(ctx, BUILD_BRIEF_RELATIVE, plan.args);
         if (built.code !== 0) throw new Error(`refused: ${(built.stderr || built.stdout).trim() || "brief build failed"}`);
         const result = asJson(built.stdout);
-        if (!result?.brief || !Array.isArray(result.skills)) throw new Error(`build_brief gave no brief: ${built.stdout.trim()}`);
+        if (!result?.brief || !result.marker || !Array.isArray(result.skills)) {
+          throw new Error(`build_brief gave no brief or marker: ${built.stdout.trim()}`);
+        }
         briefPath = result.brief;
         skills = result.skills;
         deliveryRoute = typeof result.route === "string" ? result.route : undefined;
+        marker = result.marker;
       } else {
         briefPath = absolute(cwd, params.briefPath!);
         skills = await skillsFor(pi, cwd, params.role);
+        marker = params.marker!;
       }
       await assertProviderReady(pi, route.provider, route.model);
 
@@ -599,13 +610,13 @@ export default function (pi: ExtensionAPI) {
               "(briefMismatch missing). Run /reload and dispatch again."
           );
         }
-        const mismatches = briefMismatch(brief, params.reportPath, reportPath, params.marker);
+        const mismatches = briefMismatch(brief, params.reportPath, reportPath, marker);
         if (mismatches.length > 0) {
           const echoed = mismatches
             .map((what) =>
               what === "reportPath"
                 ? `reportPath (given ${JSON.stringify(params.reportPath)}, normalised ${JSON.stringify(reportPath)})`
-                : `marker ${JSON.stringify(params.marker)}`,
+                : `marker ${JSON.stringify(marker)}`,
             )
             .join(" and ");
           throw new Error(
@@ -709,7 +720,7 @@ export default function (pi: ExtensionAPI) {
           agent: params.agent,
           task: params.relayTask,
           report: reportPath,
-          marker: params.marker,
+          marker,
           tskId: params.tskId ?? "",
           relayLib: join(cwd, RELAY_LIB_RELATIVE),
           stamp,
@@ -774,7 +785,7 @@ export default function (pi: ExtensionAPI) {
       const lines = [
         `dispatched ${params.agent} role=${params.role} model=${route.provider}/${route.model} (${modelOk}) ` +
           `${deliveryRoute ? `route=${deliveryRoute} (record it in the ledger) ` : ""}pane=${pane}${tab ? ` tab=${tab}` : ""} state=${state}`,
-        `brief ${briefPath} (${briefBytes} bytes); relay ${scriptPath}; it settles when its final message starts with ${JSON.stringify(params.marker)}, else the relay reports turn_ended`,
+        `brief ${briefPath} (${briefBytes} bytes); relay ${scriptPath}; it settles when its final message starts with ${JSON.stringify(marker)}, else the relay reports turn_ended`,
       ];
       if (promptNote) lines.push(`WARNING: prompt rejected: ${promptNote}`);
       if (retried) lines.push("note: the prompt was resubmitted once");
@@ -802,7 +813,7 @@ export default function (pi: ExtensionAPI) {
           tab: tab ?? null,
           briefPath,
           reportPath,
-          marker: params.marker,
+          marker,
           relayScript: scriptPath,
           relayTask: params.relayTask,
           promptAccepted: submitted.code === 0,

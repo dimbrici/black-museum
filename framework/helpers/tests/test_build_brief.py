@@ -12,15 +12,15 @@ sys.path.insert(0, HELPERS_DIR)
 import checks_record
 
 FRAGMENTS = {
-    "implementation.md": "EXEC {{id}} report={{report}}\n",
+    "implementation.md": "EXEC {{id}} report={{report}}\n- `IMPLEMENTATION_READY_FOR_REVIEW: {{id}} REPORT={{report}}` when done.\n",
     "implementation-fix.md": "FIX cycle {{fix_cycle}} findings={{findings}}\n",
-    "review-checked.md": "CHECKED {{id}} write={{report}}\n",
-    "review.md": "REVIEW {{id}} write={{report}}\n",
+    "review-checked.md": "CHECKED {{id}} write={{report}}\nREVIEW_COMPLETE: {{id}} RESULT=<PASS|FAIL> REPORT={{report}}\n",
+    "review.md": "REVIEW {{id}} write={{report}}\nREVIEW_COMPLETE: {{id}} RESULT=<PASS|FAIL> REPORT={{report}}\n",
     "review-full.md": "FULL review of {{id}}\n",
     "review-recheck.md": "RE-REVIEW {{id}} from {{findings}}\n",
     "implementation-refactor.md": "REFACTOR-IMPL {{id}}\n",
     "review-refactor.md": "REFACTOR-REVIEW {{id}}\n",
-    "readback.md": "READBACK {{id}} to={{report}}\n",
+    "readback.md": "READBACK {{id}} to={{report}}\nREADBACK_COMPLETE: {{id}} RESULT=<MATCH|MISMATCH> REPORT={{report}}\n",
 }
 SKILL_TMPL = "---\nname: {id}\nmetadata:\n  scope: {scope}\n---\n\n# {id}\n\nbody of {id}\n"
 GAMMA = """---
@@ -214,6 +214,32 @@ def test_implementation_brief(env):
     assert info["bytes"] == len(text.encode())
     want = [os.path.join(env.skills, s, "SKILL.md") for s in ("alpha", "beta")]
     assert info["skills"] == want
+
+
+def test_marker_comes_from_the_fragment(env):
+    """The caller never types the marker: it is the brief's own line up to the verdict."""
+    review = os.path.join(env.tmp, "T1-review.md")
+    text, info = env.ok("implementation")
+    assert info["marker"] == f"IMPLEMENTATION_READY_FOR_REVIEW: T1 REPORT={env.report}"
+    assert info["marker"] in text
+    for risk in (MEDIUM, HIGH):
+        env.pkg(env.report, **risk)
+        text, info = env.ok("reviewer", report=review)
+        assert info["marker"] == "REVIEW_COMPLETE: T1 RESULT="
+        assert info["marker"] in text
+    _, info = env.ok("reviewer", "--readback", report=review)
+    assert info["marker"] == "READBACK_COMPLETE: T1 RESULT="
+
+
+def test_marker_is_not_read_from_package_text(env):
+    env.pkg(env.report, **{"do the thing": "quote IMPLEMENTATION_READY_FOR_REVIEW: T1 REPORT=wrong"})
+    _, info = env.ok("implementation")
+    assert info["marker"].endswith(f"REPORT={env.report}")
+
+
+def test_fragment_without_marker_refused(env):
+    write(os.path.join(env.skills, "deliver-task", "fragments", "implementation.md"), "EXEC {{id}}\n")
+    env.refused("implementation", expect="no IMPLEMENTATION_READY_FOR_REVIEW marker line for T1")
 
 
 def test_optional_header_parts(env):

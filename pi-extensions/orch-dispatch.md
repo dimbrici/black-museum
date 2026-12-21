@@ -117,9 +117,9 @@ session's cwd.
 | `fixCycle` | — | — | Implementation only: fix cycle 1–3. Needs `findings`. |
 | `findings` | — | — | Recorded findings path, for a fix cycle or a re-review. |
 | `readback` | — | `false` | Reviewer only, high-risk route: the read-back of the plan before implementation. A high-risk implementation dispatch is refused until the plan check passes and the ledger's last `## Plan checked` section says `result: match`. |
-| `briefPath` | other roles | — | Path to the brief file whose **contents** are submitted. Refused for implementation and reviewer, whose brief is built. |
+| `briefPath` | other roles | — | Path to the brief file whose **contents** are submitted. Refused for implementation and reviewer, whose brief is built. Needs `marker`. |
 | `reportPath` | ✅ | — | The report the relay waits for. Must sit under the repo, its `<repo>.worktrees` folder, or this lane's state folder; any other place (another project's lane under `/tmp/orch`) is refused. |
-| `marker` | ✅ | — | Marker string that must appear in that report. |
+| `marker` | other roles | — | The exact marker the brief asks the worker to end with. Leave it out for implementation and reviewer: `build_brief.py` returns the marker, copied from the brief up to the part the worker fills in (`REVIEW_COMPLETE: T1 RESULT=`), and a typed one is ignored. |
 | `relayTask` | ✅ | — | Relay TASK name, e.g. `T9-B-R2-REVIEW`. Must be unique per dispatch. |
 | `tskId` | — | `""` | Board task id carried in the `RELAY_EVENT`. |
 | `pane` | — | — | Existing shell pane. Omit to create a tab. |
@@ -224,6 +224,7 @@ the point of reading the model back at all. Never a prefix, never a substring.
 | `tabLabel ... must follow '<task> - <description>'` | `tabLabel` does not follow `<task> - <description>` |
 | `routing file not found` / `routing lookup not found` / `skill resolver not found` | `.planning/orch/roles/` incomplete |
 | `provider '<p>' is not ready` | `pi auth check` did not say `ready`. **No substitution is made.** |
+| `role ... needs briefPath` / `role ... needs marker` | a role with a hand-written brief must name both |
 | `brief not found` | bad `briefPath` |
 | `brief is N bytes (limit 100000)` | prompt the agent with the path instead |
 | `the brief ... does not literally contain reportPath ... and marker` | P1 single-sourcing check |
@@ -474,9 +475,10 @@ sequenceDiagram
   participant R as Relay detached bash
   participant I as Relay inbox
 
-  O->>D: role, agent, briefPath, reportPath, marker, relayTask
+  O->>D: role, agent, reportPath, relayTask, package (or briefPath + marker)
   D->>D: orchestratorOnly guard
   D->>D: routing_lookup.py → provider/model/thinking
+  D->>D: build_brief.py → brief + marker (implementation, reviewer)
   D->>D: pi auth check --provider
   D->>D: briefMismatch(brief, reportPath, marker)
   D->>H: tab create (or reuse pane)

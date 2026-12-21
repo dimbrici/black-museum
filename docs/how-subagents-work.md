@@ -39,7 +39,7 @@ sequenceDiagram
   participant R as Relay
   participant I as Inbox
 
-  O->>D: orch_dispatch(agent, brief, marker, reportPath, ...)
+  O->>D: orch_dispatch(agent, package or brief + marker, reportPath, ...)
   D->>W: herdr agent start (model from routing)
   D->>D: write <task>.armed, note armedAt, render relay
   D->>W: herdr agent prompt <brief>

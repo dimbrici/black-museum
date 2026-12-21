@@ -7,6 +7,7 @@ import { describe, test } from "node:test";
 import { briefPlan } from "../lib/built-brief.mjs";
 
 const base = { reportPath: ".planning/reports/P1.md" };
+const handWritten = { ...base, briefPath: "b.md", marker: "DONE: P1" };
 
 describe("briefPlan", () => {
   test("implementation builds beside the report", () => {
@@ -60,8 +61,20 @@ describe("briefPlan", () => {
   });
 
   test("other roles keep a hand-written brief and take no build options", () => {
-    assert.deepEqual(briefPlan({ ...base, role: "planning", briefPath: "b.md" }), { build: false });
+    assert.deepEqual(briefPlan({ ...handWritten, role: "planning" }), { build: false });
     assert.match(briefPlan({ ...base, role: "planning" }).error, /needs briefPath/);
     assert.match(briefPlan({ ...base, role: "planning", briefPath: "b.md", fixCycle: 1 }).error, /fixCycle, findings and readback/);
+  });
+
+  test("other roles name the marker their hand-written brief asks for", () => {
+    for (const marker of [undefined, "", "  "]) {
+      assert.match(briefPlan({ ...handWritten, role: "planning", marker }).error, /role planning needs marker/);
+    }
+  });
+
+  test("implementation and reviewer need no marker", () => {
+    for (const role of ["implementation", "reviewer"]) {
+      assert.equal(briefPlan({ ...base, role, package: "P1" }).error, undefined);
+    }
   });
 });
