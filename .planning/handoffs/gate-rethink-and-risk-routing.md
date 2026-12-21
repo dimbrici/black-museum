@@ -17,13 +17,15 @@ Updated 2026-12-21. Branch `feat/correctness-floor-gates` (PR 95).
 ## What we did
 
 ### Gate rethink (approved 2026-12-15, "Adopt as proposed")
-- Proposal doc: https://claude.ai/artifact/FvD6LFQWpf8JhxSZu3G2nZ
+
+- Proposal doc: <https://claude.ai/artifact/FvD6LFQWpf8JhxSZu3G2nZ>
 - Decided: one correctness floor on all routes (battery passes, no test weakened,
   `regression_test` fails before and passes after, owned paths only, no secret added).
   CRAP/dup recorded only, and given to Medium/High reviewers as evidence. High adds a held-out
   acceptance test and mutation testing on changed functions as reviewer evidence.
 
-### PR 95, step 1 (open, CI green, not merged): https://github.com/dimbrici/black-museum/pull/95
+### PR 95, step 1 (open, CI green, not merged): <https://github.com/dimbrici/black-museum/pull/95>
+
 - Head `a79a644`, one commit on `39f8f7b` (PR 92). Body: project files
   `correctness-floor-gates/pr-body-v2.md` (pr-authoring format).
 - `orch_check_gates(id)` runs `framework/helpers/check_report.py <repo> <ID> --staged`: the
@@ -37,7 +39,8 @@ Updated 2026-12-21. Branch `feat/correctness-floor-gates` (PR 95).
 - 392 helper tests pass; `make checks` green except zizmor in the cloud.
 
 ### Risk-routing research (2026-12-21, proposal only, no code)
-- Doc: https://claude.ai/artifact/FUSDNfyEGi1jgZnwWs9tTE ("How to choose a change's risk route").
+
+- Doc: <https://claude.ai/artifact/FUSDNfyEGi1jgZnwWs9tTE> ("How to choose a change's risk route").
 - Findings:
   - Studies and production systems split risk into **impact** and **likelihood**.
   - Impact (criticality of what is touched) is a fact, and a path map can set it.
