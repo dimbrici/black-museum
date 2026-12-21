@@ -181,11 +181,9 @@ relay_wake() {  # $1=MESSAGE
 # Orchestrator which board task to update; it makes no claim about WHAT the status
 # should become, because that is a judgement the Orchestrator makes after reading
 # the report.
-relay_fire() {  # $1=TASK $2=AGENT $3=REPORT [extra]
-  local extra="${4:-}"
-  [ -n "$extra" ] && extra=" $extra"
+relay_fire() {  # $1=TASK $2=AGENT $3=REPORT
   relay_wake \
-"RELAY_EVENT: TASK=$1 AGENT=$2 STATUS=settled WAIT_GET=done ARTIFACT_OR_REPORT=$3 TSK_ID=${TSK_ID:-none} ORCHESTRATOR_ACTION=update-tsk-board RELAY_LOG=${RELAY_LOG:-}${extra}"
+"RELAY_EVENT: TASK=$1 AGENT=$2 STATUS=settled WAIT_GET=done ARTIFACT_OR_REPORT=$3 TSK_ID=${TSK_ID:-none} ORCHESTRATOR_ACTION=update-tsk-board RELAY_LOG=${RELAY_LOG:-}"
 }
 
 # One event of a chosen STATUS. ORCHESTRATOR_ACTION=inspect-agent: these events ask
@@ -198,8 +196,8 @@ relay_fire_status() {  # $1=TASK $2=AGENT $3=STATUS $4=WAIT_GET $5=REPORT [extra
 "RELAY_EVENT: TASK=$1 AGENT=$2 STATUS=$3 WAIT_GET=$4 ARTIFACT_OR_REPORT=$5 TSK_ID=${TSK_ID:-none} ORCHESTRATOR_ACTION=inspect-agent RELAY_LOG=${RELAY_LOG:-}${extra}"
 }
 
-relay_settle() {  # $1=TASK $2=AGENT $3=REPORT [extra]
-  relay_fire "$1" "$2" "$3" "${4:-}"
+relay_settle() {  # $1=TASK $2=AGENT $3=REPORT
+  relay_fire "$1" "$2" "$3"
   relay_log "relay event sent (TSK_ID=${TSK_ID:-none})"
 }
 

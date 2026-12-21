@@ -121,7 +121,7 @@ emit() {  # $1=STATUS $2=WAIT_GET $3=REPORT [$4=extra]
   if relay_emit_event "$TASK" "$AGENT" "$1" "$2" "$3" "\${4:-}"; then
     relay_log "$1 event written to the relay inbox"
   elif [ "$1" = settled ]; then
-    relay_settle "$TASK" "$AGENT" "$3" "\${4:-}"
+    relay_settle "$TASK" "$AGENT" "$3"
   else
     relay_fire_status "$TASK" "$AGENT" "$1" "$2" "$3" "\${4:-}"
   fi

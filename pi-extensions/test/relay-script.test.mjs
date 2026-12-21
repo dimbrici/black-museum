@@ -323,7 +323,6 @@ describe("settle branch", () => {
     assert.equal(settled(box.prompts()).length, 1);
     assert.match(settled(box.prompts())[0], /^orchestrator\tRELAY_EVENT: TASK=T9-IMPL AGENT=t9_executor STATUS=settled WAIT_GET=done /);
     assert.match(settled(box.prompts())[0], /TSK_ID=T9 ORCHESTRATOR_ACTION=update-tsk-board/);
-    assert.match(settled(box.prompts())[0], /OUTCOME=ready .*SUMMARY='all checks green'/);
   });
 
   test("a fresh report file or final message alone never settles: only the result file does", async () => {
