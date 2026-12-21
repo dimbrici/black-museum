@@ -467,7 +467,7 @@ export default function (pi: ExtensionAPI) {
     promptSnippet: "Start a worker on its role's assigned model and arm a completion relay",
     promptGuidelines: [
       "Use orch_dispatch instead of hand-typing 'herdr agent start' so the worker always runs the model its role is assigned; never pass a model yourself.",
-      "Give orch_dispatch a role, an agent name, the report path, and either a package id (implementation and reviewer: the brief and its marker come from the package file) or a brief file path plus the marker that brief asks for (other roles).",
+      "Give orch_dispatch a role, an agent name, the report path, and either a package id (implementation and reviewer: the brief is built from the package file and the marker is set for you) or a brief file path plus the marker that brief asks for (other roles).",
       "A relay only reports; use orch_status to read a worker's real state and model, and orch_stop to retire it.",
     ],
     parameters: Type.Object({
@@ -483,7 +483,7 @@ export default function (pi: ExtensionAPI) {
       marker: Type.Optional(
         Type.String({
           description:
-            "Only for roles other than implementation and reviewer: the exact marker the brief asks the worker to end with. An implementation or review brief brings its own marker, so leave it out there.",
+            "Only for roles other than implementation and reviewer: the exact marker the brief asks the worker to end with. For implementation and reviewer it is set for you, so leave it out.",
         }),
       ),
       relayTask: Type.String({ description: "Relay TASK name, e.g. T9-B-R2-REVIEW" }),
@@ -535,6 +535,7 @@ export default function (pi: ExtensionAPI) {
       if (laneProblem) throw new Error(`refused: ${laneProblem}`);
       const plan = briefPlan(params);
       if ("error" in plan) throw new Error(plan.error);
+      const { marker } = plan;
       const route = await routeFor(pi, cwd, params.role);
       // An Executor works in its own worktree on the package branch. Dispatch creates it
       // (the helper is safe to run again, as on a fix cycle) so no worker has to, and the
@@ -549,25 +550,19 @@ export default function (pi: ExtensionAPI) {
       let skills: string[];
       let briefPath: string;
       let deliveryRoute: string | undefined;
-      let marker: string;
       if (plan.build) {
         // Implementation and review briefs are built from the package file and the
-        // deliver-task fragments; the build also picks the skills to attach and names the
-        // marker, copied from the text the worker reads. A marker argument is ignored here.
+        // deliver-task fragments; the build also picks the skills to attach.
         const built = await runHelper(ctx, BUILD_BRIEF_RELATIVE, plan.args);
         if (built.code !== 0) throw new Error(`refused: ${(built.stderr || built.stdout).trim() || "brief build failed"}`);
         const result = asJson(built.stdout);
-        if (!result?.brief || !result.marker || !Array.isArray(result.skills)) {
-          throw new Error(`build_brief gave no brief or marker: ${built.stdout.trim()}`);
-        }
+        if (!result?.brief || !Array.isArray(result.skills)) throw new Error(`build_brief gave no brief: ${built.stdout.trim()}`);
         briefPath = result.brief;
         skills = result.skills;
         deliveryRoute = typeof result.route === "string" ? result.route : undefined;
-        marker = result.marker;
       } else {
         briefPath = absolute(cwd, params.briefPath!);
         skills = await skillsFor(pi, cwd, params.role);
-        marker = params.marker!;
       }
       await assertProviderReady(pi, route.provider, route.model);
 

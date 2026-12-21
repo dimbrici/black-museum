@@ -24,10 +24,9 @@ A package with a `refactor` block adds a Refactor block to the header (metric, d
 measure and golden commands), implementation-refactor.md after implementation.md, and
 review-refactor.md after the review fragments (not for --readback).
 
-Prints {"brief", "bytes", "skills", "route", "marker"} as JSON; the skills are the SKILL.md
-files to attach whole, and the marker is the start of the line that ends the work, copied from
-the fragment up to the part the worker fills in (`REVIEW_COMPLETE: T1 RESULT=`). Relative
---report, --findings and --out paths are resolved against <repo>. Any problem: `build_brief: ...` on stderr, exit 2, nothing written.
+Prints {"brief", "bytes", "skills", "route"} as JSON; the skills are the SKILL.md files to
+attach whole. Relative --report, --findings and --out paths are
+resolved against <repo>. Any problem: `build_brief: ...` on stderr, exit 2, nothing written.
 Defaults: roles dir is this script's directory, skills dir is ../skills.
 """
 
@@ -48,11 +47,6 @@ ROLES = ("implementation", "reviewer")
 FENCE_RE = re.compile(r"^\s*```")
 HEADING_RE = re.compile(r"^(#+)\s+(.*?)\s*$")
 PLACEHOLDER_RE = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
-MARKER_WORDS = {
-    "implementation": "IMPLEMENTATION_READY_FOR_REVIEW",
-    "reviewer": "REVIEW_COMPLETE",
-    "readback": "READBACK_COMPLETE",
-}
 
 
 class Refuse(Exception):
@@ -239,14 +233,6 @@ def fragment_names(args, pkg, route):
     return names + (["review-refactor.md"] if "refactor" in pkg else [])
 
 
-def marker_in(text, word, package_id):
-    """The marker line `text` asks for, cut before the first part the worker fills in (`<...>`)."""
-    m = re.search(rf"{word}: {re.escape(package_id)} [^<`\n]+", text)
-    if not m:
-        raise Refuse(f"the fragments hold no {word} marker line for {package_id}")
-    return m.group(0).rstrip()
-
-
 def build(args):
     if args.role not in ROLES:
         raise Refuse(f"role must be one of {', '.join(ROLES)}, got {args.role!r}")
@@ -272,13 +258,12 @@ def build(args):
 
     values = {"id": pkg["id"], "report": args.report, "findings": args.findings,
               "fix_cycle": None if args.fix is None else str(args.fix)}
-    fragments = [fragment(args.skills_dir, n, values) for n in fragment_names(args, pkg, route)]
-    marker = marker_in("\n".join(fragments), MARKER_WORDS["readback" if args.readback else args.role], pkg["id"])
-    parts = [header(pkg, args.role, f"{route} ({reason})", args.readback), *fragments]
+    parts = [header(pkg, args.role, f"{route} ({reason})", args.readback)]
+    parts += [fragment(args.skills_dir, n, values) for n in fragment_names(args, pkg, route)]
     for skill_id, heading in [] if args.readback else brief_sections(card_path):
         path, text = skill_text(args.skills_dir, skill_id)
         parts.append(f"<!-- from {skill_id} SKILL.md -->\n" + copy_section(text, heading, path))
-    return "\n\n".join(parts) + "\n", [os.path.abspath(p) for p in skills], route, marker
+    return "\n\n".join(parts) + "\n", [os.path.abspath(p) for p in skills], route
 
 
 def main(argv):
@@ -295,7 +280,7 @@ def main(argv):
     ap.add_argument("--skills-dir", default=os.path.join(HERE, "..", "skills"))
     args = ap.parse_args(argv)
     try:
-        brief, skills, route, marker = build(args)
+        brief, skills, route = build(args)
         out = os.path.abspath(os.path.join(args.repo, args.out))
         os.makedirs(os.path.dirname(out), exist_ok=True)
         with open(out, "w", encoding="utf-8") as fh:
@@ -303,7 +288,7 @@ def main(argv):
     except Refuse as exc:
         sys.stderr.write(f"build_brief: {exc}\n")
         return 2
-    print(json.dumps({"brief": out, "bytes": len(brief.encode()), "skills": skills, "route": route, "marker": marker}))
+    print(json.dumps({"brief": out, "bytes": len(brief.encode()), "skills": skills, "route": route}))
     return 0
 
 

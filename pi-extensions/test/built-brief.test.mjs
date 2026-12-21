@@ -2,6 +2,8 @@
 // package file, and the build_brief arguments and output path for them.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 
 import { briefPlan } from "../lib/built-brief.mjs";
@@ -14,6 +16,7 @@ describe("briefPlan", () => {
     const plan = briefPlan({ ...base, role: "implementation", package: "P1" });
     assert.deepEqual(plan, {
       build: true,
+      marker: "IMPLEMENTATION_READY_FOR_REVIEW: P1 REPORT=",
       out: ".planning/reports/P1.brief.md",
       args: ["P1", "implementation", "--report", ".planning/reports/P1.md", "--out", ".planning/reports/P1.brief.md"],
     });
@@ -61,7 +64,7 @@ describe("briefPlan", () => {
   });
 
   test("other roles keep a hand-written brief and take no build options", () => {
-    assert.deepEqual(briefPlan({ ...handWritten, role: "planning" }), { build: false });
+    assert.deepEqual(briefPlan({ ...handWritten, role: "planning" }), { build: false, marker: "DONE: P1" });
     assert.match(briefPlan({ ...base, role: "planning" }).error, /needs briefPath/);
     assert.match(briefPlan({ ...base, role: "planning", briefPath: "b.md", fixCycle: 1 }).error, /fixCycle, findings and readback/);
   });
@@ -72,9 +75,28 @@ describe("briefPlan", () => {
     }
   });
 
-  test("implementation and reviewer need no marker", () => {
-    for (const role of ["implementation", "reviewer"]) {
-      assert.equal(briefPlan({ ...base, role, package: "P1" }).error, undefined);
+  test("a built brief's marker stops before the part the worker fills in, whatever the caller typed", () => {
+    for (const marker of [undefined, "REVIEW_COMPLETE: P1 RESULT=PASS", "nonsense"]) {
+      const plan = (p) => briefPlan({ ...base, package: " P1 ", marker, ...p }).marker;
+      assert.equal(plan({ role: "implementation" }), "IMPLEMENTATION_READY_FOR_REVIEW: P1 REPORT=");
+      assert.equal(plan({ role: "reviewer" }), "REVIEW_COMPLETE: P1 RESULT=");
+      assert.equal(plan({ role: "reviewer", readback: true }), "READBACK_COMPLETE: P1 RESULT=");
+    }
+  });
+
+  // The marker words live here and in the text the worker reads: this keeps the two equal.
+  test("every fragment that can end a brief asks for the marker briefPlan names", () => {
+    const fragments = join(import.meta.dirname, "..", "..", "framework", "skills", "deliver-task", "fragments");
+    const cases = [
+      ["implementation.md", { role: "implementation" }],
+      ["review-checked.md", { role: "reviewer" }],
+      ["review.md", { role: "reviewer" }],
+      ["readback.md", { role: "reviewer", readback: true }],
+    ];
+    for (const [file, p] of cases) {
+      const text = readFileSync(join(fragments, file), "utf8").replaceAll("{{id}}", "P1");
+      const { marker } = briefPlan({ ...base, package: "P1", ...p });
+      assert.ok(text.includes(marker), `${file} does not ask for ${marker}`);
     }
   });
 });
