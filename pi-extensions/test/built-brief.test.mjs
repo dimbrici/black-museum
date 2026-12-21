@@ -2,6 +2,8 @@
 // package file, and the build_brief arguments and output path for them.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 
 import { briefPlan } from "../lib/built-brief.mjs";
@@ -73,5 +75,15 @@ describe("briefPlan", () => {
     assert.equal(kind({ role: "reviewer" }), "review");
     assert.equal(kind({ role: "reviewer", readback: true }), "readback");
     assert.equal(briefPlan({ ...handWritten, role: "research" }).kind, "other");
+  });
+
+  test("every worker fragment names orch_report and carries no old text marker", () => {
+    const dir = join(import.meta.dirname, "..", "..", "framework", "skills", "deliver-task", "fragments");
+    const oldMarker = /\b(IMPLEMENTATION_READY_FOR_REVIEW|IMPLEMENTATION_BLOCKED|BRIEF_REJECTED|REVIEW_COMPLETE|REVIEW_INSUFFICIENT|READBACK_COMPLETE)\b/;
+    for (const name of ["implementation.md", "review.md", "review-checked.md", "review-full.md", "readback.md"]) {
+      const text = readFileSync(join(dir, name), "utf8");
+      assert.match(text, /\borch_report\b/, `${name} must instruct the worker to finish with orch_report`);
+      assert.doesNotMatch(text, oldMarker, `${name} still carries an old text marker`);
+    }
   });
 });
