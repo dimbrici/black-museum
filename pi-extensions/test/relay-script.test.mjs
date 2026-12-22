@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
+  renameSync,
   chmodSync,
   copyFileSync,
   existsSync,
@@ -160,11 +161,14 @@ exit 0
     // in one test always get distinct `result-<mtime>` ids.
     resultTick += 1;
     const payload = { kind: "implementation", outcome: "ready", head_sha: null, reason: null, summary: "all green", by: "orch_report", ...fields };
-    writeFileSync(box.result, `${JSON.stringify(payload)}\n`, "utf8");
+    const temp = `${box.result}.tmp`;
+    writeFileSync(temp, `${JSON.stringify(payload)}\n`, "utf8");
     const stamp = new Date(Date.now() + resultTick * 2000);
     const pad = (n) => String(n).padStart(2, "0");
     const touchTs = `${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}${pad(stamp.getHours())}${pad(stamp.getMinutes())}.${pad(stamp.getSeconds())}`;
-    spawnSync("touch", ["-t", touchTs, box.result]);
+    spawnSync("touch", ["-t", touchTs, temp]);
+    // Moved into place whole, as orch_report does: the relay must never see it with another mtime.
+    renameSync(temp, box.result);
   };
   // Session entries in the shape pi writes; each call appends one.
   let entryCount = 0;
@@ -871,7 +875,12 @@ describe("orch_report result is the completion signal", () => {
           for (const [index, item] of played.entries()) {
             const { status, outcome } = KINDS[item.kind];
             const label = `step ${index} (${item.kind}, stop=${item.stop})`;
+            // The relay must have seen the worker busy first. Otherwise a look it began while the
+            // worker was idle can read this step's files half written and report them twice.
+            const busy = () => relayLog(relayBox).split("state=working").length;
+            const before = busy();
             relayBox.state({ agent_status: "working" });
+            await waitFor(() => busy() > before);
             for (let call = 0; call < item.tools; call += 1) relayBox.toolCall();
             let turnId = null;
             if (status === "turn_ended") {
