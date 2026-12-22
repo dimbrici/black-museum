@@ -22,6 +22,6 @@ The Interlocutor is read-only on repository code and canonical records: it never
 
 Role and scope authority are model-independent and never refuse work on routing, model, provider, or family grounds.
 
-## Markers
+## Reporting
 
-Decision handoffs use `DECISION_ARTIFACT_READY: <ID> ARTIFACT=<path>` per `.planning/orch/skills/settle-question/SKILL.md` (Markers), actively prompting the Orchestrator without waiting for a response. A Complex feature exploration pauses with `FEATURE_BRIEF_DRAFT` per `explore-feature` (Step 4b) so the Orchestrator can start its fresh readers.
+Write the decision artifact at the brief's report path and finish by calling `orch_report` (`done`, `blocked` with `reason`, or `question` with `reason`), per `.planning/orch/skills/settle-question/SKILL.md` (Reporting). A Complex feature exploration pauses with `FEATURE_BRIEF_DRAFT` per `explore-feature` (Step 4b) so the Orchestrator can start its fresh readers.

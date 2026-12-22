@@ -4,8 +4,8 @@ Target size: ~40 lines. The Orchestrator fills each section; anything not listed
 
 ## P1 — Task (what to produce)
 
-- Package/lane id, brief output path, exact end-marker line. The planner puts that marker line first in its final message, followed by a short summary pointing to the brief; if blocked or asking a question, it ends the turn with a final message that says so.
-- Downstream report path (exact, passed verbatim to `orch_dispatch` `reportPath`) + the full outcome-marker set the report must carry.
+- Package/lane id and plan report output path (passed verbatim as `reportPath`). When finished, write the plan report and call `orch_report` (`done`, `blocked` with `reason`, or `question` with `reason`).
+- Downstream report path for each package file (exact, passed verbatim to `orch_dispatch` `reportPath`).
 - One paragraph of intent: what change and why. No implementation instructions.
 
 ## P2 — Evidence pointers (paths only, planner reads them)

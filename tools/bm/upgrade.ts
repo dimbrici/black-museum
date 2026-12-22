@@ -443,6 +443,6 @@ export async function runUpgrade(context: UpgradeContext): Promise<UpgradeRun> {
   context.sink(
     `upgrade: ${plan.direction} complete ${current.version} -> ${formatVersion(verified.version, verified.shortSha)}`,
   );
-  context.sink("note: to update a repository's framework files, run `bm diff` and `bm init` inside it");
+  context.sink("note: the new version set the machine up when it installed; repositories follow it through their links, and `bm check` shows anything left to do");
   return { exitCode: 0, changed: true, previousVersion: current.version, targetVersion: verified.version };
 }

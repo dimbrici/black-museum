@@ -141,7 +141,7 @@ Integration modes: auto records scoped permission beforehand; pending requires a
 
 ### State and verdict
 
-State records progress. PASS and FAIL are review judgments; REVIEW_INSUFFICIENT means judgment is unavailable.
+State records progress. `pass` and `fail` are review judgments; `insufficient` means judgment is unavailable.
 Idle or done means no active agent turn; blocked needs attention; unknown lacks verified state. Settled requirements have no unresolved decisions.
 
 ### Routing and assignment
@@ -162,21 +162,15 @@ Starting assigned work; `orch_dispatch` validates worker/tab naming, checks prov
 
 ### Relay
 
-A watch-only worker observer. A generated relay settles only on a worker's turn end whose final message starts with the dispatched marker. Settlement is not verified completion.
+A watch-only worker observer. A generated relay settles only when the worker's `orch_report` call writes `<report>.result.json` with a terminal outcome. Settlement is not verified completion.
 
 ### Callback
 
-An active decision-side prompt to the registered Orchestrator carrying a handoff marker, submitted without waiting for a response.
+An active prompt to the registered Orchestrator carrying a handoff notice, submitted without waiting for a response (used only when a brief configures a direct callback instead of `orch_report`).
 
-### Marker
+### `orch_report` and worker results
 
-Outcome string triggering full artifact, permission, scope, baseline, and worker-state verification.
-
-### Outcome markers
-
-TASK_CONTRACT_READY signals planning; IMPLEMENTATION_READY_FOR_REVIEW, IMPLEMENTATION_BLOCKED, and BRIEF_REJECTED signal implementation outcomes; REVIEW_COMPLETE and REVIEW_INSUFFICIENT signal review outcomes.
-HANDOFF_FAILED signals terminal safe inability. REPORT and ID in examples identify the report location and assignment.
-DECISION_ARTIFACT_READY, CONFORMANCE_COMPLETE, BATCH_PRESENTED, and EVIDENCE_BRIEF_READY signal decision, conformance, batch presentation, and research handoffs. DRIFT_REPORT_READY signals a finished drift report. FEATURE_BRIEF_DRAFT pauses a Complex feature exploration for fresh readers, which answer with LENS_COMPLETE and BRIEF_READBACK_COMPLETE.
+The tool (`pi-extensions/orch-report.ts`) every orchestrated worker calls to finish its assignment. It validates the outcome for the worker's kind (`ready` / `blocked` / `brief_rejected` for implementation; `pass` / `fail` / `insufficient` for review; `match` / `mismatch` / `insufficient` for read-back; `done` / `blocked` for other roles; `question` for any role) and writes `<report>.result.json`. The relay, `orch_check_handoff`, and `orch_finish` read that file; `no_report` is written by the settle hook if a worker stops without calling the tool. `HANDOFF_FAILED` is the Orchestrator's stop class for terminal safe inability. `FEATURE_BRIEF_DRAFT` pauses a Complex feature exploration for fresh readers.
 
 ### RELAY_EVENT
 
@@ -260,7 +254,7 @@ Paths locate files; directories group files; roots are base directories. Globs m
 
 ### bm, loader, and synchronization
 
-`bm` (`@dimbrici/bm`) is the CLI installer that places and verifies owned framework files in repo mode (`init`, `check`, `diff`), installs into machine home (`install`, with `--allow-extensions-root` for `pi-extensions/`), and upgrades itself (`upgrade`). Pi loads extensions from `~/.pi/agent/extensions/`; editing source files does not update installed copies until re-installed or re-deployed.
+`bm` (`@dimbrici/bm`) is the CLI that sets the machine up (`update`, which npm runs on install: framework, `pi-extensions/`, pi packages, provider overrides), points a repository at that setup with links (`init`, `check`), and upgrades itself (`upgrade`). Pi loads extensions from `~/.pi/agent/extensions/`; editing source files does not update installed copies until re-installed or re-deployed.
 
 ### Golden output and validation battery
 

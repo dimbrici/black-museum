@@ -40,13 +40,13 @@ Workers do not read this skill. `orch_dispatch` builds each implementation and r
 
 **Gate.** Code checks a package file's fields and spec references when it is created and again when a brief is built. The Orchestrator still reads a Planner-authored package's objective and contract rows against the settled spec and passes it or rejects it back with a reason; it never rewrites it. For its own package, the same reading is a self-check before dispatch, not acceptance of the work.
 
-**Defective packages.** A package file is written once, so a deficient one is never patched in place. If the self-check shows the work is not clear and bounded, a Planner trigger holds. A direct package found deficient after dispatch goes to a Planner, who writes a new package id; the Orchestrator records the wrong call to skip the Planner in the ledger. An Executor's `BRIEF_REJECTED`, a Reviewer finding traced to the contract, or the Orchestrator's own discovery can each start this path. Unresolved design returns to the decision workflow, and a contract defect never enters a correction cycle.
+**Defective packages.** A package file is written once, so a deficient one is never patched in place. If the self-check shows the work is not clear and bounded, a Planner trigger holds. A direct package found deficient after dispatch goes to a Planner, who writes a new package id; the Orchestrator records the wrong call to skip the Planner in the ledger. An Executor's `brief_rejected` result, a Reviewer finding traced to the contract, or the Orchestrator's own discovery can each start this path. Unresolved design returns to the decision workflow, and a contract defect never enters a correction cycle.
 
 **Corrections.** A fix cycle is dispatched with the same package, the cycle number and the recorded findings: the built brief adds `fragments/implementation-fix.md` with the findings path, and nothing else. A re-review is built the same way with the findings path, which adds `fragments/review-recheck.md`. Human authorization boundaries, independent review and, for HIGH-risk work, family separation at dispatch are unchanged.
 
 **Never in a package file:** routing, model, provider or family content; hand-typed commit hashes (the reviewer captures the commit itself, and a mismatch with the report is baseline drift); verdict language or expected findings; refusal authority on routing grounds; anything that overrides executor worktree isolation or reviewer read-only.
 
-Briefs stay concise: commands may be chosen within the authorized scope and recorded in the report; architecture is settled by the human-facing workflow. Before dispatch, the Orchestrator verifies baseline, scope, authorization, risk route, acceptance criteria, and provider readiness (Routing in the main document). `orch_dispatch` takes the package id for every implementation and review dispatch; for a review for HIGH-risk work it refuses a reviewer route of the same model family as the implementation route, and it records the tree for `orch_check_review` (Review). Before a review is dispatched, `orch_check_handoff` must say ready (with `reReview` in a correction cycle). It checks the marker, the head commit named in the report, a clean worktree, an idle or gone executor, a claim per contract row, the spec coverage (below), that no test was weakened (Fix), that each `regression_test` fails on the base and passes on the branch, for a refactor package that behaviour and metric hold against the base (Refactor packages), that only owned paths changed, and that no secret was added. Two things stay with the Orchestrator: the report raises no open contract doubt, and no revision cycle is running in that worktree.
+Briefs stay concise: commands may be chosen within the authorized scope and recorded in the report; architecture is settled by the human-facing workflow. Before dispatch, the Orchestrator verifies baseline, scope, authorization, risk route, acceptance criteria, and provider readiness (Routing in the main document). `orch_dispatch` takes the package id for every implementation and review dispatch; for a review for HIGH-risk work it refuses a reviewer route of the same model family as the implementation route, and it records the tree so `orch_finish` can prove the reviewer changed nothing (Review). Before a review is dispatched, `orch_check_handoff` must say ready (with `reReview` in a correction cycle). It checks the `orch_report` ready result, the reported head commit against the branch head, a clean worktree, an idle or gone executor, a claim per contract row, the spec coverage (below), that no test was weakened (Fix), that each `regression_test` fails on the base and passes on the branch, for a refactor package that behaviour and metric hold against the base (Refactor packages), that only owned paths changed, and that no secret was added. Two things stay with the Orchestrator: the report raises no open contract doubt, and no revision cycle is running in that worktree.
 
 **Package file.** Before dispatch, the Orchestrator creates `.planning/ledger/<ID>.package.yaml` once with `ledger_update`: `id`, `objective`, `risk`, `base`, `branch`, optional `worktree`, `owned_paths`, optional `protected_paths`, `contract` rows (`id`, `claim`, `evidence`), `checks` (the battery), `report`, and optional `executor`, `route` and `skills` (which may only narrow the executor card's skill list). A contract row for a bug fix may carry `regression_test`, a command that must fail on the old code and pass on the new. Paths where tests may legitimately change are listed in `tests_may_change`. A standalone refactor adds a `refactor` block (Refactor packages). It also names the spec sections the package implements, in `specs` (`.planning/specs/<file>.md#<heading>`), or says why there are none, in `specs_none`; a package file without one of them is refused. The handoff check and the merge read it. A change of contract is a new package id, not an edit.
 
@@ -58,6 +58,8 @@ The route decides what else you read. **Medium or high risk:** `routes/review-an
 
 ## Finish
 
+**One call.** When a worker reports, read its report, then call `orch_finish` with the package id. It runs whatever is still open, in order: the handoff check, the review verdict (medium and high risk), the `ACCEPTED` section, the merge, and the `INTEGRATED` section. It stops at the first step that needs a decision and says what to do next; calling it again repeats nothing that is done. Do not run those checks or write those sections by hand. Calling it is the Orchestrator's acceptance, so call it only when the report and the review satisfy you.
+
 **Step 10. Acceptance.** A PASS verdict accepted by the Orchestrator means the package has **met its acceptance bar**; it does not by itself put the package's code into the shipping tree (step 11 does that). Dependent work unlocks only once its prerequisites are accepted **and, where a prerequisite ran in a worktree, integrated** — so a dependent worktree is always branched from a checkpoint that already contains what it depends on.
 
 **Step 11. Merge-back — the package's completing step, not a package of its own.** A package that ran in a worktree branch reaches the shipping tree only here, and only **after** step 10 accepts it: a PASS verdict comes first, and a FAILed or rejected package is never merged. The merge-back is therefore:
@@ -67,42 +69,24 @@ The route decides what else you read. **Medium or high risk:** `routes/review-an
   - **`auto`** — the human pre-authorizes the merge, for one package or a standing batch, so the step **fires as soon as the package is `ACCEPTED`**, with no further ask. Pre-authorization is real Git authorization: it must be explicit, recorded with its exact scope, and it never covers a package outside that scope.
   - **`pending`** — the human authorizes **each** merge explicitly after reviewing the acceptance.
      **Absent a recorded pre-authorization the mode is `pending`.** The default is fail-closed: an unrecorded, stale, or ambiguous authorization is never treated as `auto`.
-- **still a Git action under the main document's Git boundary**, and it remains **separate explicit authorization** unless mode `auto` has already supplied it. The Orchestrator records the authorization as a `## Merge authorized` ledger section holding `scope: <branch> -> <base>`, then runs `orch_merge_back`, which refuses without that section or before `ACCEPTED`, and also refuses unless the checks recorded a pass at the branch head: `orch_check_handoff` said ready and, on medium and high risk work, `orch_check_review` recorded a PASS verdict. Prose in the ledger cannot stand in for these records, and a later commit makes them stale. There is no merge worker.
+- **still a Git action under the main document's Git boundary**, and it remains **separate explicit authorization** unless mode `auto` has already supplied it. The Orchestrator passes the human's own words as `mergeApproval` to `orch_finish`, which records them in a `## Merge authorized` ledger section with `scope: <branch> -> <base>`; a pre-authorization already recorded there also counts. Without either, the package rests at `AWAITING_INTEGRATION`. The merge also needs the checks' own pass at the branch head: the handoff check said ready and, on medium and high risk work, a PASS verdict was recorded. Prose in the ledger cannot stand in for these records, and a later commit makes them stale. There is no merge worker.
 - **delivered as a pull request a human learns from.** Where a package ships as a PR, its title and body are written with `write-pr` (named by id; never assumed auto-discovered). The body carries the reasoning the diff cannot show — why this way, what was rejected, how a reviewer checks it — in plain words with every term of art defined where it first appears. Nothing in the title, body, commit message, or trailers states or implies what tool or model produced the change: a PR is read as the work of the people accountable for it.
-- **verified by `orch_merge_back`**: the owned paths are confirmed as the branch's delta, the checks run before and after, a check that passed before and fails after aborts the merge, and a conflict aborts it and goes back to the package's executor, never resolved by discarding a side.
+- **verified by `orch_finish`**: the owned paths are confirmed as the branch's delta, the checks run before and after, a check that passed before and fails after aborts the merge, and a conflict aborts it and goes back to the package's executor, never resolved by discarding a side.
 - **expected to be a no-op for the acceptance bar.** A successful merge proves the tree still builds; it never substitutes for the package's review, and a green post-merge run cannot rescue a FAILed review.
 
 ## States and task ledger
 
 Execution states: `PLANNING` (when Planner work is needed; see `house-rules`, Classify and route, and Briefs above), `READY`, `AUTHORIZED`, `IMPLEMENTING`, `READY_FOR_REVIEW`, `REVIEWING`, `ACCEPTED`, `AWAITING_INTEGRATION` (accepted, worktree branch not yet merged — the resting state of a `pending` merge), `INTEGRATED` (step 11 done), `BLOCKED`, `ESCALATED`. Low-risk work never enters `READY_FOR_REVIEW` or `REVIEWING` (see the top of this skill). `ACCEPTED` alone is not a finished package: a worktree package is finished only at `INTEGRATED`. The Orchestrator keeps a lean task ledger in `.planning/ledger` — package, state, date, report link — recording every package state transition through to `INTEGRATED` as a section headed by the state name (`## ACCEPTED`) (a worktree package is finished there, not at `ACCEPTED`). Only the Orchestrator writes it; all other roles read. It sits alongside the decision log and the spec artifact (`.planning/decisions`, `.planning/specs`) and never amends them. Decision-item transitions are recorded in the same ledger by item ID (decision doc, States).
 
-## Markers
+## Worker outcomes
 
-The markers each role emits are below.
+Workers finish by calling `orch_report`, which writes `<report>.result.json` beside their report file; there are no text marker lines to type. Every kind may also report `question` (with the question in `reason`), which keeps the worker open until the Orchestrator answers with a prompt and the worker calls `orch_report` again.
 
-### Executor and Reviewer
+| Kind | Roles | Outcomes |
+| --- | --- | --- |
+| `implementation` | Executor (`fragments/implementation.md`) | `ready` (with `head_sha`), `blocked`, `brief_rejected`, `question` |
+| `review` | Reviewer (`fragments/review.md`, `fragments/review-checked.md`) | `pass`, `fail`, `insufficient`, `question` |
+| `readback` | Reviewer (`fragments/readback.md`) | `match`, `mismatch`, `insufficient`, `question` |
+| `other` | Planner, Researcher (`check-drift`) | `done`, `blocked`, `question` |
 
-Their markers and final-message rules are worker text, in `fragments/implementation.md`, `fragments/review.md` and `fragments/readback.md`:
-
-```text
-IMPLEMENTATION_READY_FOR_REVIEW: <ID> REPORT=<path>
-IMPLEMENTATION_BLOCKED: <ID> REASON=<reason> REPORT=<path>
-BRIEF_REJECTED: <ID> REASON=<reason> REPORT=<path>
-REVIEW_COMPLETE: <ID> RESULT=<PASS|FAIL> REPORT=<path>
-REVIEW_INSUFFICIENT: <ID> REQUIRED_CAPABILITY=<capability> REASON=<reason> REPORT=<path>
-READBACK_COMPLETE: <ID> RESULT=<MATCH|MISMATCH> REPORT=<path>
-```
-
-### Researcher (drift check)
-
-```text
-DRIFT_REPORT_READY: <drift-id> ROWS=<n> REPORT=<path>
-```
-
-### Planner (planning)
-
-```text
-TASK_CONTRACT_READY: <ID> ARTIFACT=<path>
-```
-
-The marker line is the first line of the Planner's final message, followed by a short summary pointing to the artifact; the Orchestrator receives that message when the turn ends. If the Planner is blocked or has a question, it ends the turn with a final message that says so; it never stops silently.
+If a worker tries to stop without calling `orch_report`, its session nudges once and then records `no_report`; the relay emits `turn_ended` so the Orchestrator can inspect and follow up.

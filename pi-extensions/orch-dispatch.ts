@@ -13,9 +13,9 @@
  * no default role and no fallback provider: an unassigned role is an error.
  *
  * It also collapses the rest of the hand-run dance: create the tab, refuse to
- * clobber a live agent, submit the brief, arm a watch-only relay that settles on the
- * worker's final message carrying the marker, and confirm the agent actually started
- * a turn.
+ * clobber a live agent, submit the brief, arm a watch-only relay that settles when the
+ * worker's orch_report call writes its result (see orch-report.ts), and confirm the agent
+ * actually started a turn.
  *
  * Tools are registered for every session but refuse to run outside the
  * Orchestrator, because the Orchestrator is the sole control plane and a worker
@@ -36,13 +36,15 @@ import { spawn } from "node:child_process";
 import { relayScript } from "./lib/relay-script.mjs";
 import { briefMismatch } from "./lib/relay-script.mjs";
 import { readAgentGet } from "./lib/herdr-agent.mjs";
-// The marker rule lives in session-turn.mjs (classifyTurn). orch_status reads the last saved
-// turn through it, so the settle gate and the status line can never disagree.
-import { lastSavedTurn } from "./lib/session-turn.mjs";
+// orch_status reads the worker's result and its last saved turn with the same helpers the
+// relay uses, so the settle gate and the status line can never disagree.
+import { freshResult, lastSavedTurn } from "./lib/session-turn.mjs";
+import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // Lane state (relay scripts, with their stamps and logs) is resolved per REPO rather
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
 import { orchHome, relayDir } from "./lib/orch-home.mjs";
+import { finishPackage, type FinishStep } from "./lib/orch-finish.ts";
 import { briefPlan } from "./lib/built-brief.mjs";
 import {
   isProtectedPane,
@@ -62,6 +64,7 @@ import {
   readFileSync,
   readdirSync,
   readSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -321,6 +324,94 @@ async function skillsFor(pi: ExtensionAPI, cwd: string, role: string): Promise<s
 }
 
 /**
+ * Run a Python helper installed beside the role cards, passing `ctx.cwd` and `args`.
+ * The tools only pass the package id and relay the helper's own lines, so the rules
+ * have one home: the helpers and their tests.
+ */
+async function runHelper(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  relative: string,
+  args: string[],
+  timeout?: number,
+  before: string[] = [],
+) {
+  const script = join(ctx.cwd, relative);
+  if (!existsSync(script)) throw new Error(`helper not found: ${script}`);
+  return sh(pi, "python3", [script, ...before, ctx.cwd, ...args], timeout);
+}
+
+/** Where the last review dispatched for a package is noted, so orch_finish can find it. */
+const lastReviewPath = (cwd: string, id: string) => join(relayDir(cwd), `${id}.last-review.json`);
+
+function readLastReview(cwd: string, id: string): { snapshot: string; reviewFile: string } | null {
+  const path = lastReviewPath(cwd, id);
+  if (!existsSync(path)) return null;
+  const review = asJson(readFileSync(path, "utf8"));
+  return typeof review?.snapshot === "string" && typeof review?.reviewFile === "string" ? review : null;
+}
+
+/**
+ * The brief a worker will get, ready to send, or a thrown refusal: built from the package
+ * file or taken from the caller, then checked for size and for the report path the
+ * worker writes. It starts nothing; the caller launches the worker.
+ */
+async function prepareBrief(pi: ExtensionAPI, ctx: ExtensionContext, params: any, plan: any, reportPath: string) {
+  const cwd = ctx.cwd;
+  let skills: string[];
+  let briefPath: string;
+  let deliveryRoute: string | undefined;
+  if (plan.build) {
+    // Implementation and review briefs are built from the package file and the
+    // deliver-task fragments; the build also picks the skills to attach.
+    const built = await runHelper(pi, ctx, BUILD_BRIEF_RELATIVE, plan.args);
+    if (built.code !== 0) throw new Error(`refused: ${(built.stderr || built.stdout).trim() || "brief build failed"}`);
+    const result = asJson(built.stdout);
+    if (!result?.brief || !Array.isArray(result.skills)) throw new Error(`build_brief gave no brief: ${built.stdout.trim()}`);
+    briefPath = result.brief;
+    skills = result.skills;
+    deliveryRoute = typeof result.route === "string" ? result.route : undefined;
+  } else {
+    briefPath = absolute(cwd, params.briefPath!);
+    skills = await skillsFor(pi, cwd, params.role);
+  }
+
+  if (!existsSync(briefPath)) throw new Error(`brief not found: ${briefPath}`);
+  const briefBytes = statSync(briefPath).size;
+  if (briefBytes > MAX_BRIEF_BYTES) {
+    throw new Error(
+      `brief is ${briefBytes} bytes (limit ${MAX_BRIEF_BYTES}); prompt the agent with the path instead`,
+    );
+  }
+  const brief = readFileSync(briefPath, "utf8");
+
+  // P1 single-sourcing: the report path is authored once, in the brief. Refuse
+  // before any herdr call when the brief does not literally name it (study DELIVERY-STUDY-T160 §1.A: 11 lanes dispatched on a bare path no
+  // brief ever stated). Both the as-given and the normalised path count, so a
+  // brief may author the path relative to the repo.
+  if (!params.allowUnmatchedBrief) {
+    // The extension host loads this module once at session start: if the
+    // session predates the P1P3 change, briefMismatch is undefined and a
+    // bare call crashes every dispatch. Fail with the remedy, not a TypeError.
+    if (typeof briefMismatch !== "function") {
+      throw new Error(
+        "refused: the loaded orch_dispatch predates the brief cross-check " +
+          "(briefMismatch missing). Run /reload and dispatch again."
+      );
+    }
+    const mismatches = briefMismatch(brief, params.reportPath, reportPath);
+    if (mismatches.length > 0) {
+      throw new Error(
+        `refused: the brief ${briefPath} does not literally contain reportPath ` +
+          `(given ${JSON.stringify(params.reportPath)}, normalised ${JSON.stringify(reportPath)}). ` +
+          "Fix the brief or the argument; override only with allowUnmatchedBrief=true and a recorded reason.",
+      );
+    }
+  }
+  return { briefPath, brief, briefBytes, skills, deliveryRoute };
+}
+
+/**
  * Read-only availability probe. Never prints or transmits a secret value.
  *
  * `pi auth check` only knows providers it can build without loading packages, so a
@@ -373,8 +464,8 @@ async function assertProviderReady(pi: ExtensionAPI, provider: string, model: st
 /** Index the generated relay scripts by the agent they watch, for the repo at `cwd`. */
 function relayIndex(
   cwd: string,
-): Record<string, { script: string; task?: string; report?: string; marker?: string; tskId?: string; finalDir?: string }> {
-  const index: Record<string, { script: string; task?: string; report?: string; marker?: string; tskId?: string; finalDir?: string }> = {};
+): Record<string, { script: string; task?: string; report?: string; result?: string; armedAt?: number; tskId?: string; finalDir?: string }> {
+  const index: Record<string, { script: string; task?: string; report?: string; result?: string; armedAt?: number; tskId?: string; finalDir?: string }> = {};
   const dir = relayDir(cwd);
   if (!existsSync(dir)) return index;
   for (const name of readdirSync(dir)) {
@@ -392,11 +483,14 @@ function relayIndex(
     const field = (key: string) => new RegExp(`(?:^|[;\\s])${key}='([^']*)'`, "m").exec(text)?.[1];
     const agent = field("AGENT");
     if (!agent) continue;
+    const rawArmed = field("ARMED_AT");
+    const armedAt = rawArmed !== undefined && Number.isFinite(Number(rawArmed)) ? Number(rawArmed) : undefined;
     index[agent] = {
       script,
       task: field("TASK"),
       report: field("REPORT"),
-      marker: field("MARKER"),
+      result: field("RESULT"),
+      armedAt,
       tskId: field("TSK_ID"),
       finalDir: field("FINAL_DIR"),
     };
@@ -466,7 +560,7 @@ export default function (pi: ExtensionAPI) {
     promptSnippet: "Start a worker on its role's assigned model and arm a completion relay",
     promptGuidelines: [
       "Use orch_dispatch instead of hand-typing 'herdr agent start' so the worker always runs the model its role is assigned; never pass a model yourself.",
-      "Give orch_dispatch a role, an agent name, the report path plus settle marker the relay should watch, and either a package id (implementation and reviewer: the brief is built from the package file) or a brief file path (other roles).",
+      "Give orch_dispatch a role, an agent name, the report path, and either a package id (implementation and reviewer: the brief is built from the package file) or a brief file path (other roles). Every worker finishes by calling orch_report, which settles its relay.",
       "A relay only reports; use orch_status to read a worker's real state and model, and orch_stop to retire it.",
     ],
     parameters: Type.Object({
@@ -478,13 +572,12 @@ export default function (pi: ExtensionAPI) {
             "Path to the brief file whose contents are submitted. Only for roles other than implementation and reviewer, whose brief is built from the package file.",
         }),
       ),
-      reportPath: Type.String({ description: "Report the relay waits for" }),
-      marker: Type.String({ description: "Marker string that must appear in that report" }),
+      reportPath: Type.String({ description: "The report the worker writes; its result goes beside it in <reportPath>.result.json" }),
       relayTask: Type.String({ description: "Relay TASK name, e.g. T9-B-R2-REVIEW" }),
       allowUnmatchedBrief: Type.Optional(
         Type.Boolean({
           description:
-            "Escape hatch for the brief cross-check: dispatch even though the brief text does not literally contain reportPath or marker. Use only for a verified false refusal (e.g. a path written across lines) and record the reason.",
+            "Escape hatch for the brief cross-check: dispatch even though the brief text does not literally contain reportPath. Use only for a verified false refusal (e.g. a path written across lines) and record the reason.",
         }),
       ),
       tskId: Type.Optional(Type.String({ description: "Board task id for the RELAY_EVENT" })),
@@ -535,84 +628,29 @@ export default function (pi: ExtensionAPI) {
       // helper records the path in the package file for the brief and the checks.
       let workerCwd: string | undefined;
       if (params.role === "implementation" && params.package) {
-        const prepared = await runHelper(ctx, PREPARE_WORKTREE_RELATIVE, [params.package.trim()]);
+        const prepared = await runHelper(pi, ctx, PREPARE_WORKTREE_RELATIVE, [params.package.trim()]);
         if (prepared.code !== 0) throw new Error(`refused: ${(prepared.stderr || prepared.stdout).trim() || "worktree setup failed"}`);
         workerCwd = asJson(prepared.stdout)?.worktree;
         if (!workerCwd) throw new Error(`prepare_worktree gave no worktree: ${prepared.stdout.trim()}`);
       }
-      let skills: string[];
-      let briefPath: string;
-      let deliveryRoute: string | undefined;
-      if (plan.build) {
-        // Implementation and review briefs are built from the package file and the
-        // deliver-task fragments; the build also picks the skills to attach.
-        const built = await runHelper(ctx, BUILD_BRIEF_RELATIVE, plan.args);
-        if (built.code !== 0) throw new Error(`refused: ${(built.stderr || built.stdout).trim() || "brief build failed"}`);
-        const result = asJson(built.stdout);
-        if (!result?.brief || !Array.isArray(result.skills)) throw new Error(`build_brief gave no brief: ${built.stdout.trim()}`);
-        briefPath = result.brief;
-        skills = result.skills;
-        deliveryRoute = typeof result.route === "string" ? result.route : undefined;
-      } else {
-        briefPath = absolute(cwd, params.briefPath!);
-        skills = await skillsFor(pi, cwd, params.role);
-      }
+      const reportPath = absolute(cwd, params.reportPath);
+      const resultPath = resultPathFor(reportPath);
+      const { briefPath, brief, briefBytes, skills, deliveryRoute } = await prepareBrief(pi, ctx, params, plan, reportPath);
       await assertProviderReady(pi, route.provider, route.model);
 
       // A review is tied to a package: its risk decides the family rule, and the tree is
-      // recorded now so orch_check_review can prove the reviewer changed nothing.
+      // recorded now so orch_finish can prove the reviewer changed nothing.
       let snapshotPath: string | undefined;
       if (params.role === "reviewer") {
         const pkg = params.package!.trim();
-        const family = await runHelper(ctx, FAMILY_CHECK_RELATIVE, [pkg], undefined, [join(cwd, ROUTING_RELATIVE)]);
+        const family = await runHelper(pi, ctx, FAMILY_CHECK_RELATIVE, [pkg], undefined, [join(cwd, ROUTING_RELATIVE)]);
         if (family.code !== 0) throw new Error(`refused: ${(family.stderr || family.stdout).trim()}`);
         mkdirSync(relayDir(cwd), { recursive: true });
         snapshotPath = join(relayDir(cwd), `${params.relayTask}.snapshot.json`);
-        const taken = await runHelper(ctx, REVIEW_SNAPSHOT_RELATIVE, [pkg, "take", snapshotPath]);
+        const taken = await runHelper(pi, ctx, REVIEW_SNAPSHOT_RELATIVE, [pkg, "take", snapshotPath]);
         if (taken.code !== 0) throw new Error(`refused: could not record the tree before review: ${(taken.stderr || taken.stdout).trim()}`);
       }
 
-      if (!existsSync(briefPath)) throw new Error(`brief not found: ${briefPath}`);
-      const briefBytes = statSync(briefPath).size;
-      if (briefBytes > MAX_BRIEF_BYTES) {
-        throw new Error(
-          `brief is ${briefBytes} bytes (limit ${MAX_BRIEF_BYTES}); prompt the agent with the path instead`,
-        );
-      }
-      const brief = readFileSync(briefPath, "utf8");
-
-      const reportPath = absolute(cwd, params.reportPath);
-
-      // P1 single-sourcing: the report path and marker are authored once, in the
-      // brief. Refuse before any herdr call when the brief does not literally name
-      // them (study DELIVERY-STUDY-T160 §1.A: 11 lanes dispatched on a bare path no
-      // brief ever stated). Both the as-given and the normalised path count, so a
-      // brief may author the path relative to the repo.
-      if (!params.allowUnmatchedBrief) {
-        // The extension host loads this module once at session start: if the
-        // session predates the P1P3 change, briefMismatch is undefined and a
-        // bare call crashes every dispatch. Fail with the remedy, not a TypeError.
-        if (typeof briefMismatch !== "function") {
-          throw new Error(
-            "refused: the loaded orch_dispatch predates the brief cross-check " +
-              "(briefMismatch missing). Run /reload and dispatch again."
-          );
-        }
-        const mismatches = briefMismatch(brief, params.reportPath, reportPath, params.marker);
-        if (mismatches.length > 0) {
-          const echoed = mismatches
-            .map((what) =>
-              what === "reportPath"
-                ? `reportPath (given ${JSON.stringify(params.reportPath)}, normalised ${JSON.stringify(reportPath)})`
-                : `marker ${JSON.stringify(params.marker)}`,
-            )
-            .join(" and ");
-          throw new Error(
-            `refused: the brief ${briefPath} does not literally contain ${echoed}. ` +
-              "Fix the brief or the argument; override only with allowUnmatchedBrief=true and a recorded reason.",
-          );
-        }
-      }
       // A live watcher on this relayTask would be silently overwritten, mixing two
       // lanes into one relay log (observed: CAMPAIGN-S1-FIX-C1-REVPLAN). Refuse.
       const liveWatch = join(relayDir(cwd), `${params.relayTask}-watch.sh`);
@@ -681,6 +719,11 @@ export default function (pi: ExtensionAPI) {
         `${route.provider}/${route.model}`,
         "--orch-role",
         params.role,
+        // The worker finishes by calling orch_report, which writes its result here.
+        "--orch-result",
+        resultPath,
+        "--orch-kind",
+        plan.kind,
         // The session carries the agent's name, so records such as pi-meter's can be told apart.
         "--name",
         params.agent,
@@ -690,12 +733,18 @@ export default function (pi: ExtensionAPI) {
       if (route.thinking) startArgs.push("--thinking", route.thinking);
       for (const skillPath of skills) startArgs.push("--skill", skillPath);
 
+      // A result left from an earlier dispatch on the same report would settle this one at once.
+      rmSync(resultPath, { force: true });
       await shOk(pi, "herdr", startArgs);
 
       // Arm the relay before submitting: the arm time is what makes turns that end
       // after it belong to this dispatch.
       const relayRoot = relayDir(cwd);
       mkdirSync(relayRoot, { recursive: true });
+      if (snapshotPath) {
+        const review = { snapshot: snapshotPath, reviewFile: reportPath };
+        writeFileSync(lastReviewPath(cwd, params.package!.trim()), JSON.stringify(review), "utf8");
+      }
       const stamp = join(relayRoot, `${params.relayTask}.armed`);
       // Turns that end after this instant belong to this dispatch.
       const armedAt = Date.now();
@@ -708,7 +757,7 @@ export default function (pi: ExtensionAPI) {
           agent: params.agent,
           task: params.relayTask,
           report: reportPath,
-          marker: params.marker,
+          result: resultPath,
           tskId: params.tskId ?? "",
           relayLib: join(cwd, RELAY_LIB_RELATIVE),
           stamp,
@@ -773,7 +822,7 @@ export default function (pi: ExtensionAPI) {
       const lines = [
         `dispatched ${params.agent} role=${params.role} model=${route.provider}/${route.model} (${modelOk}) ` +
           `${deliveryRoute ? `route=${deliveryRoute} (record it in the ledger) ` : ""}pane=${pane}${tab ? ` tab=${tab}` : ""} state=${state}`,
-        `brief ${briefPath} (${briefBytes} bytes); relay ${scriptPath}; it settles when its final message starts with ${JSON.stringify(params.marker)}, else the relay reports turn_ended`,
+        `brief ${briefPath} (${briefBytes} bytes); relay ${scriptPath}; it settles when the worker's orch_report writes ${resultPath}, else the relay reports turn_ended`,
       ];
       if (promptNote) lines.push(`WARNING: prompt rejected: ${promptNote}`);
       if (retried) lines.push("note: the prompt was resubmitted once");
@@ -801,7 +850,8 @@ export default function (pi: ExtensionAPI) {
           tab: tab ?? null,
           briefPath,
           reportPath,
-          marker: params.marker,
+          resultPath,
+          kind: plan.kind,
           relayScript: scriptPath,
           relayTask: params.relayTask,
           promptAccepted: submitted.code === 0,
@@ -819,7 +869,7 @@ export default function (pi: ExtensionAPI) {
     name: "orch_status",
     label: "Worker status",
     description:
-      "Read the live state, the model each worker is actually running, its relay status, and the last turn it ended (settled or turn_ended, with the saved final message) in one call. " +
+      "Read the live state, the model each worker is actually running, its relay status, its orch_report result, and its last saved turn in one call. " +
       "Nothing here is cached: state and model are read from Herdr and from each agent's own pi session file.",
     promptSnippet: "Read workers' live state, model, relay status, and last turn end",
     promptGuidelines: [
@@ -859,13 +909,18 @@ export default function (pi: ExtensionAPI) {
           relay: relay ? { script: relay.script, task: relay.task, alive: await relayAlive(pi, relay.script) } : null,
         };
 
-        row.lastTurn =
-          relay?.finalDir && relay.task ? lastSavedTurn(relay.finalDir, relay.task, relay.marker ?? "") : null;
+        const resPath = relay?.result ?? (relay?.report ? resultPathFor(relay.report) : null);
+        row.result = resPath
+          ? relay?.armedAt !== undefined
+            ? freshResult(resPath, relay.armedAt)?.result ?? null
+            : readResult(resPath)
+          : null;
+        row.lastTurn = relay?.finalDir && relay.task ? lastSavedTurn(relay.finalDir, relay.task) : null;
 
         details.push(row);
         lines.push(
-          `${name}: state=${row.state} model=${row.model ?? "?"} last turn=${
-            row.lastTurn ? `${row.lastTurn.status} at ${row.lastTurn.savedAt}` : "none"
+          `${name}: state=${row.state} model=${row.model ?? "?"} result=${row.result?.outcome ?? "none"} last turn=${
+            row.lastTurn ? row.lastTurn.savedAt : "none"
           } relay=${row.relay ? (row.relay.alive ? "watching" : "not running") : "-"}`,
         );
       }
@@ -1089,24 +1144,15 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  // The two package checks below run helpers that read the package file
-  // (.planning/ledger/<ID>.package.yaml). The tools only pass the id and relay the
-  // helper's own lines, so the rules have one home: the helpers and their tests.
-  async function runHelper(ctx: ExtensionContext, relative: string, args: string[], timeout?: number, before: string[] = []) {
-    const script = join(ctx.cwd, relative);
-    if (!existsSync(script)) throw new Error(`helper not found: ${script}`);
-    return sh(pi, "python3", [script, ...before, ctx.cwd, ...args], timeout);
-  }
-
   pi.registerTool({
     name: "orch_check_handoff",
     label: "Check handoff",
     description:
-      "Check an Executor handoff before review: ready marker, named head commit, clean worktree, idle or gone executor, " +
+      "Check an Executor handoff before review: a ready result, named head commit, clean worktree, idle or gone executor, " +
       "a claim per contract row, spec coverage for every cited spec section, only owned paths changed, and no secrets added. Reads the package file for the id.",
     promptSnippet: "Check an Executor's report and branch before dispatching review",
     promptGuidelines: [
-      "Run orch_check_handoff on every IMPLEMENTATION_READY_FOR_REVIEW before dispatching a reviewer; dispatch only when it says ready.",
+      "Run orch_check_handoff after an Executor reports ready, before dispatching a reviewer; dispatch only when it says ready.",
     ],
     parameters: Type.Object({
       id: Type.String({ description: "Package id, as in .planning/ledger/<id>.package.yaml" }),
@@ -1116,7 +1162,7 @@ export default function (pi: ExtensionAPI) {
       const refusal = await orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
       const args = [params.id, ...(params.reReview ? ["--re-review"] : [])];
-      const result = await runHelper(ctx, HANDOFF_CHECK_RELATIVE, args, PACKAGE_CHECK_MS);
+      const result = await runHelper(pi, ctx, HANDOFF_CHECK_RELATIVE, args, PACKAGE_CHECK_MS);
       if (result.code === 2) throw new Error((result.stderr || result.stdout).trim() || "handoff check refused");
       // Ready is one line; only the failed checks are listed otherwise.
       const out = (result.stdout + result.stderr).trim().split("\n");
@@ -1149,7 +1195,7 @@ export default function (pi: ExtensionAPI) {
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
       const refusal = await orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
-      const result = await runHelper(ctx, HANDOFF_CHECK_RELATIVE, [params.id, "--staged"], PACKAGE_CHECK_MS);
+      const result = await runHelper(pi, ctx, HANDOFF_CHECK_RELATIVE, [params.id, "--staged"], PACKAGE_CHECK_MS);
       const text = (result.stdout + result.stderr).trim() || `gate helper exited ${result.code}`;
       if (result.code === 2) throw new Error(text);
       return { content: [{ type: "text", text }], details: { passed: result.code === 0, code: result.code } };
@@ -1175,7 +1221,7 @@ export default function (pi: ExtensionAPI) {
       const today = new Date();
       const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
       const out = params.out ?? `.planning/drift/${day}-refs.md`;
-      const result = await runHelper(ctx, SPEC_REFS_RELATIVE, ["--out", out]);
+      const result = await runHelper(pi, ctx, SPEC_REFS_RELATIVE, ["--out", out]);
       if (result.code === 2) throw new Error((result.stderr || result.stdout).trim() || "spec reference check refused");
       return {
         content: [{ type: "text", text: (result.stdout + result.stderr).trim() }],
@@ -1185,68 +1231,38 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerTool({
-    name: "orch_merge_back",
-    label: "Merge back",
+    name: "orch_finish",
+    label: "Finish package",
     description:
-      "Merge an accepted package branch into its base in the main tree. Refuses unless the ledger's last state is ACCEPTED " +
-      "or AWAITING_INTEGRATION, a 'Merge authorized' section names 'scope: <branch> -> <base>', orch_check_handoff recorded 'ready' at the branch head, " +
-      "and, for medium and high risk work, orch_check_review recorded a PASS review at that head. Checks the delta against " +
-      "the owned paths, runs the package checks before and after, aborts on a conflict or a regression, and never pushes.",
-    promptSnippet: "Merge an accepted, authorized package branch into its base",
+      "Finish a package after its worker reports. One call runs every step that is still open: the handoff check; for medium and high risk, " +
+      "the proof that the reviewer changed nothing and the recording of its verdict; the ledger sections ACCEPTED, Merge authorized and INTEGRATED; " +
+      "and the merge into the base, with the package checks run before and after. It stops at the first step that needs a decision and says what to do next. " +
+      "It never pushes, and it never merges without the human's approval. Safe to call again: finished steps are not repeated.",
+    promptSnippet: "After a worker reports: check, record and merge its package in one call",
     promptGuidelines: [
-      "Use orch_merge_back for merge-back; it replaces the merge worker. Record the human's authorization in the ledger first.",
-      "On a CONFLICT result, hand the conflict back to the package's executor; never resolve it by discarding a side.",
+      "Call orch_finish when an Executor reports ready and again when its Reviewer reports, instead of running the checks, writing those ledger sections and merging by hand. Calling it accepts the package if the checks pass, so read the report or review first.",
+      "Pass orch_finish mergeApproval only with the human's own words that approve this merge, from the task or a later message. If they have not approved it, leave it out: the package is accepted and waits.",
+      "When orch_finish reports a CONFLICT, hand it back to the package's executor; never resolve it by discarding a side.",
     ],
     parameters: Type.Object({
       id: Type.String({ description: "Package id, as in .planning/ledger/<id>.package.yaml" }),
-      dryRun: Type.Optional(Type.Boolean({ description: "Check the preconditions and say what would happen; change nothing" })),
+      mergeApproval: Type.Optional(Type.String({ description: "The human's own words that approve this merge; recorded in the ledger" })),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
       const refusal = await orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
-      const args = [params.id, ...(params.dryRun ? ["--dry-run"] : [])];
-      const result = await runHelper(ctx, MERGE_BACK_RELATIVE, args, MERGE_BACK_MS);
-      const text = (result.stdout + result.stderr).trim() || `merge helper exited ${result.code}`;
-      if (result.code !== 0) throw new Error(text);
-      return { content: [{ type: "text", text }], details: { code: result.code } };
-    },
-  });
-
-  pi.registerTool({
-    name: "orch_check_review",
-    label: "Check review",
-    description:
-      "After a reviewer finishes, compare the tree with the record orch_dispatch took before the review: HEAD, status, and the " +
-      "hashes of the package's owned files (every file for HIGH risk). Answers unchanged, or lists what moved. With reviewFile, an unchanged tree also records the review's verdict, which orch_merge_back requires.",
-    promptSnippet: "Prove a reviewer left the tree as it found it",
-    promptGuidelines: [
-      "Run orch_check_review with reviewFile when a review completes, before acting on its verdict; a changed tree voids the review, and a medium or high risk merge needs the recorded PASS.",
-    ],
-    parameters: Type.Object({
-      id: Type.String({ description: "Package id the review was dispatched with" }),
-      relayTask: Type.String({ description: "The relayTask of the review dispatch" }),
-      reviewFile: Type.Optional(Type.String({ description: "The reviewer's review file. When the tree is unchanged, its REVIEW_COMPLETE verdict is recorded; orch_merge_back needs a recorded PASS for medium and high risk work" })),
-    }),
-    async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
-      const refusal = await orchestratorOnly(pi);
-      if (refusal) throw new Error(refusal);
-      const snapshot = join(relayDir(ctx.cwd), `${params.relayTask}.snapshot.json`);
-      if (!existsSync(snapshot)) throw new Error(`no record from before the review: ${snapshot}`);
-      const result = await runHelper(ctx, REVIEW_SNAPSHOT_RELATIVE, [params.id, "compare", snapshot]);
-      if (result.code === 2) throw new Error((result.stderr || result.stdout).trim() || "review check refused");
-      let text = (result.stdout + result.stderr).trim();
-      let verdict: string | undefined;
-      // The verdict counts only if the reviewer left the tree alone, so it is recorded here, after that proof.
-      if (result.code === 0 && params.reviewFile) {
-        const rec = await runHelper(ctx, RECORD_REVIEW_RELATIVE, [params.id, params.reviewFile]);
-        const line = (rec.stdout + rec.stderr).trim();
-        text += `\n${line}`;
-        if (rec.code === 0) verdict = line.split(" ")[1];
-      }
-      return {
-        content: [{ type: "text", text }],
-        details: { unchanged: result.code === 0, code: result.code, verdict },
+      const helpers: Record<FinishStep, (args: string[]) => ReturnType<typeof runHelper>> = {
+        status: () => runHelper(pi, ctx, MERGE_BACK_RELATIVE, [params.id, "--status"]),
+        handoff: (args) => runHelper(pi, ctx, HANDOFF_CHECK_RELATIVE, [params.id, ...args], PACKAGE_CHECK_MS),
+        compareReview: ([snapshot]) => runHelper(pi, ctx, REVIEW_SNAPSHOT_RELATIVE, [params.id, "compare", snapshot]),
+        recordReview: ([reviewFile]) => runHelper(pi, ctx, RECORD_REVIEW_RELATIVE, [params.id, reviewFile]),
+        merge: () => runHelper(pi, ctx, MERGE_BACK_RELATIVE, [params.id], MERGE_BACK_MS),
       };
+      const { outcome, text } = await finishPackage(
+        { cwd: ctx.cwd, id: params.id, mergeApproval: params.mergeApproval },
+        { run: (step, args = []) => helpers[step](args), lastReview: () => readLastReview(ctx.cwd, params.id) },
+      );
+      return { content: [{ type: "text", text: `${outcome}: ${text}` }], details: { outcome } };
     },
   });
 }

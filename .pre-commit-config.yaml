@@ -127,15 +127,15 @@ repos:
           if [ -n "$hits" ]; then printf "%s\n" "$hits"; exit 1; fi'
 
       # A pushed branch is not cheap to amend, so the suites run at the pre-push stage.
-      # .github/tests/ holds the tests for the hooks and workflow scripts.
+      # .github/tests/ holds hook and workflow tests; skill script tests stay in each skill.
       # The suites test the tracked relay library (framework/helpers/relay-lib.sh).
       - id: repo-tests
-        name: extension and repository-check test suites
+        name: extension, repository-check and skill-script test suites
         language: system
         pass_filenames: false
         stages: [pre-push, manual]
         entry: >-
-          bash -c 'node --test --test-timeout=60000 pi-extensions/test/*.test.mjs .github/tests/*.test.mjs'
+          bash -c 'node --test --test-timeout=60000 pi-extensions/test/*.test.mjs .github/tests/*.test.mjs framework/skills/*/tests/*.test.mjs'
 
       # The Python helper and skill suites run under pytest, in pre-commit's own
       # environment so CI and every clone get the same pinned pytest and PyYAML.

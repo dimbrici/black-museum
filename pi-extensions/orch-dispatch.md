@@ -1,7 +1,7 @@
 # `orch-dispatch.ts` — Orchestrator dispatch tools
 
-One extension, nine tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
-`orch_check_handoff`, `orch_check_spec_refs`, `orch_merge_back`, `orch_check_review`, `orch_check_gates`), for starting a worker on the model
+One extension, eight tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
+`orch_check_handoff`, `orch_check_spec_refs`, `orch_check_gates`, `orch_finish`), for starting a worker on the model
 and skills its **role** is assigned, watching it, retiring it, keeping the workspace clean, and
 checking, reviewing and merging a package.
 
@@ -11,8 +11,11 @@ Files that make up this extension:
 graph TD
   E["orch-dispatch.ts<br/><i>the eight tools + the guards</i>"]
   E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
+  E --> OR["lib/orch-report.mjs<br/>result path + reader"]
+  W["orch-report.ts<br/><i>in-worker orch_report tool<br/>+ agent_before_settle nudge</i>"] --> OR
   E --> HY["lib/orch-hygiene.mjs<br/>naming, protected panes<br/>+ four-level sweep planner"]
-  RS -.->|"the relay runs it each check"| ST["lib/session-turn.mjs<br/>turn end + final message<br/>from the worker's pi session"]
+  RS -.->|"the relay runs it each check"| ST["lib/session-turn.mjs<br/>fresh result or turn end<br/>from the worker's pi session"]
+  ST --> OR
   E --> OH["lib/orch-home.mjs<br/><i>where lane state lives</i>"]
   E --> RI["lib/run-identity.mjs<br/>herdrBin / whoami / listAgents"]
   RS -.->|"the relay sources it at run time"| RL[".planning/orch/relay-lib.sh<br/><i>in the orchestrated repo</i>"]
@@ -43,8 +46,9 @@ session** to confirm what really happened. There is no default role and no fallb
 provider: an unassigned role is an error.
 
 It also collapses the rest of the hand-run dance: create the tab, refuse to clobber a
-live agent, submit the brief, arm a watch-only relay that settles on the worker's marked final message, and
-confirm the agent actually started a turn.
+live agent, pass `--orch-result` and `--orch-kind` so the worker gets the `orch_report` tool,
+submit the brief, arm a watch-only relay that settles when `<reportPath>.result.json` appears,
+and confirm the agent actually started a turn.
 
 ---
 
@@ -113,13 +117,12 @@ session's cwd.
 | --- | --- | --- | --- |
 | `role` | ✅ | — | `planning` \| `implementation` \| `reviewer` \| `architect` \| `interlocutor` \| `deliberation` \| `research`. Selects the model. No default. |
 | `agent` | ✅ | — | Unique agent name, `[a-z][a-z0-9_-]{0,31}`. |
-| `package` | implementation, reviewer | — | Package id (`.planning/ledger/<id>.package.yaml`). The brief is built from it by `build_brief.py`, beside the report (`<report>.brief.md`, or `<report>.fix<N>.brief.md`), and the build picks the skills to attach and the delivery route (low, medium or high risk), which the output reports. A reviewer dispatch for a low-risk package is refused. For a review it also checks model families for HIGH risk and records the tree for `orch_check_review`. |
+| `package` | implementation, reviewer | — | Package id (`.planning/ledger/<id>.package.yaml`). The brief is built from it by `build_brief.py`, beside the report (`<report>.brief.md`, or `<report>.fix<N>.brief.md`), and the build picks the skills to attach and the delivery route (low, medium or high risk), which the output reports. A reviewer dispatch for a low-risk package is refused. For a review it also checks model families for HIGH risk and records the tree so `orch_finish` can prove the reviewer changed nothing. |
 | `fixCycle` | — | — | Implementation only: fix cycle 1–3. Needs `findings`. |
 | `findings` | — | — | Recorded findings path, for a fix cycle or a re-review. |
 | `readback` | — | `false` | Reviewer only, high-risk route: the read-back of the plan before implementation. A high-risk implementation dispatch is refused until the plan check passes and the ledger's last `## Plan checked` section says `result: match`. |
 | `briefPath` | other roles | — | Path to the brief file whose **contents** are submitted. Refused for implementation and reviewer, whose brief is built. |
-| `reportPath` | ✅ | — | The report the relay waits for. Must sit under the repo, its `<repo>.worktrees` folder, or this lane's state folder; any other place (another project's lane under `/tmp/orch`) is refused. |
-| `marker` | ✅ | — | Marker string that must appear in that report. |
+| `reportPath` | ✅ | — | The report the worker writes; its `orch_report` result lands beside it at `<reportPath>.result.json`. Must sit under the repo, its `<repo>.worktrees` folder, or this lane's state folder; any other place (another project's lane under `/tmp/orch`) is refused. |
 | `relayTask` | ✅ | — | Relay TASK name, e.g. `T9-B-R2-REVIEW`. Must be unique per dispatch. |
 | `tskId` | — | `""` | Board task id carried in the `RELAY_EVENT`. |
 | `pane` | — | — | Existing shell pane. Omit to create a tab. |
@@ -143,14 +146,14 @@ flowchart TD
   RQ -- yes --> P{"assertProviderReady<br/>pi auth check --provider"}
   P -- not ready --> GR3["THROW<br/>no fallback, no substitution"]
   P -- ready --> B["resolve briefPath<br/>exists? ≤ 100000 bytes?"]
-  B --> C{"briefMismatch()<br/>brief literally contains<br/>reportPath AND marker?"}
+  B --> C{"briefMismatch()<br/>brief literally contains<br/>reportPath?"}
   C -- no --> GR4["REFUSE<br/><i>fix the brief or the arg</i><br/>P1 single-sourcing"]
   C -- yes --> W{"live watcher already<br/>on this relayTask?"}
   W -- yes --> GR5["REFUSE<br/><i>would mix two lanes</i>"]
   W -- no --> PA["pane given?<br/>else herdr tab create<br/>--cwd --label"]
   PA --> X{"agent name<br/>already exists?"}
   X -- yes --> GR6["REFUSE<br/><i>will not replace it</i>"]
-  X -- no --> S["herdr agent start<br/>--kind pi --pane<br/>-- --model provider/model<br/>--thinking level --skill ..."]
+  X -- no --> S["rm stale result; herdr agent start<br/>--kind pi --pane<br/>-- --model provider/model<br/>--orch-result --orch-kind --skill ..."]
   S --> ARM["<b>arm relay BEFORE submitting</b><br/>stamp .armed, write watch.sh, chmod 755"]
   ARM --> RD["waitReady()<br/>herdr agent wait --until idle"]
   RD --> SL["sleep 3 s<br/><i>a fresh agent answers idle while attaching</i>"]
@@ -186,10 +189,10 @@ A text block plus structured `details`:
 
 ```text
 dispatched t179_architect role=architect model=opencode-go/glm-5.3-flash (ok) pane=wE:p7 tab=wE:t9 state=working
-brief .../T179.brief.md (4210 bytes); relay /tmp/orch/alpha/relay/T179-COMPILE-watch.sh; it settles when its final message starts with "SPECS_COMPILED", else the relay reports turn_ended
+brief .../T179.brief.md (4210 bytes); relay /tmp/orch/alpha/relay/T179-COMPILE-watch.sh; it settles when the worker's orch_report writes .../T179-report.md.result.json, else the relay reports turn_ended
 ```
 
-The marker is the worker's signal that it finished. If the worker ends its turn without it, nothing hangs: the relay reports `turn_ended` with `EXPECTED_MARKER=... NOT_FOUND`, the saved final message and an excerpt, and keeps watching. `orch_status` reads the real state either way, so the orchestrator can look at the report and decide whether to accept it, ask for the marker, or re-dispatch.
+The worker finishes by calling `orch_report`, which validates the outcome against the report file (and git for a `ready` implementation) and writes `<reportPath>.result.json`. If the worker asks a `question`, the relay emits `STATUS=question` and keeps watching. If it stops without calling `orch_report`, `orch-report.ts` reminds it once and then writes `no_report`; the relay emits `turn_ended` with the saved final message, `OUTCOME=no_report` (or `none`), and an excerpt, and keeps watching. `orch_status` reads the real state and result either way.
 
 Two lines when all is well, so the orchestrator's context does not grow with every dispatch; the
 skills, thinking level and the rest are in `details`. Warnings are appended only when something is off:
@@ -201,8 +204,8 @@ skills, thinking level and the rest are in `details`. Warnings are appended only
 - `WARNING: no working/blocked/done state was observed; the brief may not have started
   a turn.` (`turnStarted` false)
 
-`details` carries `provider`, `assignedModel`, `assignedThinking`, `sessionModel`,
-`modelConfirmed`, `pane`, `tab`, `briefPath`, `reportPath`, `marker`, `relayScript`,
+`details` carries `provider`, `assignedModel`, `assignedThinking`, `skills`, `route`, `sessionModel`,
+`modelConfirmed`, `pane`, `tab`, `briefPath`, `reportPath`, `resultPath`, `kind`, `relayScript`,
 `relayTask`, `promptAccepted`, `promptRetried`, `readyBeforePrompt`, `promptNote`,
 `state`, `turnStarted`.
 
@@ -224,9 +227,10 @@ the point of reading the model back at all. Never a prefix, never a substring.
 | `tabLabel ... must follow '<task> - <description>'` | `tabLabel` does not follow `<task> - <description>` |
 | `routing file not found` / `routing lookup not found` / `skill resolver not found` | `.planning/orch/roles/` incomplete |
 | `provider '<p>' is not ready` | `pi auth check` did not say `ready`. **No substitution is made.** |
+| `role ... needs briefPath` | a role with a hand-written brief must name `briefPath` |
 | `brief not found` | bad `briefPath` |
 | `brief is N bytes (limit 100000)` | prompt the agent with the path instead |
-| `the brief ... does not literally contain reportPath ... and marker` | P1 single-sourcing check |
+| `the brief ... does not literally contain reportPath` | P1 single-sourcing check |
 | `reportPath ... is outside this lane` | The report path is not under the repo, its worktrees or the lane's own state folder |
 | `relayTask ... still has a live watcher` | pick a unique `relayTask` |
 | `an agent named 'x' already exists` | stop it first, or pick another name |
@@ -254,37 +258,41 @@ new relay. The library derives the repo root from its own location and names no 
 This extension is loaded globally, not per repo, so the path convention in
 `lib/orch-home.mjs` and its shell mirror in `relay-lib.sh` must stay in step.
 
-### The turn end is the completion signal
+### The `orch_report` result is the completion signal
 
-A worker's **final message is its report**, the way a subagent's final
-message is its result. The relay reads it out of the worker's own pi session file
-(`agent_session.value` from herdr) with `lib/session-turn.mjs`, so completion no longer
-depends on the worker remembering to write a file at an agreed path. pi always writes
-the session file, so a turn end cannot be skipped or land in the wrong folder.
+Every orchestrated worker is started with `--orch-result <reportPath>.result.json` and
+`--orch-kind <implementation|review|readback|other>`. Only those sessions load the `orch_report`
+tool (`orch-report.ts`, rules in `lib/orch-report.mjs`). When the worker calls `orch_report`,
+code checks the arguments against the report file (and git HEAD / clean tree for a `ready`
+implementation), writes `<reportPath>.result.json` atomically, and terminates the run. If a
+worker tries to stop without calling `orch_report`, `agent_before_settle` nudges it once and
+then writes `outcome: "no_report"`.
 
-A turn has ended when the **newest message entry** is an assistant message whose
-`stopReason` is not `toolUse` (`stop`, `error`, `aborted`), written after the relay was
-armed. A pending tool call, a tool result, or an unanswered prompt is a turn in
-progress; non-message entries (`custom`, `compaction`, `model_change`, …) never decide.
-The relay acts on the first look: it checks only while herdr says idle or done. The final
-message is saved to `<relay dir>/<relayTask>-turns/<relayTask>-turn-<entry id>.md`
-and labelled:
+While herdr says `idle` or `done`, the relay invokes `lib/session-turn.mjs`:
 
-- marker present → `settled` (the saved message is `ARTIFACT_OR_REPORT`), exit;
-- marker absent → `turn_ended` with `EXPECTED_MARKER='<marker>' NOT_FOUND` and an
-  excerpt, and the relay **keeps watching**: the worker asked something, stopped early,
-  or wrote a different marker. Each later turn end earns its own event, never twice.
+- fresh result (`mtime > armedAt`) with a terminal outcome (`ready`, `blocked`, `brief_rejected`,
+  `pass`, `fail`, `insufficient`, `match`, `mismatch`, `done`) → `settled` (`ARTIFACT_OR_REPORT`
+  is `reportPath`, extra carries `OUTCOME=`, `RESULT=`, `SUMMARY=`), exit;
+- fresh result with `outcome: "question"` → `question` (`OUTCOME=question`, `RESULT=`,
+  `QUESTION=`), and the relay **keeps watching** while the Orchestrator answers via
+  `herdr agent prompt`;
+- no fresh result (or `outcome: "no_report"`) with a newly ended assistant turn in the worker's
+  pi session file (`stopReason != "toolUse"`, written after `armedAt`) → saves the final message
+  to `<relay dir>/<relayTask>-turns/<relayTask>-turn-<entry id>.md` and emits `turn_ended` with
+  `STOP=`, `OUTCOME=<no_report|none>`, `RESULT=`, and `EXCERPT=`, and the relay **keeps watching**.
 
-A report file is never read by the relay: only a turn end settles the lane.
+Nothing parses model text for a marker: neither the report file nor a final message can settle a lane.
 
 ```mermaid
 stateDiagram-v2
   [*] --> Watching: armed, stamp written
-  Watching --> Settled: turn end with marker
-  Watching --> TurnEnded: turn end without marker
+  Watching --> Settled: fresh orch_report result (terminal outcome)
+  Watching --> Question: fresh orch_report result (question)
+  Watching --> TurnEnded: turn end without a result (or no_report)
   Watching --> Gone: state gone, 3 confirmed reads
   Watching --> Blocked: state blocked
   Watching --> IdleNoDelivery: idle/done past IDLE_GRACE_SECONDS, nothing reported
+  Question --> Watching: event emitted
   TurnEnded --> Watching: event emitted
   Blocked --> Watching: state becomes working
   IdleNoDelivery --> Watching: state becomes working
@@ -305,9 +313,8 @@ Every other herdr call the relay makes, including the `agent get` reads inside
 `relay-lib.sh`, is killed after `RELAY_HERDR_CAP_SECONDS` (default 15) and counts as a
 failed read.
 
-A turn end settles only when the first non-empty line of the final message starts with
-the marker. The worker's excerpt and the expected marker are single-quoted on the event
-line, so text from the worker cannot pose as another field.
+Worker-supplied fields (`SUMMARY`, `QUESTION`, `EXCERPT`) and `RESULT` are single-quoted on the
+event line, so text from the worker cannot pose as another field.
 
 Each event is **written to the relay inbox first** (durable, survives the Orchestrator
 not listening yet); only if that write fails does it fall back to the older text
@@ -315,11 +322,12 @@ prompt. Exactly one of the two paths runs, so an event is never delivered twice.
 
 | Status | Meaning |
 | --- | --- |
-| `settled` | Final message starts with the marker. Earns a **board update**. |
-| `turn_ended` | Turn ended without the marker. Carries the saved final message, `STOP=`, `EXPECTED_MARKER='…' NOT_FOUND` and an excerpt. Keeps watching. |
+| `settled` | Fresh `orch_report` result with a terminal outcome (`OUTCOME=`, `RESULT=`, `SUMMARY=`). Earns a **board update**. |
+| `question` | Worker called `orch_report` with `outcome: "question"` (`OUTCOME=question`, `RESULT=`, `QUESTION=`). Keeps watching. |
+| `turn_ended` | Turn ended without a result, or after `settle_hook` wrote `no_report`. Carries the saved final message, `STOP=`, `OUTCOME=`, `RESULT=`, and `EXCERPT=`. Keeps watching. |
 | `gone` | Agent left the herdr registry (3 confirmed reads). Asks only to be **looked at**. |
 | `provider_error` | Agent is `blocked`; the in-agent provider-error hook makes it visible. |
-| `idle_no_delivery` | Continuously idle/done past the grace period with no turn end reported (e.g. the session file was unreadable). Carries `MISSING=turn-end`. One event per gap. |
+| `idle_no_delivery` | Continuously idle/done past the grace period with no result or turn end reported (e.g. the session file was unreadable). Carries `MISSING=turn-end`. One event per gap. |
 
 Tunables: `RELAY_WAIT_MS` (default 20000), `RELAY_WAIT_CAP_SECONDS` (default wait + 10),
 `RELAY_HERDR_CAP_SECONDS` (default 15),
@@ -348,14 +356,13 @@ settled, and a settled worker is often already gone from the registry.
 Nothing is cached: state and model come from Herdr and from each agent's own pi
 session file. Per agent it reports `exists` (`true`, `false`, or `"unknown"` with a
 `lookupError` when herdr did not answer), `state`, `pane`, `cwd`, `model`, and — if
-a relay was armed for it — the relay `script`/`task`/`alive`, plus
-`lastTurn { file, status, savedAt, excerpt }`: the newest final message the relay saved
-for that task (`file` under the relay's turns folder), `status` (`settled` when its first
-non-empty line starts with the marker, else `turn_ended`, the same rule the relay uses),
-`savedAt` (the file's ISO mtime), and `excerpt` (first 200 characters, whitespace
-collapsed). `lastTurn` is `null` when no turn has been saved yet.
+a relay was armed for it — the relay `script`/`task`/`alive`, `result` (the parsed
+`<report>.result.json` object, or `null`), and `lastTurn { file, savedAt, excerpt }`:
+the newest final message the relay saved for that task (`file` under the relay's turns
+folder), `savedAt` (the file's ISO mtime), and `excerpt` (first 200 characters,
+whitespace collapsed). `lastTurn` is `null` when no turn has been saved yet.
 
-The text line reads `name: state=… model=… last turn=<status> at <savedAt>|none relay=…`.
+The text line reads `name: state=… model=… result=<outcome|none> last turn=<savedAt|none> relay=…`.
 
 Use it instead of several `herdr agent get` calls. Treat `idle`/`done` as completion;
 a relay event is only a **trigger to go and look**.
@@ -401,7 +408,7 @@ leaving labelled human layout panes untouched:
 3. **Untracked worktree files:** lists untracked files (such as stranded evidence reports) in linked worktrees so the Orchestrator can collect them explicitly before disposal; never deletes them.
 4. **Prunable worktrees:** runs `git worktree prune` when linked worktree directories are already gone.
 
-## Tools 5 and 6 — `orch_check_handoff` and `orch_merge_back`
+## Tools 5 and 6 — `orch_check_handoff` and `orch_finish`
 
 > Run the package checks that used to be prose in `deliver-task`.
 
@@ -413,13 +420,10 @@ with the helpers.
 | Tool | Parameter | Default | Description |
 | --- | --- | --- | --- |
 | `orch_check_handoff` | `reReview` | `false` | Also require an "Addressed findings" heading (a correction cycle). |
-| `orch_merge_back` | `dryRun` | `false` | Check every precondition and say what would happen; change nothing. |
+| `orch_finish` | `mergeApproval` | none | The human's own words that approve this merge. They are recorded in the ledger. |
 
-`orch_check_handoff` answers `ready` in one line, or lists only the checks that failed; the full list is in the result's `details`. The checks are: marker, head commit named in
-the report, clean worktree, executor idle or gone, a claim per contract row, every cited spec
-section existing and named in the report's Spec coverage section, only owned paths changed, no
-secrets added. When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`,
-then records CRAP and duplication deltas (`crapper` and `dryer` from PATH, base against branch
+`orch_check_handoff` answers `ready` in one line, or lists only the checks that failed; the full list is in the result's `details`. The checks are: `orch_report` ready result (`<report>.result.json`), reported `head_sha` matching the branch head, clean worktree, executor idle or gone, a claim per contract row, every cited spec section existing and named in the report's Spec coverage section, only owned paths changed, no secrets added. When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`.
+It then records CRAP and duplication deltas (`crapper` and `dryer` from PATH, base against branch
 head) on every route. They measure shape, not correctness: the result is a note, never a failed
 check, and it never moves the package to another route. Missing tools leave a "not measured" note.
 
@@ -433,12 +437,32 @@ that is not on the low-risk route, and a refactor package must also pass its bas
 battery runs in a `git archive` export of the staged tree, so a battery that needs untracked or
 ignored files (installed dependencies, build output) must set them up itself.
 
-`orch_merge_back` replaces the merge worker. It refuses unless the ledger's last state is
-`ACCEPTED` or `AWAITING_INTEGRATION` and a `## Merge authorized` section holds
-`scope: <branch> -> <base>`. It also needs the checks' own record (`.planning/ledger/<id>.checks.json`) at the current branch head: a ready handoff check, and for medium and high risk work (from the package) a PASS review recorded by `orch_check_review` with `reviewFile`. Ledger prose does not count, and a new commit makes the records stale. It then checks the main tree is on the base and clean, that the delta
-is owned, runs the checks, merges with `--no-ff --no-commit`, runs the checks again, and commits.
-A conflict or a check that passed before and fails after aborts the merge. It never pushes,
-resets, or deletes a branch. Changes under `.planning/` never count as a dirty tree.
+`orch_finish` is the whole way from "the worker reported" to "merged", in one call:
+
+```mermaid
+flowchart LR
+  H[handoff check] --> R{route}
+  R -->|low risk| A[ACCEPTED]
+  R -->|medium, high| V[prove the tree is unchanged,<br/>record the verdict] -->|PASS| A
+  A --> P{human approved?}
+  P -->|yes| M[merge] --> I[INTEGRATED]
+  P -->|no| W[AWAITING_INTEGRATION]
+```
+
+It answers with one outcome and the next step: `integrated`, `handoff_failed`, `needs_review`,
+`review_failed`, `needs_approval`, `merge_failed` or `blocked`. It writes the ledger sections itself,
+including `Loop stopped` after a fix cycle. Checks already recorded at the branch head are not run
+again, so it is safe to call after every worker report. A new commit makes the records stale.
+`lib/orch-finish.ts` only orders the steps; each rule stays in its helper:
+
+- **Review** (`review_snapshot.py`, `record_review.py`): the tree is compared with the record taken at
+  dispatch, and only an unchanged tree lets the verdict count.
+- **Merge** (`merge_package.py`): needs the acceptance, the approval and the check records, a clean main
+  tree on the base, and a delta inside the owned paths. It runs the checks, merges with
+  `--no-ff --no-commit`, runs them again, and commits. A conflict or a check that passed before and
+  fails after aborts the merge. It never pushes, resets, or deletes a branch. Changes under
+  `.planning/` never count as a dirty tree. Preparing an Executor's worktree also adds
+  `__pycache__/` to the repo's `info/exclude`, so Python's cache folders do not either.
 
 `orch_check_spec_refs` takes no package id. It runs `check_spec_refs.py` over `.planning/specs` and
 lists every cited file path and symbol that no longer exists, then writes the same result as a
@@ -449,7 +473,7 @@ reaches `INTEGRATED` or when the human asks, before dispatching the researcher w
 | --- | --- | --- | --- |
 | `orch_check_spec_refs` | `out` | `.planning/drift/<today>-refs.md` | Result file, relative to the repo. |
 
-## Tool 7 — `orch_check_review`, and reviewer dispatch
+## Reviewer dispatch
 
 A reviewer dispatch must pass `package` to `orch_dispatch`. Before starting the reviewer, dispatch
 runs `check_family.py`: for a HIGH-risk package it refuses when the `reviewer` and
@@ -457,13 +481,8 @@ runs `check_family.py`: for a HIGH-risk package it refuses when the `reviewer` a
 `review_snapshot.py take`, recording `HEAD`, status and the hashes of the owned files (every file
 for HIGH risk) under the relay directory as `<relayTask>.snapshot.json`.
 
-| Parameter | Required | Description |
-| --- | --- | --- |
-| `id` | yes | Package id the review was dispatched with. |
-| `relayTask` | yes | The review dispatch's relay task, which names the record. |
-
-`orch_check_review` compares the tree with that record and answers unchanged, or lists what
-moved. The reviewer no longer writes its own before-and-after proof.
+The last review dispatched for each package is noted beside it as `<package>.last-review.json`, which is
+how `orch_finish` finds the record and the review file. The reviewer no longer writes its own before-and-after proof.
 
 ---
 
@@ -479,25 +498,27 @@ sequenceDiagram
   participant R as Relay detached bash
   participant I as Relay inbox
 
-  O->>D: role, agent, briefPath, reportPath, marker, relayTask
+  O->>D: role, agent, reportPath, relayTask, package (or briefPath)
   D->>D: orchestratorOnly guard
   D->>D: routing_lookup.py → provider/model/thinking
+  D->>D: build_brief.py → brief (implementation, reviewer)
+  D->>D: briefMismatch(brief, reportPath)
   D->>D: pi auth check --provider
-  D->>D: briefMismatch(brief, reportPath, marker)
   D->>H: tab create (or reuse pane)
-  D->>H: agent start --model … --thinking …
+  D->>D: remove stale <reportPath>.result.json
+  D->>H: agent start --model … --orch-result … --orch-kind …
   D->>D: write .armed stamp + watch.sh
-  D->>R: spawn detached
   D->>H: agent wait --until idle
   D->>H: agent prompt <brief>
+  D->>R: spawn detached
   D->>H: read session file → model + state
   D-->>O: dispatched … model ok / MISMATCH, turnStarted
   loop bounded herdr agent wait (≤ RELAY_WAIT_MS)
     R->>H: agent wait <worker> --until …
   end
-  W->>W: end turn with final message (= report)
-  R->>R: session-turn.mjs: turn end? save final message
-  R->>I: file RELAY_EVENT (settled / turn_ended)
+  W->>W: write report, call orch_report → <reportPath>.result.json
+  R->>R: session-turn.mjs: fresh result? (or save turn end)
+  R->>I: file RELAY_EVENT (settled / question / turn_ended)
   I-->>O: deliver event
   O->>D: orch_status  (verify, don't trust)
   O->>D: orch_stop    (retire)

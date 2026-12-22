@@ -301,42 +301,7 @@ export function installArgs(
   project: string,
   extra: string[] = [],
 ): string[] {
-  return [
-    'install',
-    '--remote',
-    fx.bare,
-    '--ref',
-    'main',
-    '--home',
-    home,
-    '--project',
-    project,
-    '--identity',
-    'current-ref',
-    ...extra,
-  ];
-}
-
-export function checkArgs(
-  fx: Fixture,
-  home: string,
-  project: string,
-  extra: string[] = [],
-): string[] {
-  return [
-    'check',
-    '--remote',
-    fx.bare,
-    '--ref',
-    'main',
-    '--home',
-    home,
-    '--project',
-    project,
-    '--identity',
-    'current-ref',
-    ...extra,
-  ];
+  return ['update', '--remote', fx.bare, '--ref', 'main', '--home', home, '--project', project, ...extra];
 }
 
 // ---------------------------------------------------------------- repo mode
@@ -384,7 +349,7 @@ export function removeFrameworkFile(repo: string, rel: string): void {
 // `--framework` are explicit so a test never depends on the working directory or
 // on the checkout the CLI happens to live in.
 export function repoArgs(
-  verb: 'init' | 'check' | 'diff',
+  verb: 'init' | 'check',
   project: string,
   frameworkRepo: string,
   extra: string[] = [],

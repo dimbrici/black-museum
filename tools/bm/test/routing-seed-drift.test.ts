@@ -7,7 +7,6 @@
 
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import test from 'node:test';
 import { EXIT_CODES } from '../util.ts';
@@ -16,6 +15,7 @@ import {
   cleanup,
   cliEnv,
   makeFrameworkRepo,
+  makeHome,
   makeRepoProject,
   repoArgs,
   runCli,
@@ -31,11 +31,13 @@ function initProject(root: string): {
   project: string;
   frameworkRepo: string;
   commit: (message: string) => string;
+  env: Record<string, string>;
 } {
   const framework = makeFrameworkRepo(path.join(root, 'framework'));
   const project = makeRepoProject(path.join(root, 'project'));
-  assert.equal(runCli(repoArgs('init', project, framework.repo), cliEnv(os.tmpdir())).code, 0);
-  return { project, frameworkRepo: framework.repo, commit: framework.commit };
+  const env = cliEnv(makeHome(root));
+  assert.equal(runCli(repoArgs('init', project, framework.repo), env).code, 0);
+  return { project, frameworkRepo: framework.repo, commit: framework.commit, env };
 }
 
 function writeRouting(project: string, text: string): void {
@@ -47,7 +49,7 @@ function writeRouting(project: string, text: string): void {
 test('routing: the seed is created once and never overwritten, even under --overwrite', () => {
   const root = tempDir('routing-seed');
   try {
-    const { project, frameworkRepo } = initProject(root);
+    const { project, frameworkRepo, env } = initProject(root);
     const seedAbs = path.join(project, ROUTING_FILE);
     // A human edit the installer must preserve: seed-only means the file belongs to
     // the space that owns it, not to the payload.
@@ -57,7 +59,7 @@ test('routing: the seed is created once and never overwritten, even under --over
     writeRouting(project, edited);
 
     for (const extra of [[], ['--overwrite']]) {
-      const run = runCli(repoArgs('init', project, frameworkRepo, extra), cliEnv(os.tmpdir()));
+      const run = runCli(repoArgs('init', project, frameworkRepo, extra), env);
       assert.equal(run.code, 0, run.stdout);
       assert.match(run.stdout, /^seed routing: kept, never overwritten: /m);
       assert.equal(fs.readFileSync(seedAbs, 'utf8'), edited, `seed kept under ${extra.join(' ') || 'no flag'}`);
@@ -77,14 +79,14 @@ for (const [label, text, driftLine] of DRIFT_CASES) {
   test(`routing: ${label} prints drift lines and exits 4 on check`, () => {
     const root = tempDir('routing-drift-check');
     try {
-      const { project, frameworkRepo } = initProject(root);
+      const { project, frameworkRepo, env } = initProject(root);
       writeRouting(project, text);
 
-      const run = runCli(repoArgs('check', project, frameworkRepo), cliEnv(os.tmpdir()));
+      const run = runCli(repoArgs('check', project, frameworkRepo), env);
 
       assert.equal(run.code, EXIT_CODES.drift, run.stdout);
       assert.match(run.stdout, driftLine);
-      assert.match(run.stdout, /^check: fail — routing structure drift; /m);
+      assert.match(run.stdout, /^check: fail/m);
     } finally {
       cleanup(root);
     }
@@ -93,18 +95,18 @@ for (const [label, text, driftLine] of DRIFT_CASES) {
   test(`routing: ${label} prints drift lines, exits 4 on init, and still updates framework files`, () => {
     const root = tempDir('routing-drift-init');
     try {
-      const { project, frameworkRepo, commit } = initProject(root);
+      const { project, frameworkRepo, commit, env } = initProject(root);
       writeRouting(project, text);
       // A framework-owned file changes upstream, so "still updated" is observable.
       writeFrameworkFile(frameworkRepo, 'framework/roles/executor.md', '# executor v2\n');
       commit('executor v2');
 
-      const run = runCli(repoArgs('init', project, frameworkRepo), cliEnv(os.tmpdir()));
+      const run = runCli(repoArgs('init', project, frameworkRepo), env);
 
       assert.equal(run.code, EXIT_CODES.drift, run.stdout);
       assert.match(run.stdout, driftLine);
       assert.match(run.stdout, /^error \(drift\): /m);
-      // R7 orders update-then-report: the framework files are updated first.
+      // R7 orders link-then-report: the links are made first, and they read the updated home.
       assert.equal(
         fs.readFileSync(path.join(project, '.planning/orch/roles/executor.md'), 'utf8'),
         '# executor v2\n',

@@ -9,11 +9,11 @@ Package {{id}} is HIGH risk, so the short review file is not enough: it must sat
 - **RC5 — Finding classes and fields:** separate BLOCKING, NON-BLOCKING, and CONTRACT-DEFECT findings per Findings above. Each finding has origin, file:line, and smallest fix; contract defects are their own class and are never phrased as a conditional verdict.
 - **RC6 — Blocking evidence:** each BLOCKING finding names the contract item row it breaks and includes a reproduction. Findings that cite no contract item are NON-BLOCKING; out-of-scope observations are observations only.
 - **RC7 — Integrity line:** state whether you looked for test weakening, hard-coding or special-casing of a test, and bypassed guards, and state specifically what you found.
-- **RC8 — Verdict and marker:** PASS only when every row passes and there are zero BLOCKING findings; FAIL when there is at least one BLOCKING finding. The verdict matches the rows and finding classes. The last line is exactly the `REVIEW_COMPLETE` verdict marker, with the casing and form defined in Markers above; when RC12 applies, the last line is the defined `REVIEW_INSUFFICIENT` marker instead.
-- **RC9 — Review location:** name where the review ran. The before-and-after proof is taken by the harness (`orch_check_review`), not written here.
+- **RC8 — Verdict:** PASS only when every row passes and there are zero BLOCKING findings; FAIL when there is at least one BLOCKING finding. The verdict matches the rows and finding classes, and is reported with `orch_report` (`pass`, `fail`, or `insufficient` when RC12 applies).
+- **RC9 — Review location:** name where the review ran. The before-and-after proof is taken by the harness (`orch_finish`), not written here.
 - **RC10 — Coverage gaps:** state what was not inspected and why. Partial coverage with no findings is not a clean review.
 - **RC11 — Simplicity and maintainability:** assess per the simplicity bar above, ordered by risk. "None found" is valid. Every simplicity/maintainability finding cites code.
-- **RC12 — Insufficient review:** if a row cannot be filled because of a real reviewer limit — a capability gap shown by the work itself, or provider outage — name the missing item and reason and end with `REVIEW_INSUFFICIENT`, not a thin PASS or FAIL. Never use it as a refusal on routing, model, provider, or family grounds. Do not use it for work that is not ready for review; that goes to the Orchestrator.
+- **RC12 — Insufficient review:** if a row cannot be filled because of a real reviewer limit — a capability gap shown by the work itself, or provider outage — name the missing item and reason in the review file and report `outcome: "insufficient"` with `reason` via `orch_report`, not a thin PASS or FAIL. Never use it as a refusal on routing, model, provider, or family grounds. Do not use it for work that is not ready for review; that goes to the Orchestrator.
 
 ### Report sections
 

@@ -1,5 +1,5 @@
-// Tests for lib/session-turn.mjs: reading "did the worker end its turn, and what did
-// it say?" out of a pi session file. That final message is the worker's report.
+// Tests for lib/session-turn.mjs: checking for a fresh `orch_report` result file and,
+// when none exists, reading the worker's final message out of its pi session file.
 //
 // Example tests pin the shapes pi really writes; property tests pin the invariants
 // over arbitrary session histories (see ./property.mjs for replaying a failure).
@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { classifyTurn, lastSavedTurn, lastTurnEnd, readSessionTail } from "../lib/session-turn.mjs";
+import { freshResult, lastSavedTurn, lastTurnEnd, readSessionTail, resultStatus } from "../lib/session-turn.mjs";
 import { forAll, gen, TEXT_ALPHABET } from "./property.mjs";
 
 const SCRIPT = join(import.meta.dirname, "..", "lib", "session-turn.mjs");
@@ -92,25 +92,37 @@ describe("lastTurnEnd: examples", () => {
   });
 });
 
-describe("classifyTurn", () => {
-  test("the marker on the first line settles", () => {
-    assert.equal(classifyTurn("READY: T9 REPORT=/x.md\nall tests pass\n", "READY: T9"), "settled");
+describe("freshResult and settles", () => {
+  let dir;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "fresh-result-"));
   });
-  test("leading blank lines and markdown emphasis before the marker are allowed", () => {
-    assert.equal(classifyTurn("\n  \n**READY: T9** REPORT=/x.md", "READY: T9"), "settled");
-    assert.equal(classifyTurn("`READY: T9`", "READY: T9"), "settled");
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const result = (outcome, mtimeMs = ARMED + 1000) => {
+    const file = join(dir, "r.md.result.json");
+    writeFileSync(file, JSON.stringify({ kind: "review", outcome, summary: "s" }));
+    utimesSync(file, mtimeMs / 1000, mtimeMs / 1000);
+    return file;
+  };
+
+  test("a result written after the arm time is fresh", () => {
+    assert.equal(freshResult(result("pass"), ARMED).result.outcome, "pass");
   });
-  test("the marker quoted later in the message does not settle", () => {
-    assert.equal(classifyTurn("Tests fail.\nShould I still write READY: T9?", "READY: T9"), "turn_ended");
+  test("a result from before the arm time is stale", () => {
+    assert.equal(freshResult(result("pass", ARMED - 1000), ARMED), null);
   });
-  test("the marker mid-way through the first line does not settle", () => {
-    assert.equal(classifyTurn("Should I write READY: T9 even though tests fail?", "READY: T9"), "turn_ended");
+  test("a missing or unreadable result is null", () => {
+    assert.equal(freshResult(join(dir, "none.json"), ARMED), null);
+    writeFileSync(join(dir, "bad.json"), "{");
+    assert.equal(freshResult(join(dir, "bad.json"), 0), null);
   });
-  test("a final message without the marker is a plain turn end", () => {
-    assert.equal(classifyTurn("I have a question before I continue.", "READY: T9"), "turn_ended");
-  });
-  test("an empty marker never settles", () => {
-    assert.equal(classifyTurn("anything", ""), "turn_ended");
+  test("every outcome settles except a question and no_report", () => {
+    assert.equal(resultStatus({ outcome: "pass" }), "settled");
+    assert.equal(resultStatus({ outcome: "blocked" }), "settled");
+    assert.equal(resultStatus({ outcome: "question" }), "question");
+    assert.equal(resultStatus({ outcome: "no_report" }), "turn_ended");
+    assert.equal(resultStatus(null), "turn_ended");
   });
 });
 
@@ -176,25 +188,6 @@ describe("lastTurnEnd: properties", () => {
   });
 });
 
-describe("classifyTurn: properties", () => {
-  const markerGen = gen.string("ABC:_9", 12);
-  test("a first line that starts with the marker always settles", () => {
-    forAll(gen.record({ after: gen.string(TEXT_ALPHABET), marker: markerGen }), ({ after, marker }) => {
-      if (!marker.trim()) return;
-      assert.equal(classifyTurn(marker + after, marker), "settled");
-    });
-  });
-  test("a marker that only appears after the first line never settles", () => {
-    forAll(
-      gen.record({ first: gen.string("abcxyz .,?"), rest: gen.string(TEXT_ALPHABET), marker: markerGen }),
-      ({ first, rest, marker }) => {
-        if (!marker.trim() || !first.trim()) return;
-        assert.equal(classifyTurn(`${first}\n${rest}${marker}`, marker), "turn_ended");
-      },
-    );
-  });
-});
-
 // --- the last saved turn, as orch_status reads it ----------------------------------
 
 describe("lastSavedTurn", () => {
@@ -213,47 +206,32 @@ describe("lastSavedTurn", () => {
   };
 
   test("no folder at all is null, not an error", () => {
-    assert.equal(lastSavedTurn(join(dir, "missing"), "T9", "READY: T9"), null);
+    assert.equal(lastSavedTurn(join(dir, "missing"), "T9"), null);
   });
 
   test("an empty folder is null", () => {
-    assert.equal(lastSavedTurn(dir, "T9", "READY: T9"), null);
+    assert.equal(lastSavedTurn(dir, "T9"), null);
   });
 
   test("picks the newest of two saved turns of the task", () => {
     saved("T9-turn-old.md", "READY: T9 first", 1_000_000_000);
     const newest = saved("T9-turn-new.md", "READY: T9 second", 1_000_000_100);
-    const found = lastSavedTurn(dir, "T9", "READY: T9");
+    const found = lastSavedTurn(dir, "T9");
     assert.equal(found.file, newest);
     assert.equal(found.excerpt, "READY: T9 second");
     assert.equal(found.savedAt, new Date(1_000_000_100 * 1000).toISOString());
-  });
-
-  test("a message that starts with the marker, bolded, is settled", () => {
-    saved("T9-turn-a.md", "**READY: T9** done", 1_000_000_000);
-    assert.equal(lastSavedTurn(dir, "T9", "READY: T9").status, "settled");
-  });
-
-  test("a question quoting the marker on line 1 is turn_ended", () => {
-    saved("T9-turn-a.md", "should I write READY: T9?", 1_000_000_000);
-    assert.equal(lastSavedTurn(dir, "T9", "READY: T9").status, "turn_ended");
-  });
-
-  test("the marker only on a later line is turn_ended", () => {
-    saved("T9-turn-a.md", "I need a decision.\nREADY: T9 once you answer", 1_000_000_000);
-    assert.equal(lastSavedTurn(dir, "T9", "READY: T9").status, "turn_ended");
   });
 
   test("files of another task are ignored, even when newer", () => {
     const mine = saved("T9-turn-a.md", "READY: T9", 1_000_000_000);
     saved("OTHER-turn-b.md", "READY: OTHER", 1_000_000_500);
     saved("T9-IMPL-turn-c.md", "READY: T9-IMPL", 1_000_000_600);
-    assert.equal(lastSavedTurn(dir, "T9", "READY: T9").file, mine);
+    assert.equal(lastSavedTurn(dir, "T9").file, mine);
   });
 
   test("the excerpt is the first 200 characters with whitespace collapsed", () => {
     saved("T9-turn-a.md", `first\n\n   line\tof text ${"x".repeat(300)}`, 1_000_000_000);
-    const { excerpt } = lastSavedTurn(dir, "T9", "READY: T9");
+    const { excerpt } = lastSavedTurn(dir, "T9");
     assert.equal(excerpt.length, 200);
     assert.ok(excerpt.startsWith("first line of text xxx"));
     assert.ok(!/\s{2}|\n|\t/.test(excerpt));
@@ -296,11 +274,12 @@ describe("readSessionTail and the CLI", () => {
     const end = assistant({ text: "READY: T9\nline two\twith tab" });
     const file = join(dir, "s.jsonl");
     writeFileSync(file, jsonl([user(), end]));
-    const out = cli(file, String(ARMED), "READY: T9", dir, "T9-IMPL");
+    const out = cli(file, String(ARMED), join(dir, "none.result.json"), dir, "T9-IMPL");
     assert.equal(out.status, 0, out.stderr);
-    const [id, status, final, stop, excerpt] = out.stdout.trimEnd().split("\t");
+    const [id, status, final, stop, excerpt, outcome] = out.stdout.trimEnd().split("\t");
     assert.equal(id, end.id);
-    assert.equal(status, "settled");
+    assert.equal(status, "turn_ended");
+    assert.equal(outcome, "none");
     assert.equal(final, join(dir, `T9-IMPL-turn-${end.id}.md`));
     assert.equal(readFileSync(final, "utf8"), "READY: T9\nline two\twith tab");
     assert.equal(stop, "stop");
@@ -311,9 +290,9 @@ describe("readSessionTail and the CLI", () => {
     const end = assistant({ text: "READY: T9 first" });
     const file = join(dir, "once.jsonl");
     writeFileSync(file, jsonl([user(), end]));
-    const first = cli(file, String(ARMED), "READY: T9", dir, "T9").stdout.split("\t")[2];
+    const first = cli(file, String(ARMED), join(dir, "none.json"), dir, "T9").stdout.split("\t")[2];
     writeFileSync(first, "what the Orchestrator already read");
-    const again = cli(file, String(ARMED), "READY: T9", dir, "T9").stdout.split("\t")[2];
+    const again = cli(file, String(ARMED), join(dir, "none.json"), dir, "T9").stdout.split("\t")[2];
     assert.equal(again, first);
     assert.equal(readFileSync(first, "utf8"), "what the Orchestrator already read");
   });
@@ -323,25 +302,70 @@ describe("readSessionTail and the CLI", () => {
     writeFileSync(file, jsonl([user(), assistant({ text: "READY: T9" })]));
     const out = join(dir, "turns");
     mkdirSync(out);
-    cli(file, String(ARMED), "READY: T9", out, "T9");
+    cli(file, String(ARMED), join(dir, "none.json"), out, "T9");
     assert.deepEqual(readdirSync(out).filter((name) => !name.endsWith(".md")), []);
   });
 
   test("CLI prints nothing when no turn has ended, or the file is missing", () => {
     const file = join(dir, "s.jsonl");
     writeFileSync(file, jsonl([user(), assistant({ stopReason: "toolUse" })]));
-    assert.equal(cli(file, String(ARMED), "M", dir, "T").stdout, "");
-    assert.equal(cli(join(dir, "missing.jsonl"), String(ARMED), "M", dir, "T").stdout, "");
+    assert.equal(cli(file, String(ARMED), join(dir, "none.json"), dir, "T").stdout, "");
+    assert.equal(cli(join(dir, "missing.jsonl"), String(ARMED), join(dir, "none.json"), dir, "T").stdout, "");
   });
 
-  test("CLI property: the printed line always has five non-empty fields", () => {
+  test("CLI: a fresh result settles, even with no final message after the tool call", () => {
+    const file = join(dir, "r.jsonl");
+    writeFileSync(file, jsonl([user(), assistant({ stopReason: "toolUse" })]));
+    const result = join(dir, "T9.md.result.json");
+    writeFileSync(result, JSON.stringify({ kind: "review", outcome: "fail", summary: "two findings", at: "2026-12-21T10:00:00.000Z" }));
+    const [id, status, final, stop, excerpt, outcome] = cli(file, String(ARMED), result, dir, "T9").stdout.trimEnd().split("\t");
+    assert.match(id, /^result-\d+-fail-/);
+    assert.deepEqual([status, final, stop, excerpt, outcome], ["settled", result, "orch_report", "two findings", "fail"]);
+  });
+
+  test("CLI: two results with the same mtime still get distinct ids when outcome or timestamp differs", () => {
+    const file = join(dir, "same-mtime.jsonl");
+    writeFileSync(file, jsonl([user(), assistant({ stopReason: "toolUse" })]));
+    const result = join(dir, "T9.md.result.json");
+    const ts = (ARMED + 5000) / 1000;
+    writeFileSync(result, JSON.stringify({ kind: "implementation", outcome: "question", reason: "Which?", at: "2026-12-21T10:00:01.000Z" }));
+    utimesSync(result, ts, ts);
+    const id1 = cli(file, String(ARMED), result, dir, "T9").stdout.split("\t")[0];
+    writeFileSync(result, JSON.stringify({ kind: "implementation", outcome: "ready", summary: "done", at: "2026-12-21T10:00:02.000Z" }));
+    utimesSync(result, ts, ts);
+    const id2 = cli(file, String(ARMED), result, dir, "T9").stdout.split("\t")[0];
+    assert.notEqual(id1, id2);
+  });
+
+  test("CLI: a question keeps the lane open and carries the question", () => {
+    const file = join(dir, "q.jsonl");
+    writeFileSync(file, jsonl([user(), assistant({ stopReason: "toolUse" })]));
+    const result = join(dir, "T9.md.result.json");
+    writeFileSync(result, JSON.stringify({ kind: "implementation", outcome: "question", reason: "Which API version?", summary: "" }));
+    const fields = cli(file, String(ARMED), result, dir, "T9").stdout.trimEnd().split("\t");
+    assert.deepEqual(fields.slice(1), ["question", result, "orch_report", "Which API version?", "question"]);
+  });
+
+  test("CLI: a no_report result is a turn end that names its outcome, even without a readable session file", () => {
+    const file = join(dir, "n.jsonl");
+    writeFileSync(file, jsonl([user(), assistant({ text: "I think it is fine" })]));
+    const result = join(dir, "T9.md.result.json");
+    writeFileSync(result, JSON.stringify({ kind: "review", outcome: "no_report", summary: "stopped early" }));
+    const fields = cli(file, String(ARMED), result, dir, "T9").stdout.trimEnd().split("\t");
+    assert.equal(fields[1], "turn_ended");
+    assert.equal(fields[5], "no_report");
+    const noSession = cli(join(dir, "missing.jsonl"), String(ARMED), result, dir, "T9").stdout.trimEnd().split("\t");
+    assert.deepEqual(noSession.slice(1), ["turn_ended", "-", "settle_hook", "stopped early", "no_report"]);
+  });
+
+  test("CLI property: the printed line always has six non-empty fields", () => {
     const file = join(dir, "c.jsonl");
     forAll(
       gen.record({ text: gen.string(TEXT_ALPHABET), stopReason: gen.pick(["stop", "error", "aborted"]) }),
       ({ text, stopReason }) => {
         writeFileSync(file, jsonl([assistant({ text, stopReason })]));
-        const fields = cli(file, String(ARMED), "READY", dir, "T").stdout.replace(/\n$/, "").split("\t");
-        assert.equal(fields.length, 5);
+        const fields = cli(file, String(ARMED), join(dir, "none.json"), dir, "T").stdout.replace(/\n$/, "").split("\t");
+        assert.equal(fields.length, 6);
         assert.ok(fields.every((field) => field.length > 0 && !field.includes("\n")), JSON.stringify(fields));
       },
       { runs: 25 },

@@ -15,37 +15,34 @@ const IDLE_GRACE = '"${IDLE_GRACE_SECONDS:-180}"';
 
 /**
  * Pre-submit single-sourcing check for orch_dispatch (study DELIVERY-STUDY-T160,
- * proposal P1). The brief about to be submitted must literally name the report
- * path and the settle marker the relay will gate on: 11 lanes had the dispatched
- * gate path diverge from the path the brief told the worker to write. Literal
- * substring matching only -- no glob, no whitelist. Lives here with the relay
- * renderer so the check can be tested without loading the pi runtime.
+ * proposal P1). The brief about to be submitted must literally name the report path:
+ * 11 lanes had the dispatched gate path diverge from the path the brief told the worker
+ * to write. Literal substring matching only -- no glob, no whitelist. Lives here with the
+ * relay renderer so the check can be tested without loading the pi runtime.
  *
- * Returns the list of failed checks: "reportPath" when NEITHER the as-given path
- * nor the normalised path appears in the brief text, "marker" when the marker
- * string does not appear. An empty list means pass.
+ * Returns the list of failed checks: "reportPath" when NEITHER the as-given path nor the
+ * normalised path appears in the brief text. An empty list means pass.
  */
-export function briefMismatch(brief, reportPathGiven, reportPathNormalised, marker) {
+export function briefMismatch(brief, reportPathGiven, reportPathNormalised) {
   const failures = [];
   if (!brief.includes(reportPathGiven) && !brief.includes(reportPathNormalised)) failures.push("reportPath");
-  if (!brief.includes(marker)) failures.push("marker");
   return failures;
 }
 
 /**
- * A watch-only relay. Its ONLY completion signal is the worker's TURN END: when the
- * newest message in the worker's pi session file is an assistant message that stopped
- * (not a tool call), written after the relay was armed, that final message IS the
- * worker's report -- the way a subagent's final message is its result.
- * `session-turn.mjs` reads it, saves it under FINAL_DIR, and labels it:
- *   settled     -- the final message starts with the dispatched marker. Exits.
- *   turn_ended  -- it does not: the worker asked something, stopped early, or wrote a
- *                  different marker. inspect-agent; the relay keeps watching, and
- *                  every later turn end earns its own event (one per turn, never twice).
- * One look is enough: the check runs only while herdr says idle or done, and the newest
- * message must be a stopped assistant message, never a tool call, so a pause between
- * tool calls is never mistaken for a turn end. A report file the worker writes is never
- * read by the relay: a file that carries the marker settles nothing.
+ * A watch-only relay. Its ONLY completion signal is the worker's RESULT: the
+ * `<report>.result.json` its `orch_report` call wrote (lib/orch-report.mjs), newer than
+ * the arm time. `session-turn.mjs` checks for it, and otherwise for a turn end in the
+ * worker's pi session file, whose final message it saves under FINAL_DIR:
+ *   settled     -- a result was written (any outcome but question or no_report). Exits.
+ *   question    -- the worker asks for clarification and waits in its pane; answer it
+ *                  with a prompt. The relay keeps watching for its next result.
+ *   turn_ended  -- the worker ended a turn without a result: it asked something, or
+ *                  stopped early (OUTCOME=no_report when the settle hook gave up on it).
+ *                  inspect-agent; the relay keeps watching, and every later turn end
+ *                  earns its own event (one per turn, never twice).
+ * The check runs only while herdr says idle or done. Nothing parses the model's text:
+ * neither the final message nor the report file can settle a lane.
  *
  * Beyond that it reports three agent facts, and nothing else:
  *   gone           -- the agent has left the herdr registry (3 confirmed reads in a row)
@@ -80,7 +77,7 @@ set -u
 AGENT=${shellQuote(o.agent)}
 TASK=${shellQuote(o.task)}
 REPORT=${shellQuote(o.report)}
-MARKER=${shellQuote(o.marker)}
+RESULT=${shellQuote(o.result)}
 TSK_ID=${shellQuote(o.tskId)}
 RELAY_LOG=${shellQuote(o.log)}
 NODE=${shellQuote(o.node ?? "node")}
@@ -160,23 +157,27 @@ relay_await() {  # herdr --until arguments
   fi
 }
 
-# Has the worker ended a NEW turn? Its final message is the report.
+# Has the worker reported, or ended a NEW turn without reporting?
 turn_end_check() {
   [ -n "$SESSION_TURN" ] || return 0
-  local session line id status final stop excerpt extra
+  local session line id status final stop excerpt outcome extra
+  # An unknown session still lets a written result settle the lane.
   session=$(relay_session "$AGENT")
-  [ -n "$session" ] || return 0
-  line=$("$NODE" "$SESSION_TURN" "$session" "$ARMED_AT" "$MARKER" "$FINAL_DIR" "$TASK" 2>>"\${RELAY_LOG:-/dev/null}")
+  line=$("$NODE" "$SESSION_TURN" "$session" "$ARMED_AT" "$RESULT" "$FINAL_DIR" "$TASK" 2>>"\${RELAY_LOG:-/dev/null}")
   [ -n "$line" ] || return 0
-  IFS=$'\\t' read -r id status final stop excerpt <<<"$line"
+  IFS=$'\\t' read -r id status final stop excerpt outcome <<<"$line"
   [ "$id" = "$last_seen" ] && return 0
   last_seen=$id
   idle_fired=yes
   [ "$final" = "-" ] && final=$REPORT
   if [ "$status" = settled ]; then
-    extra="STOP=$stop EXCERPT=$(sq "$excerpt")"
+    final=$REPORT
+    extra="OUTCOME=$outcome RESULT=$(sq "$RESULT") SUMMARY=$(sq "$excerpt")"
+  elif [ "$status" = question ]; then
+    final=$REPORT
+    extra="OUTCOME=question RESULT=$(sq "$RESULT") QUESTION=$(sq "$excerpt")"
   else
-    extra="STOP=$stop EXPECTED_MARKER=$(sq "$MARKER") NOT_FOUND EXCERPT=$(sq "$excerpt")"
+    extra="STOP=$stop OUTCOME=$outcome RESULT=$(sq "$RESULT") EXCERPT=$(sq "$excerpt")"
   fi
   emit "$status" "$st" "$final" "$extra"
   [ "$status" = settled ] && exit 0

@@ -27,6 +27,6 @@ The Planner is advisory and writes contracts. It writes package files when requi
 
 Planning never changes decisions and never controls workers. The Planner does not refuse work on routing, model, provider, or family grounds: separation is enforced only at dispatch by the Orchestrator. Doubt about scope or design goes back to the Orchestrator as a question, never as a refusal.
 
-## Markers
+## Reporting
 
-This role's markers and final-message rule are in `.planning/orch/skills/deliver-task/SKILL.md`, Markers (Planner).
+Write the plan report at the brief's report path and finish by calling `orch_report` (`done`, `blocked` with `reason`, or `question` with `reason`), per `.planning/orch/skills/deliver-task/SKILL.md` (Worker outcomes).

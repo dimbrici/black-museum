@@ -151,6 +151,16 @@ const isLoopStopped = (heading: string) => heading.startsWith("Loop stopped");
 const isState = (heading: string, words: string[]) =>
   words.some((word) => heading === word || heading.startsWith(`${word} `));
 
+/** The fix cycles that still count, and whether the loop is open: no 'Loop stopped' after the last one. */
+export function fixLoop(text: string): { cycles: number; open: boolean } {
+  const headings = liveSections(parseSections(text)).map((s) => s.heading);
+  const last = headings.findLastIndex(isFixCycle);
+  return {
+    cycles: headings.filter(isFixCycle).length,
+    open: last >= 0 && !headings.slice(last + 1).some(isLoopStopped),
+  };
+}
+
 function checkFixLoop(current: string, title: string, replaced: string | undefined, body: string): void {
   if (isLoopStopped(title)) {
     const reason = /^\s*reason:\s*(\S+)\s*$/m.exec(body)?.[1];
@@ -161,33 +171,27 @@ function checkFixLoop(current: string, title: string, replaced: string | undefin
     }
     return;
   }
-  const live = liveSections(parseSections(current));
+  const loop = fixLoop(current);
   if (isFixCycle(title)) {
     // A section that replaces a fix cycle swaps one for another and adds none.
     const swaps = replaced !== undefined && isFixCycle(replaced);
-    if (!swaps && live.filter((s) => isFixCycle(s.heading)).length >= MAX_FIX_CYCLES) {
+    if (!swaps && loop.cycles >= MAX_FIX_CYCLES) {
       throw new LedgerRefusal(
         `the loop is capped at three fix cycles; append a 'Loop stopped' section with reason: max_cycles and escalate to the human.`,
       );
     }
     return;
   }
-  if (isState(title, CLOSING_STATES)) {
-    let lastFix = -1;
-    live.forEach((s, i) => {
-      if (isFixCycle(s.heading)) lastFix = i;
-    });
-    if (lastFix >= 0 && !live.slice(lastFix + 1).some((s) => isLoopStopped(s.heading))) {
-      throw new LedgerRefusal(
-        `record why the fix loop stopped first: append a 'Loop stopped' section with reason: <${STOP_REASONS.join(" | ")}>.`,
-      );
-    }
+  if (isState(title, CLOSING_STATES) && loop.open) {
+    throw new LedgerRefusal(
+      `record why the fix loop stopped first: append a 'Loop stopped' section with reason: <${STOP_REASONS.join(" | ")}>.`,
+    );
   }
 }
 
 /**
  * Refuse a package file the helpers would refuse later. The same checker that
- * orch_dispatch and orch_merge_back run reads the body here, so a missing field or a
+ * orch_dispatch and orch_finish run reads the body here, so a missing field or a
  * bad contract id is found when the file is created, not at merge time. Without the
  * checker (not an orchestrated repo) there is nothing to check against, so it is skipped.
  */

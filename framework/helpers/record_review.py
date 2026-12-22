@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Record a reviewer's verdict for package <ID> from its review file.
+"""Record a reviewer's verdict for package <ID> from its orch_report result.
 
     record_review.py <repo> <ID> <review-file>   print "record_review: PASS|FAIL <ID> at <sha>", exit 0;
                                                  no usable verdict: message on stderr, exit 1;
                                                  package or usage error: exit 2
 
-The review file's last non-empty line must be `REVIEW_COMPLETE: <ID> RESULT=<PASS|FAIL> REPORT=...`.
-`REVIEW_INSUFFICIENT`, another id, or no marker records nothing. The verdict is tied to the
-package branch's head now; orch_check_review runs this only after it proved the tree unchanged.
+Reads `<review-file>.result.json` written by `orch_report`: kind must be "review" and outcome
+must be "pass" or "fail". "insufficient", "question", "no_report", another kind, or a missing
+result file records nothing. The verdict is tied to the package branch's head now;
+orch_finish runs this only after it proved the tree unchanged.
 """
 
 import os
-import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -19,13 +19,13 @@ import checks_record
 import package_file
 
 USAGE = "usage: record_review.py <repo> <ID> <review-file>"
-MARKER = re.compile(r"^REVIEW_COMPLETE: (\S+) RESULT=(PASS|FAIL)\b")
+VERDICTS = {"pass": "PASS", "fail": "FAIL"}
 
 
-def verdict(text, pkg_id):
-    lines = [l.strip() for l in text.splitlines() if l.strip()]
-    m = MARKER.match(lines[-1]) if lines else None
-    return m.group(2) if m and m.group(1) == pkg_id else None
+def verdict(worker_result):
+    if not isinstance(worker_result, dict) or worker_result.get("kind") != "review":
+        return None
+    return VERDICTS.get(worker_result.get("outcome"))
 
 
 def main(argv):
@@ -39,15 +39,26 @@ def main(argv):
         for p in exc.problems:
             sys.stderr.write(f"record_review: {p}\n")
         return 2
+    review_abs = review if os.path.isabs(review) else os.path.normpath(os.path.join(repo, review))
     try:
-        with open(os.path.join(repo, review), encoding="utf-8") as fh:
-            text = fh.read()
+        with open(review_abs, encoding="utf-8") as fh:
+            review_text = fh.read()
     except OSError as exc:
         sys.stderr.write(f"record_review: cannot read {review}: {exc.strerror}\n")
         return 2
-    result = verdict(text, pkg_id)
+    if not review_text.strip():
+        sys.stderr.write(f"record_review: {review} is empty; nothing recorded\n")
+        return 1
+    worker_result, err = checks_record.read_worker_result(review_abs)
+    if worker_result is None:
+        sys.stderr.write(f"record_review: {err}; nothing recorded\n")
+        return 1
+    result = verdict(worker_result)
     if result is None:
-        sys.stderr.write(f"record_review: {review} does not end in REVIEW_COMPLETE: {pkg_id} RESULT=PASS|FAIL; nothing recorded\n")
+        sys.stderr.write(
+            f"record_review: {checks_record.result_path(review)} has kind={worker_result.get('kind')!r} "
+            f"outcome={worker_result.get('outcome')!r}, not a review pass/fail; nothing recorded\n"
+        )
         return 1
     head = checks_record.branch_head(repo, pkg["branch"])
     if head is None:

@@ -22,7 +22,6 @@ import {
   cliEnv,
   hashTree,
   makeRepoProject,
-  readInitRecordFile,
   tempDir,
 } from './fixture.ts';
 
@@ -156,11 +155,12 @@ test('pack: the tarball installs a real copy that runs with no checkout behind i
       [...payload].sort(),
       'the package ships exactly the repo-mode payload under framework/',
     );
-    for (const prefix of ['tools/', 'pi-extensions/', 'docs/', 'node_modules/']) {
+    assert.ok(packedPaths.has('pi-extensions/orch-dispatch.ts'), 'the tarball ships the pi extensions the install sets up');
+    for (const prefix of ['tools/', 'docs/', 'node_modules/']) {
       const leaked = [...packedPaths].filter((p) => p.startsWith(prefix));
       assert.deepEqual(leaked, [], `the tarball ships nothing under ${prefix}`);
     }
-    const testFiles = [...packedPaths].filter((p) => /\.test\.|(^|\/)test\//.test(p));
+    const testFiles = [...packedPaths].filter((p) => /\.test\.|(^|\/)tests?\/|(^|\/)test_[^/]*\.py$/.test(p));
     assert.deepEqual(testFiles, [], 'the tarball ships no test files');
     assert.ok(
       !fs.existsSync(path.join(copy, '.bm-framework.json')),
@@ -169,8 +169,11 @@ test('pack: the tarball installs a real copy that runs with no checkout behind i
 
     // Step 4: global install into a temporary prefix, as a real copy.
     const prefix = path.join(root, 'prefix');
+    // The install sets the machine up (postinstall), so it gets a home of its own.
+    const home = path.join(root, 'home');
+    fs.mkdirSync(home, { recursive: true });
     ok(
-      sh('npm', ['i', '-g', '--prefix', prefix, '--no-audit', '--no-fund', tgz], { env: PACK_ENV }),
+      sh('npm', ['i', '-g', '--prefix', prefix, '--no-audit', '--no-fund', tgz], { env: { ...PACK_ENV, HOME: home } }),
       'npm i -g',
     );
     const pkgDir = path.join(prefix, 'lib', 'node_modules', '@dimbrici', 'bm');
@@ -188,8 +191,6 @@ test('pack: the tarball installs a real copy that runs with no checkout behind i
     const bin = path.join(prefix, 'bin', 'bm');
 
     // Step 5: run the installed bin (`cliEnv` already puts node's directory first on PATH).
-    const home = path.join(root, 'home');
-    fs.mkdirSync(home, { recursive: true });
     const env = cliEnv(home);
 
     const help = sh(bin, ['--help'], { env });
@@ -202,6 +203,15 @@ test('pack: the tarball installs a real copy that runs with no checkout behind i
       .version;
     assert.equal(version.stdout.trim(), `${pkgVersion} (${shortSha})`, 'bm --version names the package and commit');
 
+    // The install itself set the machine up: no `bm update` was run by hand.
+    const homeOrch = path.join(home, '.pi', 'agent', 'orch', 'framework', '.planning', 'orch');
+    assert.ok(fs.existsSync(path.join(homeOrch, 'roles', 'orchestrator.md')), 'postinstall put the framework in the home');
+    assert.ok(fs.existsSync(path.join(home, '.pi', 'agent', 'extensions', 'orch-dispatch.ts')), 'postinstall put the pi extensions in the home');
+    assert.ok(
+      JSON.parse(fs.readFileSync(path.join(home, '.pi', 'agent', 'models.json'), 'utf8')).providers['github-copilot'],
+      'postinstall wrote the provider overrides',
+    );
+
     const projectA = makeRepoProject(path.join(root, 'project-a'));
     const dry = sh(bin, ['init', '--project', projectA, '--dry-run'], { env });
     ok(dry, 'bm init --dry-run');
@@ -210,48 +220,38 @@ test('pack: the tarball installs a real copy that runs with no checkout behind i
 
     const init = sh(bin, ['init', '--project', projectA], { env });
     ok(init, 'bm init');
-    assert.equal(readInitRecordFile(projectA).sha, headSha, 'the init record names the packed commit');
-    assert.match(init.stdout, /guidance: .*npm i -g https:\/\/github\.com\/dimbrici\/black-museum\/releases\/latest\/download\/bm\.tgz/, 'the first init names the release tarball');
-    assert.ok(!dry.stdout.includes('is an installed copy of'), `default ref is not noisy: ${dry.stdout}`);
-    assert.ok(!init.stdout.includes('is an installed copy of'), `default ref is not noisy: ${init.stdout}`);
-
-    // A symbolic ref against the installed copy resolves to its one commit, and says so.
-    const projectRef = makeRepoProject(path.join(root, 'project-ref'));
-    const otherRef = sh(bin, ['init', '--project', projectRef, '--dry-run', '--ref', 'some-other-ref'], { env });
-    ok(otherRef, 'bm init --dry-run --ref some-other-ref');
-    assert.ok(
-      otherRef.stdout.includes('--ref some-other-ref resolves to that commit'),
-      `a symbolic ref against an installed copy is named: ${otherRef.stdout}`,
+    assert.ok(init.stdout.includes('machine: setup matches'), `init finds the machine already set up: ${init.stdout}`);
+    assert.equal(
+      fs.readlinkSync(path.join(projectA, '.planning', 'orch', 'skills')),
+      path.join(homeOrch, 'skills'),
+      'the repository links to the home instead of copying',
     );
-    assert.ok(otherRef.stdout.includes(`sha=${shortSha}`), `the note names the installed commit: ${otherRef.stdout}`);
 
-    // Step 6: payload parity with a git root.
-    const projectB = makeRepoProject(path.join(root, 'project-b'));
+    // Step 6: payload parity with a git root. The same framework, read from the
+    // checkout, lays down the same framework files in a home of its own.
+    const home2 = path.join(root, 'home2');
+    fs.mkdirSync(home2, { recursive: true });
+    const stub = path.join(root, 'stub-bin');
+    fs.mkdirSync(stub, { recursive: true });
+    fs.writeFileSync(path.join(stub, 'pi'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const checkoutEnv = cliEnv(home2);
+    checkoutEnv.PATH = `${stub}${path.delimiter}${checkoutEnv.PATH}`;
     const checkout = spawnSync(
       process.execPath,
-      [path.join(copy, 'tools', 'bm', 'cli.ts'), 'init', '--project', projectB, '--framework', copy],
-      { cwd: copy, env, encoding: 'utf8' },
+      [path.join(copy, 'tools', 'bm', 'cli.ts'), 'update', '--framework', copy, '--home', home2],
+      { cwd: copy, env: checkoutEnv, encoding: 'utf8' },
     );
-    assert.equal(checkout.status, 0, `checkout init failed:\n${checkout.stdout}\n${checkout.stderr}`);
-    assert.equal(readInitRecordFile(projectB).sha, headSha, 'the checkout init record names the same commit');
-
-    const treeA = hashTree(path.join(projectA, '.planning', 'orch'));
-    const treeB = hashTree(path.join(projectB, '.planning', 'orch'));
-    treeA.delete('init-record.json');
-    treeB.delete('init-record.json');
-    assert.ok(treeA.size > 0, 'the installed init wrote a payload');
-    for (const rel of treeA.keys()) {
+    assert.equal(checkout.status, 0, `checkout update failed:\n${checkout.stdout}\n${checkout.stderr}`);
+    const frameworkA = hashTree(path.join(home, '.pi', 'agent', 'orch'));
+    const frameworkB = hashTree(path.join(home2, '.pi', 'agent', 'orch'));
+    assert.ok(frameworkA.size > 0, 'the installed package wrote a framework');
+    for (const rel of frameworkA.keys()) {
       assert.ok(!rel.endsWith('.bm-framework.json'), `the marker never becomes a payload path: ${rel}`);
     }
     assert.deepEqual(
-      [...treeA.entries()],
-      [...treeB.entries()],
-      'installed package and git root install byte-identical payloads',
-    );
-    assert.deepEqual(
-      readInitRecordFile(projectA).installedPaths,
-      readInitRecordFile(projectB).installedPaths,
-      'installed package and git root record the same installed paths',
+      [...frameworkA.entries()],
+      [...frameworkB.entries()],
+      'installed package and git root set up byte-identical frameworks',
     );
 
     // Step 7: no link back. The tarball and the working copy are gone; the installed
@@ -331,7 +331,7 @@ test('pack: installed bm upgrade updates in place, is idempotent, and supports -
 
     // Install v0.1.0 into a temporary global prefix.
     const prefix = path.join(root, 'prefix');
-    ok(sh('npm', ['i', '-g', '--prefix', prefix, '--no-audit', '--no-fund', v1.tgz], { env: PACK_ENV }), 'install 0.1.0');
+    ok(sh('npm', ['i', '-g', '--prefix', prefix, '--no-audit', '--no-fund', v1.tgz], { env: { ...PACK_ENV, HOME: path.join(root, 'home') } }), 'install 0.1.0');
     const bin = path.join(prefix, 'bin', 'bm');
     const home = path.join(root, 'home');
     fs.mkdirSync(home, { recursive: true });

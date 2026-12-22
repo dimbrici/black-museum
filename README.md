@@ -6,16 +6,16 @@ It separates proposing, editing, reviewing, and approving across independent rol
 
 ## Quickstart
 
-Install the `bm` CLI from the latest GitHub Release and place the framework files into a repository:
+Install the `bm` CLI from the latest GitHub Release. The install sets the machine up once: the framework in `~/.pi/agent/orch`, the pi extensions, [pi-meter](https://github.com/dimbrici/pi-meter) and the provider overrides in `~/.pi/agent/models.json`. Then point each repository at it:
 
 ```bash
 npm i -g https://github.com/dimbrici/black-museum/releases/latest/download/bm.tgz
 
 cd your-project
-bm init          # installs roles, skills, helpers, and seeds models.yaml under .planning/orch/
-bm check         # verifies installed files match the recorded commit
-bm diff          # previews updates before running `bm init` again
-bm upgrade       # upgrades the global `bm` CLI and its bundled framework payload
+bm init          # links .planning/orch/ to the machine setup, seeds models.yaml, updates .gitignore
+bm check         # reports anything missing on the machine or in this repository
+bm update        # refreshes the machine setup (run it if npm skipped install scripts)
+bm upgrade       # upgrades the global `bm` CLI; the new version sets the machine up again
 ```
 
 One-off use without installing globally:
@@ -24,7 +24,7 @@ One-off use without installing globally:
 npx -y https://github.com/dimbrici/black-museum/releases/latest/download/bm.tgz init
 ```
 
-After `bm init`, edit `.planning/orch/roles/models.yaml` with your provider/model assignments (keeping `implementation` and `reviewer` on different model families). For version pinning, offline resolution, machine-home installs (`bm install --allow-extensions-root`), and troubleshooting, see [docs/installation.md](docs/installation.md).
+After `bm init`, edit `.planning/orch/roles/models.yaml` with your provider/model assignments (keeping `implementation` and `reviewer` on different model families). For version pinning, what the install sets up, and troubleshooting, see [docs/installation.md](docs/installation.md).
 
 ## How it fits together
 
@@ -41,7 +41,7 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | **Skills** | `framework/skills/` | 10 on-demand `SKILL.md` procedures (7 portable engineering/review skills + 3 harness workflow skills) plus bundled templates and references. |
 | **Role cards & models** | `framework/roles/` | 8 thin role cards declaring `role:` and `skills:` in YAML front matter, plus user-editable [`models.yaml`](framework/roles/models.yaml). |
 | **Helpers** | `framework/helpers/` | Shell and Python scripts that resolve models ([`routing_lookup.py`](framework/helpers/routing_lookup.py)), resolve bound skills ([`resolve_skills.py`](framework/helpers/resolve_skills.py)), launch Pi with explicit `--skill` flags ([`start-agent.sh`](framework/helpers/start-agent.sh)), watch relays, and check ring boundaries ([`check_scope.py`](framework/helpers/check_scope.py)). |
-| **Pi extensions** | `pi-extensions/` | Runtime hooks and control-plane tools: [`orchdoc.ts`](pi-extensions/orchdoc.ts) (injects Orchestrator rules every turn), [`orch-dispatch.ts`](pi-extensions/orch-dispatch.ts) (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`), relay inbox, detached command runner, and watchdog. |
+| **Pi extensions** | `pi-extensions/` | Runtime hooks and control-plane tools: [`orchdoc.ts`](pi-extensions/orchdoc.ts) (injects Orchestrator rules every turn), [`orch-dispatch.ts`](pi-extensions/orch-dispatch.ts) (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`, package checks), [`orch-report.ts`](pi-extensions/orch-report.ts) (in-worker `orch_report` result tool), relay inbox, detached command runner, and watchdog. |
 
 ## The 10 skills
 
@@ -49,9 +49,9 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 
 | Skill | Purpose |
 | --- | --- |
-| [`house-rules`](framework/skills/house-rules/SKILL.md) | Control-plane invariants: authorization gates, risk tiers, evidence, callbacks/markers, ledger states, classification, and never blocking on the human. |
+| [`house-rules`](framework/skills/house-rules/SKILL.md) | Control-plane invariants: authorization gates, risk tiers, evidence, callbacks and reporting, ledger states, classification, and never blocking on the human. |
 | [`settle-question`](framework/skills/settle-question/SKILL.md) | Decision workflow: question pool, human-gated Research lane, Major dialogue lane, Minor lane (one Decision Maker), Architect conformance check, and batch approval. |
-| [`deliver-task`](framework/skills/deliver-task/SKILL.md) | Execution and standalone refactoring lifecycle (Plan, Start, Review, Fix, Finish, refactor packages, drift check), standing review criteria RC1–RC12, markers, and brief templates (`templates/`). |
+| [`deliver-task`](framework/skills/deliver-task/SKILL.md) | Execution and standalone refactoring lifecycle (Plan, Start, Review, Fix, Finish, refactor packages, drift check), standing review criteria RC1–RC12, worker outcomes, and brief templates (`templates/`). |
 | [`check-drift`](framework/skills/check-drift/SKILL.md) | The Researcher's read-only comparison of `.planning/specs` with the code: a dated drift report with one row per mismatch for the human to decide. |
 
 ### Portable skills (`scope: portable`)
@@ -64,7 +64,7 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | [`refactor-code`](framework/skills/refactor-code/SKILL.md) | Behaviour-preserving refactoring loop with pre-flight checks and pattern catalogue. |
 | [`sketch-design`](framework/skills/sketch-design/SKILL.md) | Component diagrams via external `uml-viewer` (map, what-if proposals, stub sketches, `.metrics/` overlay); holds `md_uml.py` and `ir_to_mermaid.py`. |
 | [`explore-feature`](framework/skills/explore-feature/SKILL.md) | Advisory feature exploration that turns an open idea into a concise brief and decision candidates. |
-| [`write-pr`](framework/skills/write-pr/SKILL.md) | Pull request authoring rules: lead with the problem, plain language, Mermaid structure diff, and zero tool attribution. |
+| [`write-pr`](framework/skills/write-pr/SKILL.md) | Pull request authoring rules: story-first body, design choices with their price, a numbered change map, and a helper to publish and read back the body. |
 
 ## The 8 roles
 
@@ -73,7 +73,7 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | Control plane | [`orchestrator.md`](framework/roles/orchestrator.md) | `control-plane` | Classifies work, checks authority, dispatches workers, verifies evidence, owns `.planning/ledger/` and the `tsk` board; never edits repo code. |
 | Execution | [`planner.md`](framework/roles/planner.md) | `planning` | Partitions settled specs into reviewable packages and authors task/review briefs. |
 | Execution | [`executor.md`](framework/roles/executor.md) | `implementation` | Only role that edits code, isolated in its own branch and worktree; never pushes or merges. |
-| Execution | [`reviewer.md`](framework/roles/reviewer.md) | `reviewer` | Fresh, read-only review (a different model family from the Executor for HIGH-risk work); verdicts `PASS`, `FAIL`, or `REVIEW_INSUFFICIENT`. |
+| Execution | [`reviewer.md`](framework/roles/reviewer.md) | `reviewer` | Fresh, read-only review (a different model family from the Executor for HIGH-risk work); verdicts `pass`, `fail`, or `insufficient` via `orch_report`. |
 | Decision | [`architect.md`](framework/roles/architect.md) | `architect` | Triages questions, checks conformance, stewards maintainability debt; sole writer of `.planning/specs/` and `.planning/decisions/`. |
 | Decision | [`interlocutor.md`](framework/roles/interlocutor.md) | `interlocutor` | Holds Major-lane decision dialogues and pre-pool feature explorations directly with the human. |
 | Decision | [`deliberation.md`](framework/roles/deliberation.md) | `deliberation` | Minor-lane Decision Maker (read-only, no human contact). |
@@ -81,10 +81,10 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 
 ## Requirements
 
-- **`bm` CLI**: Node.js `>= 22` and npm (no git checkout or git binary required for installed `init`, `check`, or `diff`).
+- **`bm` CLI**: Node.js `>= 22` and npm (no git checkout or git binary required for installed `update`, `init`, or `check`).
 - **Running the automated orchestration loop**: Pi, Herdr, Git, Bash, Python 3 with PyYAML (for `routing_lookup.py`), and configured model providers in `models.yaml`.
 - **Optional**: Local SearXNG service for `pi-extensions/web_search.ts` (offline coordination does not require it).
-- **Optional**: [pi-meter](https://github.com/dimbrici/pi-meter) records what each pi session costs. `bm install --allow-extensions-root` installs it unless you pass `--without meter` ([details](docs/installation.md#optional-pi-packages)).
+- **Optional**: [pi-meter](https://github.com/dimbrici/pi-meter) records what each pi session costs. `bm update` installs it unless you pass `--without meter` ([details](docs/installation.md#optional-pi-packages)).
 
 ## Documentation
 
@@ -92,12 +92,12 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | --- | --- |
 | [docs/how-it-works.md](docs/how-it-works.md) | End-to-end roles, workflow routes, human authorization gates, and the control loop. |
 | [docs/workflows-overview.svg](docs/workflows-overview.svg) | Visual map of control plane, gates, workflows, roles, and relays (source: [`.reladraw`](docs/workflows-overview.reladraw)). |
-| [docs/how-subagents-work.md](docs/how-subagents-work.md) | Deep dive into worker launch, turn-end relays, inbox delivery, and watchdogs. |
+| [docs/how-subagents-work.md](docs/how-subagents-work.md) | Deep dive into worker launch, `orch_report` results, relays, inbox delivery, and watchdogs. |
 | [docs/installation.md](docs/installation.md) | Installing, upgrading, uninstalling, framework resolution, and troubleshooting `bm`. |
 | [docs/layout.md](docs/layout.md) | Authoritative source-to-installed file map, machine-home vs repo-mode paths, and consumer record ownership. |
 | [pi-extensions/orch-dispatch.md](pi-extensions/orch-dispatch.md) | Reference for `orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`, and relay internals. |
 | [tools/trial-runner/README.md](tools/trial-runner/README.md) | Running isolated Pi skill trials on Harbor. |
-| [docs/glossary.md](docs/glossary.md) | Canonical vocabulary for roles, markers, relays, and records. |
+| [docs/glossary.md](docs/glossary.md) | Canonical vocabulary for roles, `orch_report` outcomes, relays, and records. |
 | [docs/contributing-checks.md](docs/contributing-checks.md) | Pre-commit hooks, Conventional Commits, branch naming, and no-attribution checks. |
 | [docs/releasing.md](docs/releasing.md) | Automated `release-please` versioning and tarball release workflow. |
 

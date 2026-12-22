@@ -1,6 +1,6 @@
 # Installing bm
 
-`bm` is the CLI that installs the framework's owned files into a repository (`init`, `check`, `diff`) and updates itself (`upgrade`).
+`bm` is the CLI that sets up a machine (`update`, which npm runs when you install the CLI), points a repository at that setup (`init`, `check`) and updates itself (`upgrade`).
 Its package name is `@dimbrici/bm`, and it ships as a tarball attached to each GitHub Release.
 It is not on the npm registry.
 For how a release is made, see [releasing.md](releasing.md).
@@ -25,6 +25,34 @@ Run once without installing:
 npx -y https://github.com/dimbrici/black-museum/releases/latest/download/bm.tgz <verb>
 ```
 
+## What the install sets up
+
+Installing the CLI runs `bm update --postinstall` once, from the package itself and with no network except the pi package download:
+
+- the framework (roles, skills, helpers) in `~/.pi/agent/orch/framework/`;
+- the pi extensions in `~/.pi/agent/extensions/`;
+- the [optional pi packages](#optional-pi-packages), pi-meter by default;
+- the provider overrides in `~/.pi/agent/models.json`: the `bm.providerOverrides` table of this package's `package.json` is merged in, a key you already set is never replaced, and nothing else in the file moves. Today it turns off strict tool schemas for Copilot Haiku.
+
+A setup problem never fails `npm i -g`: the install prints a warning and finishes. npm also skips the step with `--ignore-scripts`. Either way, run `bm update` yourself, or run `bm init` in a repository: it checks the machine setup first and repairs it when it is missing or stale.
+
+## Set up a repository
+
+```bash
+cd your-project
+bm init
+```
+
+`bm init` makes `.planning/orch/` point at the machine setup instead of holding its own copy:
+
+- links for `roles/*` (except `models.yaml`), `skills`, `relay-lib.sh` and `relay-template.sh`, so upgrading the CLI upgrades every repository at once;
+- `roles/models.yaml`, a real file seeded once and never overwritten, because it is yours;
+- a managed block in `.gitignore` for the links and for `.planning/ledger/`, so machine-local files stay out of commits. Specs, decisions and docs under `.planning/` stay committable.
+
+A repository an older `bm init` copied into is migrated: the copies it listed are replaced by links and its `init-record.json` is removed. A file under `.planning/orch/` that is neither a link nor listed there stops the run (exit 5) until you pass `--overwrite`. Files git already tracks stay tracked; untrack them with `git rm --cached`.
+
+`bm check` reports a stale machine setup, a missing or wrong link, a missing `models.yaml`, routing drift and a missing `.gitignore` block (exit 4). `bm init --dry-run` prints the plan and writes nothing.
+
 ## Verify
 
 ```bash
@@ -48,7 +76,7 @@ Other upgrade options:
 - Reinstall the current version: `bm upgrade --force`
 
 `bm upgrade` checks the latest GitHub Release redirect, delegates the in-place install to `npm i -g` in the prefix where `bm` is installed, and verifies the resulting version.
-Upgrading the CLI updates the global package and its bundled framework payload; to update a repository's `.planning/orch/` files, run `bm diff` and `bm init` inside that repository.
+Upgrading the CLI installs a new package, whose install step runs `bm update` again. Repositories follow through their links, so there is nothing to run inside them.
 If you are upgrading from a release before `bm upgrade` existed (or from a broken install), rerun the `npm i -g` install command above.
 
 Uninstall with:
@@ -59,27 +87,26 @@ npm rm -g @dimbrici/bm
 
 ## Optional pi packages
 
-A machine-home install that is given extension authority also installs optional pi packages, with `pi install`, into your personal pi settings:
+`bm update` also installs optional pi packages, with `pi install`, into your personal pi settings:
 
 ```bash
-bm install --identity current-ref --allow-extensions-root
+bm update
 ```
 
 | Package | What it does | Installed by default |
 | --- | --- | --- |
 | `meter` | [pi-meter](https://github.com/dimbrici/pi-meter) records what each pi session costs. | yes |
 
-- `--without meter` removes it and `--with meter` adds it back. Both flags can be repeated and need `--allow-extensions-root`.
+- `--without meter` removes it and `--with meter` adds it back. Both flags can be repeated.
 - `bm` remembers the flags you gave in `~/.pi/agent/orch/framework/package-choices.json`, so later installs keep your choice.
-- Without `--allow-extensions-root`, the run reports each package as deferred.
-- The list and the pinned versions are the `bm.piPackages` table in this project's `package.json`. A new pin reaches you with `bm upgrade` followed by `bm install`.
-- This step needs `pi` on `PATH`.
+- The list and the pinned versions are the `bm.piPackages` table in this project's `package.json`. A new pin reaches you with `bm upgrade`.
+- This step needs `pi` on `PATH`. Without it `bm update` exits 3 and `bm init` warns and carries on; run `bm update` after installing pi.
 
 ## Requirements
 
-- `bm` needs `node >= 22`; `init`, `check` and `diff` exit 3 (`prerequisite`) on an older runtime and name the upgrade.
+- `bm` needs `node >= 22`; `init` and `check` exit 3 (`prerequisite`) on an older runtime and name the upgrade.
 - npm, to install the tarball.
-- No git binary and no checkout for `init`, `check` and `diff`.
+- No git binary and no checkout for `update`, `init` and `check`.
 
 ## Framework resolution
 
@@ -115,7 +142,7 @@ Use the release tarball instead.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Exit code 3, `prerequisite` from `init`, `check` or `diff` | Node older than 22 | Upgrade Node |
+| Exit code 3, `prerequisite` from `init` or `check` | Node older than 22 | Upgrade Node |
 | `bm: command not found` after install | npm's global bin directory is not on `PATH` | Run `npm prefix -g` and add its `bin` directory to `PATH` |
 | `EEXIST` on install | Another package already owns the `bm` bin | Run `npm rm -g` on the other package, then install again |
 | `404` on `releases/download/v<x.y.z>` | That release has no tarball attached | Check the release page; see recovery in [releasing.md](releasing.md) |
