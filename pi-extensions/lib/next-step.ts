@@ -68,7 +68,7 @@ export function nextStep(facts: PackageFacts): Step {
   if (facts.ledgerState === "INTEGRATED") return { do: "nothing" };
   if (facts.merged) return { do: "record_merge" };
   if (facts.ledgerState === "BLOCKED" || facts.ledgerState === "ESCALATED") {
-    return decide(`the ledger says ${facts.ledgerState}`);
+    return decide(`the ledger says ${facts.ledgerState}; settle that, then append the state it is in now with ledger_update`);
   }
   if (!facts.route) return decide(`the route is unknown: ${facts.routeReason}`);
   return (
@@ -101,7 +101,7 @@ function planCheck({ route, planChecked, readback }: PackageFacts): Step | null 
 
 function fix({ verdict, fixCycles, fixingHead, head, implementation: lane }: PackageFacts, route: Route): Step | null {
   const limit = MAX_FIX_CYCLES[route];
-  const overLimit = () => decide(`the review still fails after ${limit} fix cycle(s), the limit on the ${route} route`);
+  const overLimit = () => decide(`the review still fails after ${limit} fix cycle(s), the limit on the ${route} route${route === "medium-risk" ? "; to go on, write a new package with route: high-risk" : ""}`);
   // A cycle is still open until its worker reports, and its commit is not the one it set out to fix.
   const open = fixCycles > 0 && (lane.state !== "reported" || (verdict === "FAIL" && fixingHead === head));
   if (open) {

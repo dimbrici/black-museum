@@ -345,6 +345,15 @@ describe("a worker that needs something", () => {
     assert.equal((await call()).outcome, "question");
   });
 
+  test("a message never reaches the executor of a package that is closed", async () => {
+    await ready();
+    for (const state of ["BLOCKED", "INTEGRATED"]) {
+      seed(`## ${state}\n\nx\n`);
+      await assert.rejects(call({ message: "go on" }), /no worker/);
+    }
+    assert.deepEqual(w.told, []);
+  });
+
   test("a message with nobody to read it is refused, and starts nothing", async () => {
     await assert.rejects(call({ message: "hello" }), /no worker/);
     assert.deepEqual(agents(), []);

@@ -230,10 +230,14 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     return `NEXT: call orch_run with message to tell ${agent} how to go on, or stop it with orch_stop and call orch_run for a new worker. When neither helps, record BLOCKED or ESCALATED with ledger_update.`;
   }
 
-  /** Send the message to the worker the open step is about; the executor, once no worker is open. */
+  /** The worker the open step is about; the executor, when its finished work has to change. */
+  function reader(step: Step): LaneName | null {
+    if (step.do === "wait" || step.do === "answer" || step.do === "decide") return step.work ?? null;
+    return step.do === "check_handoff" || step.do === "ask_approval" || step.do === "merge" ? "implementation" : null;
+  }
+
   async function passOn(message: string): Promise<RunResult> {
-    const step = nextStep(world.facts);
-    const work = "work" in step && step.do !== "start" ? step.work : step.do === "start" ? undefined : "implementation";
+    const work = reader(nextStep(world.facts));
     const worker = work && world.workers[work];
     if (!work || !worker || worker.void || world.seen[work]!.agent === "gone") {
       throw new Error(`no worker of ${id} is there to read the message. Call orch_run without it to see what is open.`);
