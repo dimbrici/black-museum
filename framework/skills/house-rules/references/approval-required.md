@@ -27,7 +27,7 @@ dependent work unconfirmed, finish what is not blocked, and return. See `house-r
 
 - Commit, stage, reset, clean, stash, rebase, amend, tag, force-push.
 - Creating, disposing of, or switching worktrees or branches.
-- Any merge or merge-back. Merge-back runs only through `orch_merge_back`, with the authorization recorded in the ledger.
+- Any merge or merge-back. Merge-back runs only through `orch_finish`, with the authorization recorded in the ledger.
 
 ### Live, deployment, cluster
 

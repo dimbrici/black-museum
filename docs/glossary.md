@@ -170,7 +170,7 @@ An active prompt to the registered Orchestrator carrying a handoff notice, submi
 
 ### `orch_report` and worker results
 
-The tool (`pi-extensions/orch-report.ts`) every orchestrated worker calls to finish its assignment. It validates the outcome for the worker's kind (`ready` / `blocked` / `brief_rejected` for implementation; `pass` / `fail` / `insufficient` for review; `match` / `mismatch` / `insufficient` for read-back; `done` / `blocked` for other roles; `question` for any role) and writes `<report>.result.json`. The relay, `orch_check_handoff`, and `orch_check_review` read that file; `no_report` is written by the settle hook if a worker stops without calling the tool. `HANDOFF_FAILED` is the Orchestrator's stop class for terminal safe inability. `FEATURE_BRIEF_DRAFT` pauses a Complex feature exploration for fresh readers.
+The tool (`pi-extensions/orch-report.ts`) every orchestrated worker calls to finish its assignment. It validates the outcome for the worker's kind (`ready` / `blocked` / `brief_rejected` for implementation; `pass` / `fail` / `insufficient` for review; `match` / `mismatch` / `insufficient` for read-back; `done` / `blocked` for other roles; `question` for any role) and writes `<report>.result.json`. The relay, `orch_check_handoff`, and `orch_finish` read that file; `no_report` is written by the settle hook if a worker stops without calling the tool. `HANDOFF_FAILED` is the Orchestrator's stop class for terminal safe inability. `FEATURE_BRIEF_DRAFT` pauses a Complex feature exploration for fresh readers.
 
 ### RELAY_EVENT
 

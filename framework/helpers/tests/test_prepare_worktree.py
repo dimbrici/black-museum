@@ -86,3 +86,14 @@ def test_cli_prints_json_and_reports_problems(repo):
     assert res.returncode == 0 and json.loads(res.stdout)["created"] is True
     bad = run_script("prepare_worktree.py", repo, "NOPE")
     assert bad.returncode == 2 and "prepare_worktree:" in bad.stderr
+
+
+def test_python_cache_is_ignored_in_the_main_tree_and_the_worktree(repo):
+    add(repo)
+    prepare_worktree.prepare(repo, "T1")
+    worktree = prepare_worktree.prepare(repo, "T1")["worktree"]
+    for tree in (repo, worktree):
+        write(os.path.join(tree, "src", "__pycache__", "a.pyc"), "x")
+        assert "__pycache__" not in git(tree, "status", "--porcelain", "--untracked-files=all").stdout
+    with open(os.path.join(repo, ".git", "info", "exclude")) as handle:
+        assert handle.read().splitlines().count("__pycache__/") == 1

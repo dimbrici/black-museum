@@ -44,6 +44,7 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
 import { orchHome, relayDir } from "./lib/orch-home.mjs";
+import { finishPackage, type FinishStep } from "./lib/orch-finish.ts";
 import { briefPlan } from "./lib/built-brief.mjs";
 import {
   isProtectedPane,
@@ -96,6 +97,8 @@ const REVIEW_SNAPSHOT_RELATIVE = ".planning/orch/roles/review_snapshot.py";
 const RECORD_REVIEW_RELATIVE = ".planning/orch/roles/record_review.py";
 const BUILD_BRIEF_RELATIVE = ".planning/orch/roles/build_brief.py";
 const PREPARE_WORKTREE_RELATIVE = ".planning/orch/roles/prepare_worktree.py";
+/** The handoff check may run regression commands and the automatic gate. */
+const HANDOFF_CHECK_MS = 30 * 60_000;
 /** The merge runs the package's check battery twice, so it gets a long bound. */
 const MERGE_BACK_MS = 30 * 60_000;
 const RELAY_LIB_RELATIVE = ".planning/orch/relay-lib.sh";
@@ -339,6 +342,16 @@ async function runHelper(
   const script = join(ctx.cwd, relative);
   if (!existsSync(script)) throw new Error(`helper not found: ${script}`);
   return sh(pi, "python3", [script, ...before, ctx.cwd, ...args], timeout);
+}
+
+/** Where the last review dispatched for a package is noted, so orch_finish can find it. */
+const lastReviewPath = (cwd: string, id: string) => join(relayDir(cwd), `${id}.last-review.json`);
+
+function readLastReview(cwd: string, id: string): { snapshot: string; reviewFile: string } | null {
+  const path = lastReviewPath(cwd, id);
+  if (!existsSync(path)) return null;
+  const review = asJson(readFileSync(path, "utf8"));
+  return typeof review?.snapshot === "string" && typeof review?.reviewFile === "string" ? review : null;
 }
 
 /**
@@ -629,7 +642,7 @@ export default function (pi: ExtensionAPI) {
       await assertProviderReady(pi, route.provider, route.model);
 
       // A review is tied to a package: its risk decides the family rule, and the tree is
-      // recorded now so orch_check_review can prove the reviewer changed nothing.
+      // recorded now so orch_finish can prove the reviewer changed nothing.
       let snapshotPath: string | undefined;
       if (params.role === "reviewer") {
         const pkg = params.package!.trim();
@@ -731,6 +744,10 @@ export default function (pi: ExtensionAPI) {
       // after it belong to this dispatch.
       const relayRoot = relayDir(cwd);
       mkdirSync(relayRoot, { recursive: true });
+      if (snapshotPath) {
+        const review = { snapshot: snapshotPath, reviewFile: reportPath };
+        writeFileSync(lastReviewPath(cwd, params.package!.trim()), JSON.stringify(review), "utf8");
+      }
       const stamp = join(relayRoot, `${params.relayTask}.armed`);
       // Turns that end after this instant belong to this dispatch.
       const armedAt = Date.now();
@@ -1148,7 +1165,7 @@ export default function (pi: ExtensionAPI) {
       const refusal = await orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
       const args = [params.id, ...(params.reReview ? ["--re-review"] : [])];
-      const result = await runHelper(pi, ctx, HANDOFF_CHECK_RELATIVE, args);
+      const result = await runHelper(pi, ctx, HANDOFF_CHECK_RELATIVE, args, HANDOFF_CHECK_MS);
       if (result.code === 2) throw new Error((result.stderr || result.stdout).trim() || "handoff check refused");
       // Ready is one line; only the failed checks are listed otherwise.
       const out = (result.stdout + result.stderr).trim().split("\n");
@@ -1214,68 +1231,38 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerTool({
-    name: "orch_merge_back",
-    label: "Merge back",
+    name: "orch_finish",
+    label: "Finish package",
     description:
-      "Merge an accepted package branch into its base in the main tree. Refuses unless the ledger's last state is ACCEPTED " +
-      "or AWAITING_INTEGRATION, a 'Merge authorized' section names 'scope: <branch> -> <base>', orch_check_handoff recorded 'ready' at the branch head, " +
-      "and, for medium and high risk work, orch_check_review recorded a PASS review at that head. Checks the delta against " +
-      "the owned paths, runs the package checks before and after, aborts on a conflict or a regression, and never pushes.",
-    promptSnippet: "Merge an accepted, authorized package branch into its base",
+      "Finish a package after its worker reports. One call runs every step that is still open: the handoff check; for medium and high risk, " +
+      "the proof that the reviewer changed nothing and the recording of its verdict; the ledger sections ACCEPTED, Merge authorized and INTEGRATED; " +
+      "and the merge into the base, with the package checks run before and after. It stops at the first step that needs a decision and says what to do next. " +
+      "It never pushes, and it never merges without the human's approval. Safe to call again: finished steps are not repeated.",
+    promptSnippet: "After a worker reports: check, record and merge its package in one call",
     promptGuidelines: [
-      "Use orch_merge_back for merge-back; it replaces the merge worker. Record the human's authorization in the ledger first.",
-      "On a CONFLICT result, hand the conflict back to the package's executor; never resolve it by discarding a side.",
+      "Call orch_finish when an Executor reports ready and again when its Reviewer reports, instead of running the checks, writing those ledger sections and merging by hand. Calling it accepts the package if the checks pass, so read the report or review first.",
+      "Pass orch_finish mergeApproval only with the human's own words that approve this merge, from the task or a later message. If they have not approved it, leave it out: the package is accepted and waits.",
+      "When orch_finish reports a CONFLICT, hand it back to the package's executor; never resolve it by discarding a side.",
     ],
     parameters: Type.Object({
       id: Type.String({ description: "Package id, as in .planning/ledger/<id>.package.yaml" }),
-      dryRun: Type.Optional(Type.Boolean({ description: "Check the preconditions and say what would happen; change nothing" })),
+      mergeApproval: Type.Optional(Type.String({ description: "The human's own words that approve this merge; recorded in the ledger" })),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
       const refusal = await orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
-      const args = [params.id, ...(params.dryRun ? ["--dry-run"] : [])];
-      const result = await runHelper(pi, ctx, MERGE_BACK_RELATIVE, args, MERGE_BACK_MS);
-      const text = (result.stdout + result.stderr).trim() || `merge helper exited ${result.code}`;
-      if (result.code !== 0) throw new Error(text);
-      return { content: [{ type: "text", text }], details: { code: result.code } };
-    },
-  });
-
-  pi.registerTool({
-    name: "orch_check_review",
-    label: "Check review",
-    description:
-      "After a reviewer finishes, compare the tree with the record orch_dispatch took before the review: HEAD, status, and the " +
-      "hashes of the package's owned files (every file for HIGH risk). Answers unchanged, or lists what moved. With reviewFile, an unchanged tree also records the review's verdict, which orch_merge_back requires.",
-    promptSnippet: "Prove a reviewer left the tree as it found it",
-    promptGuidelines: [
-      "Run orch_check_review with reviewFile when a review completes, before acting on its verdict; a changed tree voids the review, and a medium or high risk merge needs the recorded PASS.",
-    ],
-    parameters: Type.Object({
-      id: Type.String({ description: "Package id the review was dispatched with" }),
-      relayTask: Type.String({ description: "The relayTask of the review dispatch" }),
-      reviewFile: Type.Optional(Type.String({ description: "The reviewer's review file. When the tree is unchanged, the verdict from <reviewFile>.result.json is recorded; orch_merge_back needs a recorded PASS for medium and high risk work" })),
-    }),
-    async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
-      const refusal = await orchestratorOnly(pi);
-      if (refusal) throw new Error(refusal);
-      const snapshot = join(relayDir(ctx.cwd), `${params.relayTask}.snapshot.json`);
-      if (!existsSync(snapshot)) throw new Error(`no record from before the review: ${snapshot}`);
-      const result = await runHelper(pi, ctx, REVIEW_SNAPSHOT_RELATIVE, [params.id, "compare", snapshot]);
-      if (result.code === 2) throw new Error((result.stderr || result.stdout).trim() || "review check refused");
-      let text = (result.stdout + result.stderr).trim();
-      let verdict: string | undefined;
-      // The verdict counts only if the reviewer left the tree alone, so it is recorded here, after that proof.
-      if (result.code === 0 && params.reviewFile) {
-        const rec = await runHelper(pi, ctx, RECORD_REVIEW_RELATIVE, [params.id, params.reviewFile]);
-        const line = (rec.stdout + rec.stderr).trim();
-        text += `\n${line}`;
-        if (rec.code === 0) verdict = line.split(" ")[1];
-      }
-      return {
-        content: [{ type: "text", text }],
-        details: { unchanged: result.code === 0, code: result.code, verdict },
+      const helpers: Record<FinishStep, (args: string[]) => ReturnType<typeof runHelper>> = {
+        status: () => runHelper(pi, ctx, MERGE_BACK_RELATIVE, [params.id, "--status"]),
+        handoff: (args) => runHelper(pi, ctx, HANDOFF_CHECK_RELATIVE, [params.id, ...args], HANDOFF_CHECK_MS),
+        compareReview: ([snapshot]) => runHelper(pi, ctx, REVIEW_SNAPSHOT_RELATIVE, [params.id, "compare", snapshot]),
+        recordReview: ([reviewFile]) => runHelper(pi, ctx, RECORD_REVIEW_RELATIVE, [params.id, reviewFile]),
+        merge: () => runHelper(pi, ctx, MERGE_BACK_RELATIVE, [params.id], MERGE_BACK_MS),
       };
+      const { outcome, text } = await finishPackage(
+        { cwd: ctx.cwd, id: params.id, mergeApproval: params.mergeApproval },
+        { run: (step, args = []) => helpers[step](args), lastReview: () => readLastReview(ctx.cwd, params.id) },
+      );
+      return { content: [{ type: "text", text: `${outcome}: ${text}` }], details: { outcome } };
     },
   });
 }

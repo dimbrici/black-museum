@@ -320,7 +320,7 @@ function decideOrchestrator({ toolName, input, fastTrack, why, fastTrackGate }) 
   if (toolName === "edit" || toolName === "write") {
     const path = String(args.path ?? args.file_path ?? "");
     if (/\.checks\.json$/.test(path)) {
-      return refuseOrchestrator(`\`${toolName}\` on \`${path}\``, "check records are written only by the checks themselves (orch_check_handoff, orch_check_gates, orch_check_review).");
+      return refuseOrchestrator(`\`${toolName}\` on \`${path}\``, "check records are written only by the checks themselves (orch_check_handoff, orch_check_gates, orch_finish).");
     }
     return fastTrack ? null : refuseOrchestrator(`\`${toolName}\``, handOff);
   }

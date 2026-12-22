@@ -1,7 +1,7 @@
 # `orch-dispatch.ts` — Orchestrator dispatch tools
 
-One extension, nine tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
-`orch_check_handoff`, `orch_check_spec_refs`, `orch_merge_back`, `orch_check_review`, `orch_check_gates`), for starting a worker on the model
+One extension, eight tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
+`orch_check_handoff`, `orch_check_spec_refs`, `orch_check_gates`, `orch_finish`), for starting a worker on the model
 and skills its **role** is assigned, watching it, retiring it, keeping the workspace clean, and
 checking, reviewing and merging a package.
 
@@ -9,7 +9,7 @@ Files that make up this extension:
 
 ```mermaid
 graph TD
-  E["orch-dispatch.ts<br/><i>the nine tools + the guards</i>"]
+  E["orch-dispatch.ts<br/><i>the eight tools + the guards</i>"]
   E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
   E --> OR["lib/orch-report.mjs<br/>result path + reader"]
   W["orch-report.ts<br/><i>in-worker orch_report tool<br/>+ agent_before_settle nudge</i>"] --> OR
@@ -117,7 +117,7 @@ session's cwd.
 | --- | --- | --- | --- |
 | `role` | ✅ | — | `planning` \| `implementation` \| `reviewer` \| `architect` \| `interlocutor` \| `deliberation` \| `research`. Selects the model. No default. |
 | `agent` | ✅ | — | Unique agent name, `[a-z][a-z0-9_-]{0,31}`. |
-| `package` | implementation, reviewer | — | Package id (`.planning/ledger/<id>.package.yaml`). The brief is built from it by `build_brief.py`, beside the report (`<report>.brief.md`, or `<report>.fix<N>.brief.md`), and the build picks the skills to attach and the delivery route (low, medium or high risk), which the output reports. A reviewer dispatch for a low-risk package is refused. For a review it also checks model families for HIGH risk and records the tree for `orch_check_review`. |
+| `package` | implementation, reviewer | — | Package id (`.planning/ledger/<id>.package.yaml`). The brief is built from it by `build_brief.py`, beside the report (`<report>.brief.md`, or `<report>.fix<N>.brief.md`), and the build picks the skills to attach and the delivery route (low, medium or high risk), which the output reports. A reviewer dispatch for a low-risk package is refused. For a review it also checks model families for HIGH risk and records the tree so `orch_finish` can prove the reviewer changed nothing. |
 | `fixCycle` | — | — | Implementation only: fix cycle 1–3. Needs `findings`. |
 | `findings` | — | — | Recorded findings path, for a fix cycle or a re-review. |
 | `readback` | — | `false` | Reviewer only, high-risk route: the read-back of the plan before implementation. A high-risk implementation dispatch is refused until the plan check passes and the ledger's last `## Plan checked` section says `result: match`. |
@@ -408,7 +408,7 @@ leaving labelled human layout panes untouched:
 3. **Untracked worktree files:** lists untracked files (such as stranded evidence reports) in linked worktrees so the Orchestrator can collect them explicitly before disposal; never deletes them.
 4. **Prunable worktrees:** runs `git worktree prune` when linked worktree directories are already gone.
 
-## Tools 5 and 6 — `orch_check_handoff` and `orch_merge_back`
+## Tools 5 and 6 — `orch_check_handoff` and `orch_finish`
 
 > Run the package checks that used to be prose in `deliver-task`.
 
@@ -420,7 +420,7 @@ with the helpers.
 | Tool | Parameter | Default | Description |
 | --- | --- | --- | --- |
 | `orch_check_handoff` | `reReview` | `false` | Also require an "Addressed findings" heading (a correction cycle). |
-| `orch_merge_back` | `dryRun` | `false` | Check every precondition and say what would happen; change nothing. |
+| `orch_finish` | `mergeApproval` | none | The human's own words that approve this merge. They are recorded in the ledger. |
 
 `orch_check_handoff` answers `ready` in one line, or lists only the checks that failed; the full list is in the result's `details`. The checks are: `orch_report` ready result (`<report>.result.json`), reported `head_sha` matching the branch head, clean worktree, executor idle or gone, a claim per contract row, every cited spec section existing and named in the report's Spec coverage section, only owned paths changed, no secrets added. When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`.
 On low-risk work it then runs the automatic gate (`crapper` and `dryer` from PATH, base against
@@ -432,12 +432,32 @@ staged in the main tree against `HEAD` and records the result in
 `.planning/ledger/fast-track.checks.json`. The guard allows the Orchestrator's `git commit` on the
 fast track only after a pass for exactly the staged tree.
 
-`orch_merge_back` replaces the merge worker. It refuses unless the ledger's last state is
-`ACCEPTED` or `AWAITING_INTEGRATION` and a `## Merge authorized` section holds
-`scope: <branch> -> <base>`. It also needs the checks' own record (`.planning/ledger/<id>.checks.json`) at the current branch head: a ready handoff check, and for medium and high risk work (from the package and its gate record) a PASS review recorded by `orch_check_review` with `reviewFile`; low-risk work the gate raised counts as medium risk. Ledger prose does not count, and a new commit makes the records stale. It then checks the main tree is on the base and clean, that the delta
-is owned, runs the checks, merges with `--no-ff --no-commit`, runs the checks again, and commits.
-A conflict or a check that passed before and fails after aborts the merge. It never pushes,
-resets, or deletes a branch. Changes under `.planning/` never count as a dirty tree.
+`orch_finish` is the whole way from "the worker reported" to "merged", in one call:
+
+```mermaid
+flowchart LR
+  H[handoff check] --> R{route}
+  R -->|low risk| A[ACCEPTED]
+  R -->|medium, high| V[prove the tree is unchanged,<br/>record the verdict] -->|PASS| A
+  A --> P{human approved?}
+  P -->|yes| M[merge] --> I[INTEGRATED]
+  P -->|no| W[AWAITING_INTEGRATION]
+```
+
+It answers with one outcome and the next step: `integrated`, `handoff_failed`, `needs_review`,
+`review_failed`, `needs_approval`, `merge_failed` or `blocked`. It writes the ledger sections itself,
+including `Loop stopped` after a fix cycle. Checks already recorded at the branch head are not run
+again, so it is safe to call after every worker report. A new commit makes the records stale.
+`lib/orch-finish.ts` only orders the steps; each rule stays in its helper:
+
+- **Review** (`review_snapshot.py`, `record_review.py`): the tree is compared with the record taken at
+  dispatch, and only an unchanged tree lets the verdict count.
+- **Merge** (`merge_package.py`): needs the acceptance, the approval and the check records, a clean main
+  tree on the base, and a delta inside the owned paths. It runs the checks, merges with
+  `--no-ff --no-commit`, runs them again, and commits. A conflict or a check that passed before and
+  fails after aborts the merge. It never pushes, resets, or deletes a branch. Changes under
+  `.planning/` never count as a dirty tree. Preparing an Executor's worktree also adds
+  `__pycache__/` to the repo's `info/exclude`, so Python's cache folders do not either.
 
 `orch_check_spec_refs` takes no package id. It runs `check_spec_refs.py` over `.planning/specs` and
 lists every cited file path and symbol that no longer exists, then writes the same result as a
@@ -448,7 +468,7 @@ reaches `INTEGRATED` or when the human asks, before dispatching the researcher w
 | --- | --- | --- | --- |
 | `orch_check_spec_refs` | `out` | `.planning/drift/<today>-refs.md` | Result file, relative to the repo. |
 
-## Tool 7 — `orch_check_review`, and reviewer dispatch
+## Reviewer dispatch
 
 A reviewer dispatch must pass `package` to `orch_dispatch`. Before starting the reviewer, dispatch
 runs `check_family.py`: for a HIGH-risk package it refuses when the `reviewer` and
@@ -456,13 +476,8 @@ runs `check_family.py`: for a HIGH-risk package it refuses when the `reviewer` a
 `review_snapshot.py take`, recording `HEAD`, status and the hashes of the owned files (every file
 for HIGH risk) under the relay directory as `<relayTask>.snapshot.json`.
 
-| Parameter | Required | Description |
-| --- | --- | --- |
-| `id` | yes | Package id the review was dispatched with. |
-| `relayTask` | yes | The review dispatch's relay task, which names the record. |
-
-`orch_check_review` compares the tree with that record and answers unchanged, or lists what
-moved. The reviewer no longer writes its own before-and-after proof.
+The last review dispatched for each package is noted beside it as `<package>.last-review.json`, which is
+how `orch_finish` finds the record and the review file. The reviewer no longer writes its own before-and-after proof.
 
 ---
 
