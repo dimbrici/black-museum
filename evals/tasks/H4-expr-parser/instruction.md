@@ -22,7 +22,7 @@ Every error is a `calc.errors.ParseError(position, message)`; `position` is the 
 
 | situation | position | message |
 |---|---|---|
-| character that starts no token (e.g. `$`, `&`, a lone `.`) | that char | `unexpected character '$'` |
+| character that starts no token (e.g. `$`, `&`, `'`, a lone `.`) | that char | `unexpected character <c>`, where `<c>` is the character written as Python's `repr()` of that one-character string: `unexpected character '$'`, and `unexpected character "'"` for an apostrophe (Python switches to double quotes for it) |
 | any token where it can't appear (`1 2`, `*3`, `1+)`, `max(1,)`) | the token | `unexpected '<token text>'` (e.g. `unexpected '2'`, `unexpected '*'`, `unexpected ')'`; for numbers the token text is as written, so `1.2.3` fails at position 3 with `unexpected '.3'`) |
 | input ends where an operand is needed (`""`, `   `, `1+`, `2*`, `-`) | `len(text)` | `unexpected end of input` |
 | missing closing paren of a group (`(1+2`, `(1+2 3`) | the offending token, or `len(text)` at end | `expected ')'` |
