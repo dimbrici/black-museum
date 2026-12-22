@@ -8,7 +8,7 @@ This page explains that loop from dispatch to completion. The full parameter ref
 
 ```mermaid
 flowchart LR
-  O["Orchestrator<br/>(pi session)"] -- "orch_dispatch" --> D["dispatch extension<br/>orch-dispatch.ts"]
+  O["Orchestrator<br/>(pi session)"] -- "orch_run or<br/>orch_dispatch" --> D["dispatch extension<br/>orch-dispatch.ts"]
   D -- "herdr tab create<br/>herdr agent start (--orch-result)<br/>herdr agent prompt" --> W["Worker<br/>(pi session in a herdr pane)"]
   D -- "writes and starts" --> R["Relay<br/>&lt;task&gt;-watch.sh"]
   W -- "orch_report writes" --> J[("result file<br/>&lt;report&gt;.result.json")]
@@ -23,7 +23,7 @@ flowchart LR
 
 | Part | What it does | Where |
 |---|---|---|
-| `orch_dispatch` | Opens a tab, starts the worker on the model its role is routed to with `--orch-result` and `--orch-kind`, arms the relay, submits the brief, and returns. | `pi-extensions/orch-dispatch.ts` |
+| `orch_run`, `orch_dispatch` | `orch_run` starts a package's executor and reviewers, and works out their names, briefs and report paths from the package's record. `orch_dispatch` starts every other role. Both do the same: open a tab, start the worker on the model its role is routed to with `--orch-result` and `--orch-kind`, arm the relay, submit the brief, and return. | `pi-extensions/orch-dispatch.ts` |
 | Worker | A normal pi session that does the task, writes its report, and finishes by calling `orch_report`. | herdr pane named `<task>_<role>` |
 | `orch-report.ts` | Loaded inside orchestrated workers only. Registers `orch_report` (validates outcome, report file, and git HEAD/cleanliness; writes `<report>.result.json`) and nudges once if the worker stops without calling it. | `pi-extensions/orch-report.ts` |
 | Relay | A bash script with no model and no tokens. It watches one worker and files events. It never edits the board, retries, or stops the worker. | `/tmp/orch/<repo>/relay/<task>-watch.sh` |
@@ -37,12 +37,12 @@ flowchart LR
 sequenceDiagram
   autonumber
   participant O as Orchestrator
-  participant D as orch_dispatch
+  participant D as orch_run / orch_dispatch
   participant W as Worker
   participant R as Relay
   participant I as Inbox
 
-  O->>D: orch_dispatch(agent, package or briefPath, reportPath, ...)
+  O->>D: orch_run(package id) or orch_dispatch(role, agent, briefPath, reportPath, ...)
   D->>D: remove stale <report>.result.json
   D->>W: herdr agent start (model from routing, --orch-result, --orch-kind)
   D->>D: write <task>.armed, note armedAt, render relay
@@ -60,10 +60,10 @@ sequenceDiagram
   R->>I: settled event (report = reportPath, OUTCOME=ready)
   R->>R: exit
   I-->>O: RELAY_EVENT ... STATUS=settled ORCHESTRATOR_ACTION=update-tsk-board
-  O->>O: read the report, run checks, update the board
+  O->>O: read the report, then call orch_run for the next step
 ```
 
-`orch_dispatch` returns as soon as the brief is submitted and the first state change is seen. The Orchestrator learns about completion only through the event in the last steps, the same way a background job reports back through a callback.
+The call returns as soon as the brief is submitted and the first state change is seen. The Orchestrator learns about completion only through the event in the last steps, the same way a background job reports back through a callback.
 
 ## How the relay decides a worker is done
 
@@ -72,7 +72,7 @@ Every orchestrated worker finishes by calling `orch_report`, which writes `<repo
 The relay checks for a result only while herdr says the worker is `idle` or `done`, using `session-turn.mjs`:
 
 1. **Fresh terminal result (`mtime > armedAt`):** any outcome other than `question` or `no_report` (`ready`, `blocked`, `brief_rejected`, `pass`, `fail`, `insufficient`, `match`, `mismatch`, `done`) emits `settled` (with `ARTIFACT_OR_REPORT=<reportPath>`, `OUTCOME=`, `RESULT=`, `SUMMARY=`) and the relay exits.
-2. **Fresh `question` result:** emits `question` (with `QUESTION=`) and keeps watching while the Orchestrator answers via `herdr agent prompt`.
+2. **Fresh `question` result:** emits `question` (with `QUESTION=`) and keeps watching while the Orchestrator answers with `orch_run` `message` (or `herdr agent prompt` for a worker without a package).
 3. **No fresh result (or `no_report`):** checks the worker's pi session file for a newest assistant message whose `stopReason` is not `toolUse` (`stop`, `error`, `aborted`) written after `armedAt` (non-message entries are skipped). Saves it to `/tmp/orch/<repo>/relay/<task>-turns/<task>-turn-<id>.md`, emits `turn_ended`, and keeps watching.
 
 Nothing parses model text for a marker: neither a report file nor a final message can settle a lane.
@@ -152,7 +152,7 @@ Re-dispatching is never needed: the worker and its relay are still running.
 | Relay, if herdr ignores its own timeout | killed after 30 s (`RELAY_WAIT_CAP_SECONDS`) | The relay checks again. |
 | Every other herdr call the relay makes (`agent get`, prompts) | killed after 15 s (`RELAY_HERDR_CAP_SECONDS`) | The call counts as a failed read: unknown, never gone. |
 | Relay, if herdr fails at once | sleeps 20 s (`RELAY_POLL_SECONDS`) | The relay cannot spin on a broken herdr. |
-| Every command `orch_dispatch` runs | 60 s default (`DEFAULT_EXEC_MS`) | The command is killed and reported as a failure, never as success. A timed-out `herdr agent get` means "unknown", never "gone": dispatch refuses to start, and `orch_stop` reports the agent as not stopped. |
+| Every command a worker start runs | 60 s default (`DEFAULT_EXEC_MS`) | The command is killed and reported as a failure, never as success. A timed-out `herdr agent get` means "unknown", never "gone": dispatch refuses to start, and `orch_stop` reports the agent as not stopped. |
 
 ## Compared with in-process subagents
 
@@ -162,7 +162,7 @@ This framework gets the same contract across process boundaries:
 
 | In-process subagent | Here |
 |---|---|
-| The tool call starts the subagent | `orch_dispatch` starts a pi session in a herdr pane |
+| The tool call starts the subagent | `orch_run` or `orch_dispatch` starts a pi session in a herdr pane |
 | The final message is the result | The worker calls `orch_report`, writing `<report>.result.json` (with the session's final message saved if it forgets) |
 | The harness notices the subagent finished | The relay notices the fresh result file (or a turn end without one) |
 | A completion notification is queued for the parent | An event file in the relay inbox; `relay-inbox.ts` delivers it as a follow-up that starts a turn |

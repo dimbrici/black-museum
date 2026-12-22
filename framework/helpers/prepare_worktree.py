@@ -4,7 +4,7 @@
     prepare_worktree.py <repo> <ID>    print {"worktree": "<path>", "branch": "<branch>", "created": <bool>}
                                        (exit 0); any problem: "prepare_worktree: <msg>" on stderr, exit 2
 
-Run by orch_dispatch before it starts an Executor, so no worker has to create its own
+Run by orch_run before it starts an Executor, so no worker has to create its own
 worktree. The path is the package's `worktree` when it has one, else `<repo>.worktrees/<ID>`
 beside the repo, and the path is then written into the package file so every other helper
 (check_report, review_snapshot, build_brief) reads the same one.

@@ -27,6 +27,7 @@ const facts = (over = {}) => ({
   fixingHead: null,
   merged: false,
   mergeAuthorized: false,
+  loopOpen: false,
   readback: absent,
   implementation: absent,
   review: absent,
@@ -48,6 +49,7 @@ describe("nextStep: a package on its way", () => {
     ["accepted, not approved", built({ handoffReady: true, verdict: "PASS", ledgerState: "ACCEPTED" }), { do: "ask_approval" }],
     ["accepted and approved", built({ handoffReady: true, verdict: "PASS", ledgerState: "ACCEPTED", mergeAuthorized: true }), { do: "merge" }],
     ["merged, not written down", built({ merged: true, ledgerState: "ACCEPTED" }), { do: "record_merge" }],
+    ["accepted before a fix cycle that is still open", built({ handoffReady: true, verdict: "PASS", ledgerState: "ACCEPTED", loopOpen: true }), { do: "accept" }],
     ["integrated", built({ merged: true, ledgerState: "INTEGRATED" }), { do: "nothing" }],
   ]) {
     test(name, () => assert.deepEqual(nextStep(given), want));
@@ -140,6 +142,7 @@ const anyFacts = gen.record({
   fixingHead: gen.pick([null, HEAD, "b".repeat(40)]),
   merged: gen.bool(),
   mergeAuthorized: gen.bool(),
+  loopOpen: gen.bool(),
   readback: lane(["match", "mismatch", "insufficient"]),
   implementation: lane(["ready", "blocked", "brief_rejected"]),
   review: lane(["pass", "fail", "insufficient"]),
@@ -181,14 +184,14 @@ function play(route, verdicts) {
     start(step) {
       if (step.work === "readback") f.readback = reported("match");
       else if (step.work === "implementation" || step.work === "fix") {
-        if (step.work === "fix") Object.assign(f, { fixCycles: step.cycle, fixingHead: f.head });
+        if (step.work === "fix") Object.assign(f, { fixCycles: step.cycle, fixingHead: f.head, loopOpen: true });
         Object.assign(f, { head: commit(), implementation: reported("ready"), handoffReady: false, verdict: null, review: absent });
       } else f.review = reported(verdicts.shift());
     },
     record_plan_check: () => (f.planChecked = true),
     check_handoff: () => (f.handoffReady = true),
     record_review: () => (f.verdict = f.review.outcome.toUpperCase()),
-    accept: () => (f.ledgerState = "ACCEPTED"),
+    accept: () => Object.assign(f, { ledgerState: "ACCEPTED", loopOpen: false }),
     ask_approval: () => (f.mergeAuthorized = true),
     merge: () => (f.merged = true),
     record_merge: () => (f.ledgerState = "INTEGRATED"),

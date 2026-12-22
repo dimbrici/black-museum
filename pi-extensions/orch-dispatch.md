@@ -1,7 +1,7 @@
 # `orch-dispatch.ts` — Orchestrator dispatch tools
 
-One extension, eight tools (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
-`orch_check_handoff`, `orch_check_spec_refs`, `orch_check_gates`, `orch_finish`), for starting a worker on the model
+One extension, seven tools (`orch_run`, `orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
+`orch_check_gates`, `orch_check_spec_refs`), for starting a worker on the model
 and skills its **role** is assigned, watching it, retiring it, keeping the workspace clean, and
 checking, reviewing and merging a package.
 
@@ -9,8 +9,11 @@ Files that make up this extension:
 
 ```mermaid
 graph TD
-  E["orch-dispatch.ts<br/><i>the eight tools + the guards</i>"]
+  E["orch-dispatch.ts<br/><i>the seven tools + the guards</i>"]
   E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
+  E --> RP["lib/run-package.ts<br/><i>orch_run: carries out the open step</i>"]
+  RP --> NS["lib/next-step.ts<br/>record -> the one open step"]
+  RP --> LA["lib/lanes.ts<br/>worker names + what became of them"]
   E --> OR["lib/orch-report.mjs<br/>result path + reader"]
   W["orch-report.ts<br/><i>in-worker orch_report tool<br/>+ agent_before_settle nudge</i>"] --> OR
   E --> HY["lib/orch-hygiene.mjs<br/>naming, protected panes<br/>+ four-level sweep planner"]
@@ -54,7 +57,7 @@ and confirm the agent actually started a turn.
 
 ## Guard: Orchestrator-only
 
-All four tools are **registered in every session but refuse to run outside the
+All these tools are **registered in every session but refuse to run outside the
 Orchestrator**, because the Orchestrator is the sole control plane and a worker must
 not dispatch workers.
 
@@ -109,19 +112,17 @@ session's cwd.
 
 ## Tool 1 — `orch_dispatch`
 
-> Start a worker on its role's assigned model and arm a completion relay.
+> Start a planning or decision worker on its role's assigned model and arm a completion relay.
+
+A package's executor and reviewers are started by `orch_run` (below), through the same flow.
 
 ### Parameters
 
 | Parameter | Required | Default | Description |
 | --- | --- | --- | --- |
-| `role` | ✅ | — | `planning` \| `implementation` \| `reviewer` \| `architect` \| `interlocutor` \| `deliberation` \| `research`. Selects the model. No default. |
+| `role` | ✅ | — | `planning` \| `architect` \| `interlocutor` \| `deliberation` \| `research`. Selects the model. No default. |
 | `agent` | ✅ | — | Unique agent name, `[a-z][a-z0-9_-]{0,31}`. |
-| `package` | implementation, reviewer | — | Package id (`.planning/ledger/<id>.package.yaml`). The brief is built from it by `build_brief.py`, beside the report (`<report>.brief.md`, or `<report>.fix<N>.brief.md`), and the build picks the skills to attach and the delivery route (low, medium or high risk), which the output reports. A reviewer dispatch for a low-risk package is refused. For a review it also checks model families for HIGH risk and records the tree so `orch_finish` can prove the reviewer changed nothing. |
-| `fixCycle` | — | — | Implementation only: fix cycle 1–3. Needs `findings`. |
-| `findings` | — | — | Recorded findings path, for a fix cycle or a re-review. |
-| `readback` | — | `false` | Reviewer only, high-risk route: the read-back of the plan before implementation. A high-risk implementation dispatch is refused until the plan check passes and the ledger's last `## Plan checked` section says `result: match`. |
-| `briefPath` | other roles | — | Path to the brief file whose **contents** are submitted. Refused for implementation and reviewer, whose brief is built. |
+| `briefPath` | ✅ | — | Path to the brief file whose **contents** are submitted. |
 | `reportPath` | ✅ | — | The report the worker writes; its `orch_report` result lands beside it at `<reportPath>.result.json`. Must sit under the repo, its `<repo>.worktrees` folder, or this lane's state folder; any other place (another project's lane under `/tmp/orch`) is refused. |
 | `relayTask` | ✅ | — | Relay TASK name, e.g. `T9-B-R2-REVIEW`. Must be unique per dispatch. |
 | `tskId` | — | `""` | Board task id carried in the `RELAY_EVENT`. |
@@ -140,7 +141,7 @@ Give **either** `pane` **or** `tabLabel`.
 flowchart TD
   A["execute()"] --> G{"orchestratorOnly()<br/>name matches the orchestrator pattern?"}
   G -- no --> GR["REFUSE<br/><i>worker must not dispatch workers</i>"]
-  G -- yes --> R["routeFor, then build_brief.py (implementation, reviewer)<br/>or skillsFor (other roles)<br/>reads models.yaml, package file, role card"]
+  G -- yes --> R["routeFor, then build_brief.py (orch_run)<br/>or skillsFor (orch_dispatch)<br/>reads models.yaml, package file, role card"]
   R --> RQ{"routing + lookup<br/>files exist?"}
   RQ -- no --> GR2["THROW<br/>routing file not found"]
   RQ -- yes --> P{"assertProviderReady<br/>pi auth check --provider"}
@@ -408,24 +409,73 @@ leaving labelled human layout panes untouched:
 3. **Untracked worktree files:** lists untracked files (such as stranded evidence reports) in linked worktrees so the Orchestrator can collect them explicitly before disposal; never deletes them.
 4. **Prunable worktrees:** runs `git worktree prune` when linked worktree directories are already gone.
 
-## Tools 5 and 6 — `orch_check_handoff` and `orch_finish`
+## Tool 5 — `orch_run`
 
-> Run the package checks that used to be prose in `deliver-task`.
+> Take a package from its package file to the merge, one call per stop.
 
-Both take a package `id` and read `.planning/ledger/<id>.package.yaml`, which the Orchestrator
-creates once with `ledger_update`. They run the helpers installed beside `start-agent.sh`
-(`check_report.py`, `merge_package.py`) and relay their lines; the rules and their tests live
-with the helpers.
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `id` | — | Package id; reads `.planning/ledger/<id>.package.yaml`, which the Orchestrator creates once with `ledger_update`. |
+| `mergeApproval` | none | The human's own words that approve this merge. They are recorded in the ledger at once, so they can be given early. |
+| `message` | none | For the package's worker that asked something or stopped: the answer or instruction. |
 
-| Tool | Parameter | Default | Description |
-| --- | --- | --- | --- |
-| `orch_check_handoff` | `reReview` | `false` | Also require an "Addressed findings" heading (a correction cycle). |
-| `orch_finish` | `mergeApproval` | none | The human's own words that approve this merge. They are recorded in the ledger. |
+```mermaid
+flowchart LR
+  B["read-back<br/>(high risk)"] --> E[executor] --> H[handoff check]
+  H -->|fails: back to the executor, twice at most| E
+  H --> R{route}
+  R -->|medium, high| V[review] -->|PASS| A[ACCEPTED]
+  R -->|low risk| A
+  V -->|FAIL: fix cycle, up to the route's limit| E
+  A --> P{human approved?}
+  P -->|yes| M[merge] --> I[INTEGRATED]
+  P -->|no| W[AWAITING_INTEGRATION]
+```
 
-`orch_check_handoff` answers `ready` in one line, or lists only the checks that failed; the full list is in the result's `details`. The checks are: `orch_report` ready result (`<report>.result.json`), reported `head_sha` matching the branch head, clean worktree, executor idle or gone, a claim per contract row, every cited spec section existing and named in the report's Spec coverage section, only owned paths changed, no secrets added. When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`.
+Each call reads the package's record, asks `lib/next-step.ts` for the one step that is open, does it, and
+goes on until a worker is busy or someone has to decide. The caller never supplies a cycle number, a
+findings path, a report path or a worker name: they come from the record. Calling it again repeats
+nothing that is done, so it is also how a new session picks a package up.
+
+| Outcome | What happened |
+| --- | --- |
+| `started` | A worker was started. Wait for its report. |
+| `waiting` | A worker is still open. Nothing was changed, except that a given `message` was passed on. |
+| `question` | A worker asks something. Answer with `message`. |
+| `handoff_returned` | The handoff check failed and went back to the executor. |
+| `handoff_failed` | It failed and cannot go back: the executor is gone, or it already went back twice. |
+| `review_failed` | The verdict is FAIL. Read the findings; the next call starts the fix cycle. |
+| `review_void` | The review does not count. The next call starts a fresh one. |
+| `needs_approval` | Accepted, and waiting for the human. |
+| `merge_failed` | The merge was refused or undone; the text says why. |
+| `integrated` | Merged and recorded. |
+| `blocked` | A decision is needed; the text says which. |
+
+**The record.** The ledger holds the states, the fix cycles (`commit:` and `findings:` lines) and the approval.
+`<id>.checks.json` holds what the checks said, and at which commit. `<id>.lanes.json` holds the last worker of
+each kind: read-back, implementation, review. All sit in `.planning/ledger/`, and the guard refuses hand edits
+of the two JSON files. A worker's result counts only when it is newer than its start or its last message.
+
+**Workers** are named `<id>_executor`, `<id>_review`, `<id>_readback`, with a number from the second one on. A review goes to
+`<report>-review<n>.md`. A worker that vanished without a result is replaced.
+
+**The handoff check** (`check_report.py`) covers: `orch_report` ready result (`<report>.result.json`), reported `head_sha` matching the branch head, clean worktree, executor idle or gone, a claim per contract row, every cited spec section existing and named in the report's Spec coverage section, only owned paths changed, no secrets added. When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`.
 It then records CRAP and duplication deltas (`crapper` and `dryer` from PATH, base against branch
 head) on every route. They measure shape, not correctness: the result is a note, never a failed
 check, and it never moves the package to another route. Missing tools leave a "not measured" note.
+
+The rules stay in the helpers installed beside `start-agent.sh`:
+
+- **Review** (`review_snapshot.py`, `record_review.py`): the tree is compared with the record taken at
+  dispatch, and only an unchanged tree lets the verdict count.
+- **Merge** (`merge_package.py`): needs the acceptance, the approval and the check records, a clean main
+  tree on the base, and a delta inside the owned paths. It runs the checks, merges with
+  `--no-ff --no-commit`, runs them again, and commits. A conflict or a check that passed before and
+  fails after aborts the merge. It never pushes, resets, or deletes a branch. Changes under
+  `.planning/` never count as a dirty tree. Preparing an Executor's worktree also adds
+  `__pycache__/` to the repo's `info/exclude`, so Python's cache folders do not either.
+
+## Tools 6 and 7 — `orch_check_gates` and `orch_check_spec_refs`
 
 `orch_check_gates` takes the package `id` and is the correctness floor for the fast track: it
 checks what is staged in the main tree against `HEAD` with the package's rules (the battery passes
@@ -436,33 +486,6 @@ the staged tree. CRAP and duplication are recorded there too, never gated. It re
 that is not on the low-risk route, and a refactor package must also pass its baseline check. The
 battery runs in a `git archive` export of the staged tree, so a battery that needs untracked or
 ignored files (installed dependencies, build output) must set them up itself.
-
-`orch_finish` is the whole way from "the worker reported" to "merged", in one call:
-
-```mermaid
-flowchart LR
-  H[handoff check] --> R{route}
-  R -->|low risk| A[ACCEPTED]
-  R -->|medium, high| V[prove the tree is unchanged,<br/>record the verdict] -->|PASS| A
-  A --> P{human approved?}
-  P -->|yes| M[merge] --> I[INTEGRATED]
-  P -->|no| W[AWAITING_INTEGRATION]
-```
-
-It answers with one outcome and the next step: `integrated`, `handoff_failed`, `needs_review`,
-`review_failed`, `needs_approval`, `merge_failed` or `blocked`. It writes the ledger sections itself,
-including `Loop stopped` after a fix cycle. Checks already recorded at the branch head are not run
-again, so it is safe to call after every worker report. A new commit makes the records stale.
-`lib/orch-finish.ts` only orders the steps; each rule stays in its helper:
-
-- **Review** (`review_snapshot.py`, `record_review.py`): the tree is compared with the record taken at
-  dispatch, and only an unchanged tree lets the verdict count.
-- **Merge** (`merge_package.py`): needs the acceptance, the approval and the check records, a clean main
-  tree on the base, and a delta inside the owned paths. It runs the checks, merges with
-  `--no-ff --no-commit`, runs them again, and commits. A conflict or a check that passed before and
-  fails after aborts the merge. It never pushes, resets, or deletes a branch. Changes under
-  `.planning/` never count as a dirty tree. Preparing an Executor's worktree also adds
-  `__pycache__/` to the repo's `info/exclude`, so Python's cache folders do not either.
 
 `orch_check_spec_refs` takes no package id. It runs `check_spec_refs.py` over `.planning/specs` and
 lists every cited file path and symbol that no longer exists, then writes the same result as a
@@ -475,14 +498,13 @@ reaches `INTEGRATED` or when the human asks, before dispatching the researcher w
 
 ## Reviewer dispatch
 
-A reviewer dispatch must pass `package` to `orch_dispatch`. Before starting the reviewer, dispatch
+Before `orch_run` starts a reviewer, it
 runs `check_family.py`: for a HIGH-risk package it refuses when the `reviewer` and
 `implementation` routes in `models.yaml` share a `family` (or either lacks one). It then runs
 `review_snapshot.py take`, recording `HEAD`, status and the hashes of the owned files (every file
 for HIGH risk) under the relay directory as `<relayTask>.snapshot.json`.
 
-The last review dispatched for each package is noted beside it as `<package>.last-review.json`, which is
-how `orch_finish` finds the record and the review file. The reviewer no longer writes its own before-and-after proof.
+The reviewer no longer writes its own before-and-after proof.
 
 ---
 
@@ -492,16 +514,16 @@ how `orch_finish` finds the record and the review file. The reviewer no longer w
 sequenceDiagram
   autonumber
   participant O as Orchestrator
-  participant D as orch_dispatch
+  participant D as orch_run / orch_dispatch
   participant H as herdr
   participant W as Worker pi
   participant R as Relay detached bash
   participant I as Relay inbox
 
-  O->>D: role, agent, reportPath, relayTask, package (or briefPath)
+  O->>D: package id, or role, agent, briefPath, reportPath, relayTask
   D->>D: orchestratorOnly guard
   D->>D: routing_lookup.py → provider/model/thinking
-  D->>D: build_brief.py → brief (implementation, reviewer)
+  D->>D: build_brief.py → brief (orch_run only)
   D->>D: briefMismatch(brief, reportPath)
   D->>D: pi auth check --provider
   D->>H: tab create (or reuse pane)
@@ -520,7 +542,7 @@ sequenceDiagram
   R->>R: session-turn.mjs: fresh result? (or save turn end)
   R->>I: file RELAY_EVENT (settled / question / turn_ended)
   I-->>O: deliver event
-  O->>D: orch_status  (verify, don't trust)
+  O->>D: read the report, then orch_run (or orch_status to look)
   O->>D: orch_stop    (retire)
 ```
 

@@ -5,7 +5,7 @@
 import { isAbsolute, relative, resolve } from "node:path";
 
 const AGENT_NAME_RE = /^[a-z0-9][a-z0-9-]*_[a-z][a-z0-9_-]*$/;
-const MAX_AGENT_NAME_LEN = 32;
+export const MAX_AGENT_NAME_LEN = 32;
 
 /**
  * Enforce the `<task>_<role>` worker session naming convention (e.g. `t107_executor`).

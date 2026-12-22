@@ -151,14 +151,38 @@ const isLoopStopped = (heading: string) => heading.startsWith("Loop stopped");
 const isState = (heading: string, words: string[]) =>
   words.some((word) => heading === word || heading.startsWith(`${word} `));
 
-/** The fix cycles that still count, and whether the loop is open: no 'Loop stopped' after the last one. */
-export function fixLoop(text: string): { cycles: number; open: boolean } {
-  const headings = liveSections(parseSections(text)).map((s) => s.heading);
-  const last = headings.findLastIndex(isFixCycle);
+export interface FixLoop {
+  /** The fix cycles that still count. */
+  cycles: number;
+  /** No 'Loop stopped' after the last one. */
+  open: boolean;
+  /** The last cycle's `commit:` line, the commit whose review failed, and its `findings:` file. */
+  commit: string | null;
+  findings: string | null;
+}
+
+export function fixLoop(text: string): FixLoop {
+  const sections = liveSections(parseSections(text));
+  const last = sections.findLastIndex((s) => isFixCycle(s.heading));
+  const line = (key: string) => (last < 0 ? null : fieldOf(sections[last], key));
   return {
-    cycles: headings.filter(isFixCycle).length,
-    open: last >= 0 && !headings.slice(last + 1).some(isLoopStopped),
+    cycles: sections.filter((s) => isFixCycle(s.heading)).length,
+    open: last >= 0 && !sections.slice(last + 1).some((s) => isLoopStopped(s.heading)),
+    commit: line("commit"),
+    findings: line("findings"),
   };
+}
+
+/** The value of a `key: value` line in a section, or null. */
+function fieldOf(section: Section, key: string): string | null {
+  const line = section.body.find((l) => l.startsWith(`${key}: `));
+  return line ? line.slice(key.length + 2).trim() || null : null;
+}
+
+/** Whether the last `Plan checked` section says the read-back matched, as build_brief.py reads it. */
+export function planChecked(text: string): boolean {
+  const last = parseSections(text).findLast((s) => s.heading.startsWith("Plan checked"));
+  return last?.body.some((l) => l.trim() === "result: match") ?? false;
 }
 
 function checkFixLoop(current: string, title: string, replaced: string | undefined, body: string): void {
@@ -191,7 +215,7 @@ function checkFixLoop(current: string, title: string, replaced: string | undefin
 
 /**
  * Refuse a package file the helpers would refuse later. The same checker that
- * orch_dispatch and orch_finish run reads the body here, so a missing field or a
+ * orch_run uses reads the body here, so a missing field or a
  * bad contract id is found when the file is created, not at merge time. Without the
  * checker (not an orchestrated repo) there is nothing to check against, so it is skipped.
  */

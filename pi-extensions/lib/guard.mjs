@@ -302,7 +302,7 @@ export function fastTrackWhy(openRoutes, reasons = {}) {
 }
 
 const DO_INSTEAD =
-  "Do this instead: write the package file with ledger_update (<ID>.package.yaml), then orch_dispatch role=implementation " +
+  "Do this instead: write the package file with ledger_update (<ID>.package.yaml), then call orch_run " +
   "with that package id; the worker edits and commits in its own worktree. Do not search the machine for another way.";
 
 function refuseOrchestrator(what, why) {
@@ -319,8 +319,8 @@ function decideOrchestrator({ toolName, input, fastTrack, why, fastTrackGate }) 
   const handOff = `the orchestrator only does work itself when every open package is low-risk, and ${why || "the fast track is closed"}. ${DO_INSTEAD}`;
   if (toolName === "edit" || toolName === "write") {
     const path = String(args.path ?? args.file_path ?? "");
-    if (/\.checks\.json$/.test(path)) {
-      return refuseOrchestrator(`\`${toolName}\` on \`${path}\``, "check records are written only by the checks themselves (orch_check_handoff, orch_check_gates, orch_finish).");
+    if (/\.(checks|lanes)\.json$/.test(path)) {
+      return refuseOrchestrator(`\`${toolName}\` on \`${path}\``, "check and worker records are written only by orch_run and orch_check_gates.");
     }
     return fastTrack ? null : refuseOrchestrator(`\`${toolName}\``, handOff);
   }

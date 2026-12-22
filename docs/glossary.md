@@ -158,7 +158,7 @@ Providers supply models; fallback substitutes assignments. Dispatch stops rather
 
 ### Dispatch
 
-Starting assigned work; `orch_dispatch` validates worker/tab naming, checks provider readiness, resolves bound skills via `resolve_skills.py`, passes explicit `--model` and `--skill` flags, and reports the session model and turn state.
+Starting assigned work: `orch_run` for a package's executor and reviewers, `orch_dispatch` for the other roles. Both validate worker/tab naming, check provider readiness, resolve bound skills via `resolve_skills.py`, pass explicit `--model` and `--skill` flags, and report the session model and turn state.
 
 ### Relay
 
@@ -170,7 +170,7 @@ An active prompt to the registered Orchestrator carrying a handoff notice, submi
 
 ### `orch_report` and worker results
 
-The tool (`pi-extensions/orch-report.ts`) every orchestrated worker calls to finish its assignment. It validates the outcome for the worker's kind (`ready` / `blocked` / `brief_rejected` for implementation; `pass` / `fail` / `insufficient` for review; `match` / `mismatch` / `insufficient` for read-back; `done` / `blocked` for other roles; `question` for any role) and writes `<report>.result.json`. The relay, `orch_check_handoff`, and `orch_finish` read that file; `no_report` is written by the settle hook if a worker stops without calling the tool. `HANDOFF_FAILED` is the Orchestrator's stop class for terminal safe inability. `FEATURE_BRIEF_DRAFT` pauses a Complex feature exploration for fresh readers.
+The tool (`pi-extensions/orch-report.ts`) every orchestrated worker calls to finish its assignment. It validates the outcome for the worker's kind (`ready` / `blocked` / `brief_rejected` for implementation; `pass` / `fail` / `insufficient` for review; `match` / `mismatch` / `insufficient` for read-back; `done` / `blocked` for other roles; `question` for any role) and writes `<report>.result.json`. The relay and `orch_run` read that file; `no_report` is written by the settle hook if a worker stops without calling the tool. `HANDOFF_FAILED` is the Orchestrator's stop class for terminal safe inability. `FEATURE_BRIEF_DRAFT` pauses a Complex feature exploration for fresh readers.
 
 ### RELAY_EVENT
 

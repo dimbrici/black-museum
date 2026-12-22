@@ -38,13 +38,16 @@ export interface PackageFacts {
   fixingHead: string | null;
   merged: boolean;
   mergeAuthorized: boolean;
+  /** A fix cycle was recorded and nothing says yet that the loop stopped. */
+  loopOpen: boolean;
   readback: Lane;
+  /** The implementation in the current fix cycle; the work of an earlier cycle is "absent". */
   implementation: Lane;
   /** The review of the current head; a review of an older commit is "absent". */
   review: Lane;
 }
 
-type LaneName = "readback" | "implementation" | "review";
+export type LaneName = "readback" | "implementation" | "review";
 
 export type Step =
   | { do: "start"; work: LaneName | "recheck" }
@@ -53,13 +56,13 @@ export type Step =
   | { do: "answer"; work: LaneName; question: string }
   | { do: "record_plan_check" | "check_handoff" | "record_review" }
   | { do: "accept" | "ask_approval" | "merge" | "record_merge" | "nothing" }
-  /** The record allows no step: someone has to choose, and `why` says about what. */
-  | { do: "decide"; why: string };
+  /** The record allows no step: someone has to choose, and `why` says about what. `work` names a worker that stopped. */
+  | { do: "decide"; why: string; work?: LaneName };
 
 const MAX_FIX_CYCLES: Record<Route, number> = { "low-risk": 0, "medium-risk": 1, "high-risk": 3 };
 const LANES: LaneName[] = ["readback", "implementation", "review"];
 
-const decide = (why: string): Step => ({ do: "decide", why });
+const decide = (why: string, work?: LaneName): Step => ({ do: "decide", why, ...(work ? { work } : {}) });
 
 export function nextStep(facts: PackageFacts): Step {
   if (facts.ledgerState === "INTEGRATED") return { do: "nothing" };
@@ -93,7 +96,7 @@ function planCheck({ route, planChecked, readback }: PackageFacts): Step | null 
   if (readback.state !== "reported") return { do: "start", work: "readback" };
   if (readback.outcome === "match") return { do: "record_plan_check" };
   if (readback.outcome === "mismatch") return decide("the read-back does not match the plan; a corrected contract is a new package");
-  return stopped("the read-back", readback);
+  return stopped("readback", readback);
 }
 
 function fix({ verdict, fixCycles, fixingHead, head, implementation: lane }: PackageFacts, route: Route): Step | null {
@@ -104,8 +107,8 @@ function fix({ verdict, fixCycles, fixingHead, head, implementation: lane }: Pac
   if (open) {
     if (fixCycles > limit) return overLimit();
     if (lane.state !== "reported") return { do: "start", work: "fix", cycle: fixCycles };
-    if (lane.outcome === "ready") return decide(`fix cycle ${fixCycles} was reported ready with no new commit`);
-    return stopped("the fix", lane);
+    if (lane.outcome === "ready") return decide(`fix cycle ${fixCycles} was reported ready with no new commit`, "implementation");
+    return stopped("implementation", lane);
   }
   if (verdict !== "FAIL") return null;
   return fixCycles >= limit ? overLimit() : { do: "start", work: "fix", cycle: fixCycles + 1 };
@@ -113,7 +116,7 @@ function fix({ verdict, fixCycles, fixingHead, head, implementation: lane }: Pac
 
 function implementation({ implementation: lane, handoffReady }: PackageFacts): Step | null {
   if (lane.state !== "reported") return { do: "start", work: "implementation" };
-  if (lane.outcome !== "ready") return stopped("the implementation", lane);
+  if (lane.outcome !== "ready") return stopped("implementation", lane);
   return handoffReady ? null : { do: "check_handoff" };
 }
 
@@ -121,14 +124,14 @@ function review({ route, verdict, review: lane, fixCycles }: PackageFacts): Step
   if (route === "low-risk" || verdict === "PASS") return null;
   if (lane.state !== "reported") return { do: "start", work: fixCycles > 0 ? "recheck" : "review" };
   if (lane.outcome === "pass" || lane.outcome === "fail") return { do: "record_review" };
-  return stopped("the review", lane);
+  return stopped("review", lane);
 }
 
-function integration({ ledgerState, mergeAuthorized }: PackageFacts): Step {
-  if (ledgerState !== "ACCEPTED" && ledgerState !== "AWAITING_INTEGRATION") return { do: "accept" };
+function integration({ ledgerState, mergeAuthorized, loopOpen }: PackageFacts): Step {
+  if (loopOpen || (ledgerState !== "ACCEPTED" && ledgerState !== "AWAITING_INTEGRATION")) return { do: "accept" };
   return { do: mergeAuthorized ? "merge" : "ask_approval" };
 }
 
-function stopped(what: string, lane: { outcome: string; reason?: string }): Step {
-  return decide(`${what} ended as ${lane.outcome}${lane.reason ? `: ${lane.reason}` : ""}`);
+function stopped(work: LaneName, lane: { outcome: string; reason?: string }): Step {
+  return decide(`the ${work} ended as ${lane.outcome}${lane.reason ? `: ${lane.reason}` : ""}`, work);
 }

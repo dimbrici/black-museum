@@ -4,7 +4,7 @@
     merge_package.py <repo> <ID> [--dry-run | --status]
 
 --status changes nothing: it prints what steps 2 and 3 below would read, as one JSON object
-(state, authorized, scope, head, missing, merged, review, route, reason, report), for orch_finish.
+(state, authorized, scope, head, missing, merged, review, route, reason, report), for orch_run.
 `missing` is the check the gate still refuses on (handoff, route, review or null); `merged` is
 the commit of an earlier merge of the branch head, or null.
 
@@ -103,7 +103,7 @@ def missing_check(repo, pkg, head):
     """The first check the merge still lacks at `head`, as (kind, why), else (None, None)."""
     if not checks_record.current(repo, pkg["id"], "handoff", head):
         return "handoff", (f"no handoff check recorded at {pkg['branch']} head {head[:7]}: "
-                           "run orch_check_handoff and get 'ready' (a later commit makes the record stale)")
+                           "run orch_run, which runs it (a later commit makes the record stale)")
     try:
         route, reason = route_of(repo, pkg)
     except choose_route.RouteError as exc:
@@ -112,7 +112,7 @@ def missing_check(repo, pkg, head):
         review = checks_record.current(repo, pkg["id"], "review", head)
         if not review or review.get("result") != "PASS":
             return "review", (f"route is {route} ({reason}) and no PASS review is recorded at head {head[:7]}: "
-                              "dispatch a reviewer, then run orch_finish")
+                              "run orch_run, which starts the review")
     return None, None
 
 

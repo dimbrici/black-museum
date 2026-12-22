@@ -240,14 +240,14 @@ describe("fastTrackWhy and the refusal text", () => {
     assert.equal(out.block, true);
     assert.match(out.reason, /T2 \(medium-risk\)/);
     assert.match(out.reason, /ledger_update/);
-    assert.match(out.reason, /orch_dispatch role=implementation/);
+    assert.match(out.reason, /call orch_run/);
     assert.match(out.reason, /Do not search the machine/);
   });
 
   test("an edit refusal carries the same advice, and a push refusal says what to tell the human", () => {
     const edit = decide({ role: "orchestrator", toolName: "edit", input: { path: "a" }, fastTrackReason: "no package is open" });
     assert.match(edit.reason, /no package is open/);
-    assert.match(edit.reason, /orch_dispatch/);
+    assert.match(edit.reason, /orch_run/);
     const push = decide({ role: "orchestrator", toolName: "bash", input: { command: "git push" }, fastTrack: true });
     assert.match(push.reason, /tell the human/);
   });
@@ -533,11 +533,13 @@ describe("guard.ts: the gate state it reads", () => {
 });
 
 describe("check records", () => {
-  test("the orchestrator cannot edit or write a checks file, even on the fast track", () => {
+  test("the orchestrator cannot edit or write a checks or workers file, even on the fast track", () => {
     for (const toolName of ["edit", "write"]) {
-      const res = decide({ role: "orchestrator", toolName, input: { path: ".planning/ledger/fast-track.checks.json" }, fastTrack: true });
-      assert.equal(res?.block, true);
-      assert.match(res.reason, /written only by the checks/);
+      for (const path of [".planning/ledger/fast-track.checks.json", ".planning/ledger/T1.lanes.json"]) {
+        const res = decide({ role: "orchestrator", toolName, input: { path }, fastTrack: true });
+        assert.equal(res?.block, true);
+        assert.match(res.reason, /written only by orch_run/);
+      }
     }
     const ok = decide({ role: "orchestrator", toolName: "write", input: { path: ".planning/ledger/T1.md" }, fastTrack: true });
     assert.equal(ok, null);

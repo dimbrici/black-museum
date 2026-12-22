@@ -8,7 +8,7 @@
 Reads `<review-file>.result.json` written by `orch_report`: kind must be "review" and outcome
 must be "pass" or "fail". "insufficient", "question", "no_report", another kind, or a missing
 result file records nothing. The verdict is tied to the package branch's head now;
-orch_finish runs this only after it proved the tree unchanged.
+orch_run runs this only after it proved the tree unchanged.
 """
 
 import os
