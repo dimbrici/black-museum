@@ -9,7 +9,7 @@ MANIFEST = {
     "CAUSES.md": "8c4d3dd433bf95fc569c8ef2da9fe1be4b7f1f56d416c6739ceb2b4a409594be",
     "changes.log": "31d7f543303dbb864f578322512d0148a6d4b812426988c2a99b76ded1d2920e",
     "configs/auth.json": "7f29885e5662af91400a05fd227b8b2a56e00d99486c330f90e2d24c03793552",
-    "configs/catalog.json": "955e2057b0d524e2e58ef7054ba2bb32a46b1455c29a8c8d6b3974e78a724778",
+    "configs/catalog.json": "3c830e6ffc3f71b14231c31aa5d0fa9b32aaed9eebca07be7e38499bbe916c57",
     "configs/consumer.json": "321acb6423405e66ef1dab1a918e8c3a5c9c68506dd37dede64e0ccf800e4357",
     "logs/auth.log": "6e05e91cb39f25db18311c1930e24182530ddb3455c01fc2c6690e37db7e9cc3",
     "logs/catalog.log": "39e02e7f350e31ae426861cac4642670acb4d1166233198ae9dd15b76b6f9cb0",

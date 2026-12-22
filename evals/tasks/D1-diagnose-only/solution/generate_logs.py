@@ -52,7 +52,7 @@ configs = {
             "accepted_audience": "catalog-api-v2",
             "jwks_url": "https://auth.internal/jwks",
         },
-        "db": {"dsn": "postgres://catalog@db.internal/catalog", "pool_size": 12},
+        "db": {"dsn": "postgres://db.internal/catalog", "pool_size": 12},
         "cache": {"ttl_s": 60},
     },
 }

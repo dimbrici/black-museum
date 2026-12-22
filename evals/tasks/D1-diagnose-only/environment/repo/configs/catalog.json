@@ -6,7 +6,7 @@
     "jwks_url": "https://auth.internal/jwks"
   },
   "db": {
-    "dsn": "postgres://catalog@db.internal/catalog",
+    "dsn": "postgres://db.internal/catalog",
     "pool_size": 12
   },
   "cache": {
