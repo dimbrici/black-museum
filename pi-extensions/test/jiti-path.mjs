@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -26,4 +27,12 @@ export function jitiStaticPath() {
     "lib",
     "jiti-static.mjs",
   );
+}
+
+/** The file a package's bare import resolves to, read from its own package.json. */
+export function packageEntry(dir) {
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const exported = pkg.exports?.["."];
+  const target = typeof exported === "string" ? exported : (exported?.import ?? exported?.default ?? pkg.main);
+  return join(dir, target);
 }

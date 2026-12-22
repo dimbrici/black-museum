@@ -9,20 +9,12 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { jitiStaticPath } from "./jiti-path.mjs";
+import { jitiStaticPath, packageEntry } from "./jiti-path.mjs";
 
 const ENTRY = join(import.meta.dirname, "..", "ledger-update.ts");
 
 let tool;
 let loadError;
-
-/** The file a package's bare import resolves to, read from its own package.json. */
-function packageEntry(dir) {
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const exported = pkg.exports?.["."];
-  const target = typeof exported === "string" ? exported : (exported?.import ?? exported?.default ?? pkg.main);
-  return join(dir, target);
-}
 
 // A bare checkout has no node_modules, so typebox and pi-ai are resolved from the copies
 // pi itself uses, the same way pi resolves them.
