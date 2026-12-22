@@ -10,7 +10,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, before, test } from "node:test";
-import { jitiStaticPath } from "./jiti-path.mjs";
+import { jitiStaticPath, packageEntry } from "./jiti-path.mjs";
 
 const ENTRY = join(import.meta.dirname, "..", "orch-dispatch.ts");
 const HELPERS = join(import.meta.dirname, "..", "..", "framework", "helpers");
@@ -20,14 +20,6 @@ let missing;
 let root;
 let repo;
 const savedHome = process.env.ORCH_HOME;
-
-/** The file a package's bare import resolves to, read from its own package.json. */
-function packageEntry(dir) {
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const exported = pkg.exports?.["."];
-  const target = typeof exported === "string" ? exported : (exported?.import ?? exported?.default ?? pkg.main);
-  return join(dir, target);
-}
 
 async function loadTool() {
   const jitiStatic = jitiStaticPath();

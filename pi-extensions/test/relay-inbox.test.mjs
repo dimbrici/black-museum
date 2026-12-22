@@ -8,9 +8,9 @@
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
-import { jitiStaticPath } from "./jiti-path.mjs";
-import { afterEach, beforeEach, describe, test } from "node:test";
+import { dirname, join } from "node:path";
+import { jitiStaticPath, packageEntry } from "./jiti-path.mjs";
+import { afterEach, beforeEach, describe, mock, test } from "node:test";
 
 import { drainInbox, emitEvent, inboxPaths, startInboxWatch } from "../lib/orch-events.mjs";
 
@@ -258,7 +258,8 @@ function waitFor(predicate, timeoutMs = 6000) {
 let box;
 
 function fakePi(name) {
-  const made = { name, sends: [], emits: [], handlers: {} };
+  const made = { name, sends: [], emits: [], handlers: {}, tools: {}, idle: true, pendingMessages: false };
+  made.ctx = { isIdle: () => made.idle, hasPendingMessages: () => made.pendingMessages };
   made.pi = {
     getSessionName: () => made.name,
     on(event, handler) {
@@ -267,11 +268,15 @@ function fakePi(name) {
     sendMessage(message, options) {
       made.sends.push({ message, options });
     },
+    registerTool(tool) {
+      made.tools[tool.name] = tool;
+    },
     events: { emit: (channel, data) => made.emits.push({ channel, data }) },
   };
-  made.fire = async (event) => {
-    await made.handlers[event]?.({});
+  made.fire = async (event, data = {}) => {
+    await made.handlers[event]?.(data, made.ctx);
   };
+  made.wait = (signal) => made.tools.orch_wait.execute("call", {}, signal, undefined, made.ctx);
   // Every fake is registered for teardown: a failing assertion must not leave a real
   // fs.watch open, or the test process never exits.
   box.fakes.push(made);
@@ -292,8 +297,11 @@ async function loadInto(fake, inbox) {
   try {
     // Imported here so a machine without pi reports a load failure (UNVERIFIED)
     // instead of failing the whole file at import time.
-    const { createJiti } = await import(jitiStaticPath());
-    const jiti = createJiti(import.meta.url, { moduleCache: false });
+    const jitiStatic = jitiStaticPath();
+    const { createJiti } = await import(jitiStatic);
+    // A bare checkout has no node_modules, so typebox comes from the pi install jiti is in.
+    const typebox = join(dirname(jitiStatic), "..", "..", "typebox");
+    const jiti = createJiti(import.meta.url, { moduleCache: false, alias: { typebox: packageEntry(typebox) } });
     factory = await jiti.import(entry, { default: true });
   } catch (cause) {
     return { loaded: false, reason: cause.message };
@@ -443,5 +451,139 @@ describe("relay-inbox.ts (the entry)", () => {
     assert.match(loaded.fake.sends[0].message.content, /ORCHESTRATOR_ACTION=inspect-agent/);
     assert.match(loaded.fake.sends[0].message.content, /SILENT_SECONDS=600/);
     assert.equal(loaded.fake.sends[0].message.details.event.tool.toolName, "bash");
+  });
+});
+
+describe("orch_wait", () => {
+  const settled = (task) => emitEvent({ task, agent: "t9_executor", status: "settled" }, { inboxDir: box.inbox });
+
+  /** A started Orchestrator session in the middle of a turn, as it is when a tool runs. */
+  async function midTurn(t, name) {
+    const loaded = await loadInbox(name);
+    if (!loaded.loaded) {
+      t.skip(`UNVERIFIED: ${loaded.reason}`);
+      return null;
+    }
+    if (loaded.error) throw loaded.error;
+    await loaded.fake.fire("session_start");
+    loaded.fake.idle = false;
+    return loaded.fake;
+  }
+
+  test("a worker event ends the wait and is its result, not a second message", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    const waiting = fake.wait();
+    settled("T1");
+    const result = await waiting;
+    assert.match(result.content[0].text, /^RELAY_EVENT: TASK=T1 AGENT=t9_executor STATUS=settled/);
+    assert.equal(result.details.events[0].task, "T1");
+    await fake.fire("agent_settled", { aborted: false });
+    assert.deepEqual(fake.sends, [], "the event was delivered twice");
+  });
+
+  test("events that arrived earlier in the turn end the wait at once, all of them", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    settled("T1");
+    settled("T2");
+    await waitFor(() => fake.emits.length === 2);
+    assert.deepEqual(fake.sends, [], "a busy session is not sent an event it may wait for");
+    const result = await fake.wait();
+    assert.deepEqual(result.details.events.map((e) => e.task).sort(), ["T1", "T2"]);
+  });
+
+  test("an event nobody waits for is delivered as a follow-up when the turn would end", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    settled("T1");
+    await waitFor(() => fake.emits.length === 1);
+    await fake.fire("turn_end", { message: { stopReason: "toolUse" }, toolResults: [{}] });
+    assert.deepEqual(fake.sends, [], "sent while the model still works");
+    await fake.fire("turn_end", { message: { stopReason: "stop" }, toolResults: [] });
+    assert.deepEqual(fake.sends.map((s) => s.options), [{ triggerTurn: true, deliverAs: "followUp" }]);
+    await fake.fire("agent_settled", { aborted: false });
+    assert.equal(fake.sends.length, 1, "delivered twice");
+  });
+
+  // Both would put the event in pi's follow-up queue while the run goes on, where a later
+  // orch_wait cannot see it and would wait for an event that already came.
+  for (const [why, stopReason, pendingMessages] of [
+    ["a failed model reply that pi retries", "error", false],
+    ["a human message that keeps the run going", "stop", true],
+  ]) {
+    test(`${why} does not take a held event away from orch_wait`, async (t) => {
+      const fake = await midTurn(t);
+      if (!fake) return;
+      settled("T1");
+      await waitFor(() => fake.emits.length === 1);
+      fake.pendingMessages = pendingMessages;
+      await fake.fire("turn_end", { message: { stopReason }, toolResults: [] });
+      assert.deepEqual(fake.sends, []);
+      assert.equal((await fake.wait()).details.events[0].task, "T1");
+    });
+  }
+
+  test("an event held when the human aborts is shown without starting a new turn", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    settled("T1");
+    await waitFor(() => fake.emits.length === 1);
+    await fake.fire("turn_end", { message: { stopReason: "aborted" }, toolResults: [] });
+    await fake.fire("agent_settled", { aborted: true });
+    assert.equal(fake.sends.length, 1);
+    assert.equal(fake.sends[0].options.triggerTurn, false);
+  });
+
+  test("a message from the human ends the wait and the turn, so the message is read next", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    const waiting = fake.wait();
+    fake.pendingMessages = true;
+    const result = await waiting;
+    assert.equal(result.terminate, true);
+    assert.match(result.content[0].text, /human/);
+  });
+
+  test("with no event it returns at the time limit and says what to do", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    mock.timers.enable({ apis: ["setInterval", "Date"] });
+    try {
+      const waiting = fake.wait();
+      mock.timers.tick(10 * 60_000);
+      const result = await waiting;
+      assert.deepEqual(result.details.events, []);
+      assert.match(result.content[0].text, /orch_status/);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  test("an aborted wait ends, and a later event is not lost to it", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    const abort = new AbortController();
+    const waiting = fake.wait(abort.signal);
+    abort.abort();
+    await assert.rejects(waiting, /aborted/);
+    settled("T1");
+    const result = await fake.wait();
+    assert.equal(result.details.events[0].task, "T1");
+  });
+
+  test("a second wait at the same time is refused, and the first still gets the event", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    const waiting = fake.wait();
+    await assert.rejects(fake.wait(), /already waiting/);
+    settled("T1");
+    assert.equal((await waiting).details.events.length, 1);
+  });
+
+  test("a worker session may not wait", async (t) => {
+    const fake = await midTurn(t, "t9_executor");
+    if (!fake) return;
+    await assert.rejects(fake.wait(), /only the Orchestrator/);
   });
 });

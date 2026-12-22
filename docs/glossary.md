@@ -192,6 +192,10 @@ Long-local-command tool returning a run folder; the owner inspects status and ch
 
 Control-plane tools for reading live worker evidence (`orch_status`), retiring workers and closing their unlabelled panes and empty tabs (`orch_stop`), and running the four-level workspace hygiene sweep (`orch_sweep`).
 
+### orch_wait
+
+Control-plane tool that ends as soon as a worker event arrives or the human writes, and after 10 minutes otherwise. It replaces guessed sleeps, during which no event can reach the Orchestrator.
+
 ### orchdoc
 
 Pi extension (`pi-extensions/orchdoc.ts`) that injects `orchestrator.md`, `house-rules/SKILL.md`, and `approval-required.md` into the Orchestrator's system prompt on every turn.
