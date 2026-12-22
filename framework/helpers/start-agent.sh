@@ -14,7 +14,7 @@
 #   that differs from the executor family (check_family.py); run from the repo root.
 #
 # This only starts the agent. Implementation and reviewer briefs are built from the package
-# file by build_brief.py (orch_dispatch does both steps); prompt the agent with that file.
+# file by build_brief.py (orch_run does both steps); prompt the agent with that file.
 # build_brief.py also applies a package's narrower skills list, which this launcher does not.
 #
 # Refuses (exit 2) on: unknown role, unknown pane, or a provider that is not ready. There is no

@@ -1,0 +1,181 @@
+// The orch_run tool as pi loads it, against a real Git repository and the real Python
+// helpers: a package goes from its package file to the merge. Workers and herdr are faked.
+//
+// Needs pi (for its loader) and PyYAML (for the helpers). Without them it skips with an
+// UNVERIFIED reason; the order of the steps is tested without either in run-package.test.mjs.
+
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { after, before, test } from "node:test";
+import { jitiStaticPath, packageEntry } from "./jiti-path.mjs";
+
+const ENTRY = join(import.meta.dirname, "..", "orch-dispatch.ts");
+const HELPERS = join(import.meta.dirname, "..", "..", "framework", "helpers");
+
+let tool;
+let missing;
+let root;
+let repo;
+const savedHome = process.env.ORCH_HOME;
+const savedPath = process.env.PATH;
+
+async function loadTool() {
+  const jitiStatic = jitiStaticPath();
+  const piNodeModules = resolve(dirname(jitiStatic), "..", "..");
+  const { createJiti } = await import(jitiStatic);
+  const jiti = createJiti(import.meta.url, {
+    moduleCache: false,
+    alias: {
+      typebox: packageEntry(join(piNodeModules, "typebox")),
+      "@earendil-works/pi-ai": packageEntry(join(piNodeModules, "@earendil-works", "pi-ai")),
+    },
+  });
+  const factory = await jiti.import(ENTRY, { default: true });
+  const tools = [];
+  factory({
+    registerTool: (definition) => tools.push(definition),
+    on: () => {},
+    getSessionName: () => "orchestrator",
+    exec: async (cmd, args) => {
+      const faked = fakeCommand(cmd, args);
+      if (faked) return faked;
+      const r = spawnSync(cmd, args, { encoding: "utf8" });
+      return { stdout: r.stdout, stderr: r.stderr, code: r.status };
+    },
+  });
+  return tools.find((definition) => definition.name === "orch_run");
+}
+
+const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+
+function put(path, text) {
+  mkdirSync(dirname(join(repo, path)), { recursive: true });
+  writeFileSync(join(repo, path), text, "utf8");
+}
+
+before(async () => {
+  try {
+    tool = await loadTool();
+  } catch (cause) {
+    missing = `pi loader not available (${cause.message})`;
+  }
+  if (spawnSync("python3", ["-c", "import yaml"]).status !== 0) missing ??= "PyYAML not available";
+
+  root = mkdtempSync(join(tmpdir(), "orch-run-entry-test-"));
+  repo = join(root, "repo");
+  process.env.ORCH_HOME = join(root, "home");
+  mkdirSync(join(root, "home", "relay"), { recursive: true });
+  mkdirSync(join(root, "fake"));
+  mkdirSync(repo);
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.com");
+  git("config", "commit.gpgsign", "false");
+  put("README.md", "hi\n");
+  git("add", "-A");
+  git("commit", "-qm", "init");
+  git("checkout", "-qb", "pkg/T1");
+  put("src/a.py", "x = 1\n");
+  git("add", "-A");
+  git("commit", "-qm", "work");
+  git("checkout", "-q", "main");
+  put(".planning/specs/s.md", "# Spec\n\n## Feature A\n\ntext\n");
+  put(
+    ".planning/ledger/T1.package.yaml",
+    [
+      "id: T1", "objective: do it", "risk: MEDIUM", "base: main", "branch: pkg/T1", "owned_paths: [src/a.py]",
+      'specs: [".planning/specs/s.md#Feature A"]', "contract:", '  - {id: C1, claim: "a works", evidence: "true"}',
+      // What a Python test run leaves behind.
+      'checks: ["mkdir -p src/__pycache__ && touch src/__pycache__/a.pyc"]',
+      `report: ${join(root, "home", "T1.md")}`, "",
+    ].join("\n"),
+  );
+  // Installed the way `bm` does it: the helpers sit beside the routing file.
+  cpSync(HELPERS, join(repo, ".planning", "orch", "roles"), { recursive: true });
+  cpSync(join(HELPERS, "..", "roles"), join(repo, ".planning", "orch", "roles"), { recursive: true });
+  cpSync(join(HELPERS, "..", "skills"), join(repo, ".planning", "orch", "skills"), { recursive: true });
+  cpSync(join(HELPERS, "relay-lib.sh"), join(repo, ".planning", "orch", "relay-lib.sh"));
+  // The relays run for real, as their own processes. To them every worker is gone, so they end.
+  writeFileSync(join(root, "fake", "herdr"), `#!/bin/sh\necho '{"error":{"code":"agent_not_found"}}' >&2\nexit 1\n`, { mode: 0o755 });
+  process.env.PATH = `${join(root, "fake")}:${savedPath}`;
+  put(".planning/orch/roles/models.yaml", "implementation:\n  provider: fake\n  model: coder\n  family: a\n  size: large\nreviewer:\n  provider: fake\n  model: judge\n  family: b\n");
+});
+
+after(() => {
+  if (savedHome === undefined) delete process.env.ORCH_HOME;
+  else process.env.ORCH_HOME = savedHome;
+  process.env.PATH = savedPath;
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** Only herdr, pi and the running relays are faked, and they answer from the files in `fake`. */
+const fake = (name) => join(root, "fake", name);
+const agentFile = (name) => fake(`${name}.json`);
+
+function fakeCommand(cmd, args) {
+  const answer = (value) => ({ stdout: JSON.stringify(value), stderr: "", code: 0 });
+  if (cmd === "pgrep") return { stdout: "", stderr: "", code: 1 };
+  if (cmd === "pi") return { stdout: "ready\n", stderr: "", code: 0 };
+  if (cmd !== "herdr") return null;
+  const [group, verb, name] = args;
+  if (group === "tab") return answer({ result: { root_pane: { pane_id: "w1:p1" }, tab: { tab_id: "w1:t1" } } });
+  if (verb === "start") {
+    const model = args[args.indexOf("--model") + 1].split("/")[1];
+    writeFileSync(fake("session.jsonl"), JSON.stringify({ model }));
+    writeFileSync(agentFile(name), "idle");
+  }
+  if (verb === "prompt") {
+    writeFileSync(agentFile(name), "working");
+    writeFileSync(fake("last-prompt"), args[3]);
+  }
+  if (verb === "get") {
+    if (!existsSync(agentFile(name))) {
+      return { stdout: "", stderr: JSON.stringify({ error: { code: "agent_not_found" } }), code: 1 };
+    }
+    const agent = { name, agent_status: readFileSync(agentFile(name), "utf8"), agent_session: { value: fake("session.jsonl") } };
+    return answer({ result: { agent } });
+  }
+  return answer({});
+}
+
+/** What a worker leaves when it calls orch_report. */
+function report(agent, path, text, result) {
+  writeFileSync(path, text);
+  writeFileSync(`${path}.result.json`, JSON.stringify(result));
+  writeFileSync(agentFile(agent), "idle");
+}
+
+test("a medium-risk package goes from its package file to the merge, one call per report", async (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  const call = async (params = {}) => {
+    const result = await tool.execute("id", { id: "T1", ...params }, undefined, undefined, { cwd: repo });
+    return { outcome: result.details.outcome, text: result.content[0].text };
+  };
+  const packageReport = join(root, "home", "T1.md");
+
+  const started = await call();
+  assert.equal(started.outcome, "started", started.text);
+  assert.match(started.text, /dispatched t1_executor role=implementation model=fake\/coder \(ok\)/);
+  assert.match(readFileSync(fake("last-prompt"), "utf8"), /# Package T1: implementation brief/);
+  assert.equal((await call()).outcome, "waiting");
+
+  const head = git("rev-parse", "pkg/T1");
+  report("t1_executor", packageReport, "# Report\n\nC1: done\n\n## Spec coverage\n\nFeature A: src/a.py:1\n", { kind: "implementation", outcome: "ready", head_sha: head });
+  const review = await call();
+  assert.equal(review.outcome, "started", review.text);
+  assert.match(review.text, /dispatched t1_review role=reviewer/);
+
+  const reviewFile = join(root, "home", "T1-review1.md");
+  report("t1_review", reviewFile, "OK\n", { kind: "review", outcome: "pass" });
+  const waiting = await call();
+  assert.equal(waiting.outcome, "needs_approval", waiting.text);
+
+  const done = await call({ mergeApproval: "yes, merge it" });
+  assert.equal(done.outcome, "integrated", done.text);
+  assert.equal(git("log", "-1", "--format=%P").split(" ")[1], head);
+  const states = readFileSync(join(repo, ".planning", "ledger", "T1.md"), "utf8").match(/^## .*/gm);
+  assert.deepEqual(states, ["## IMPLEMENTING", "## REVIEWING", "## ACCEPTED", "## AWAITING_INTEGRATION", "## Merge authorized", "## INTEGRATED"]);
+});

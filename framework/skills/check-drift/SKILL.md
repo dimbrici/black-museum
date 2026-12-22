@@ -32,4 +32,4 @@ Keep each row short. A row the human cannot decide from the report alone is not 
 
 ## Finishing
 
-Write the drift report at the path in your brief, then call `orch_report` (`done`, `blocked` with `reason`, or `question` with `reason`) with a short summary naming the drift id and mismatch count.
+Write the drift report at the path in your brief, then stop, with the drift id and mismatch count in your last message. Call `orch_report` only when you cannot finish (`blocked` with `reason`) or have a question (`question` with `reason`).

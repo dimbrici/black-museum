@@ -1,0 +1,412 @@
+// Tests for orch_run's engine: which checks run, which workers start, what is written to the
+// ledger, and where it stops and hands the decision back. The helpers and the workers are
+// replaced by scripted answers; the helpers' own rules are tested in framework/helpers/tests.
+// The ledger is a real one in a temp folder.
+
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, beforeEach, describe, test } from "node:test";
+
+import { runPackage } from "../lib/run-package.ts";
+
+const made = [];
+let w;
+
+beforeEach(() => {
+  const root = mkdtempSync(join(tmpdir(), "run-package-test-"));
+  made.push(root);
+  mkdirSync(join(root, ".planning", "ledger"), { recursive: true });
+  w = { root, route: "low-risk", head: null, handoff: null, review: null, merged: null, calls: [], started: [], told: [], workers: {}, answers: {} };
+});
+after(() => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
+
+const ledgerFile = () => join(w.root, ".planning", "ledger", "T1.md");
+const ledger = () => (existsSync(ledgerFile()) ? readFileSync(ledgerFile(), "utf8") : "");
+const seed = (text) => writeFileSync(ledgerFile(), `# T1\n\n${text}`);
+const headings = () => ledger().split("\n").filter((l) => l.startsWith("## ")).map((l) => l.slice(3));
+
+const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
+const no = (code, stderr) => ({ code, stdout: "", stderr });
+
+// Each check answers as the real helper does, and a pass leaves its record. `w.answers` overrides one.
+const helpers = {
+  status() {
+    const missing = w.handoff !== w.head || !w.head ? "handoff" : w.route === null ? "route" : w.route !== "low-risk" && w.review !== "PASS" ? "review" : null;
+    return ok(
+      JSON.stringify({
+        state: headings().filter((h) => /^[A-Z_]+$/.test(h)).at(-1) ?? null,
+        authorized: ledger().includes("## Merge authorized\n\nscope: pkg/T1 -> main"),
+        scope: "pkg/T1 -> main", head: w.head, route: w.route, reason: "risk tier X", report: "r/T1.md", review: w.review, missing, merged: w.merged,
+      }),
+    );
+  },
+  handoff() {
+    const answer = w.answers.handoff ?? ok("ok result: x\ncheck_report: ready");
+    if (answer.code === 0) w.handoff = w.head;
+    return answer;
+  },
+  compareReview: () => w.answers.compareReview ?? ok("review_snapshot: unchanged"),
+  recordReview() {
+    if (w.answers.recordReview) return w.answers.recordReview;
+    const verdict = Object.values(w.workers).at(-1).result.outcome.toUpperCase();
+    w.review = verdict;
+    return ok(`record_review: ${verdict} T1 at 0123456`);
+  },
+  merge: () => w.answers.merge ?? ok("MERGED: T1 COMMIT=abc123"),
+};
+
+const deps = {
+  async run(step, args = []) {
+    if (step !== "status") w.calls.push([step, ...args].join(" "));
+    return helpers[step]();
+  },
+  async see(d) {
+    return w.workers[d.agent] ?? { agent: "gone", result: null };
+  },
+  async start(a) {
+    w.started.push(a);
+    if (w.answers.start) throw new Error(w.answers.start);
+    w.workers[a.agent] = { agent: "working", result: null };
+    return `dispatched ${a.agent}`;
+  },
+  async tell(d, message) {
+    w.told.push([d.agent, message]);
+    if (w.answers.tell) throw new Error(w.answers.tell);
+    w.workers[d.agent] = { agent: "working", result: null };
+  },
+};
+
+const call = (params = {}) => runPackage({ cwd: w.root, id: "T1", ...params }, deps);
+/** The last worker reports; an implementation leaves a new commit unless told otherwise. */
+function reports(outcome, { reason = null, commit = outcome === "ready" } = {}) {
+  const [agent] = Object.entries(w.workers).at(-1);
+  w.workers[agent] = { agent: "idle", result: { outcome, reason } };
+  if (commit) Object.assign(w, { head: `commit${w.started.length}`, review: null });
+}
+const agents = () => w.started.map((a) => a.agent);
+const checks = () => w.calls.map((c) => c.split(" ")[0]);
+const APPROVED = { mergeApproval: "merge it when the checks pass" };
+
+/** A package whose executor has just reported ready. */
+async function ready(route = "low-risk") {
+  w.route = route;
+  if (route === "high-risk") seed("## Plan checked\n\nresult: match\n");
+  await call();
+  reports("ready");
+}
+/** A package whose reviewer has just reported. */
+async function reviewed(outcome, route = "medium-risk", why) {
+  await ready(route);
+  await call();
+  reports(outcome, why);
+}
+
+describe("a delivery, one call after each report", () => {
+  test("low risk: start, then check, accept, merge and record", async () => {
+    assert.equal((await call()).outcome, "started");
+    reports("ready");
+    assert.equal((await call(APPROVED)).outcome, "integrated");
+    assert.deepEqual(agents(), ["t1_executor"]);
+    assert.deepEqual(checks(), ["handoff", "merge"]);
+    assert.deepEqual(headings(), ["IMPLEMENTING", "Merge authorized", "ACCEPTED", "INTEGRATED"]);
+    assert.match(ledger(), /scope: pkg\/T1 -> main\nhuman: merge it when the checks pass/);
+    assert.match(ledger(), /commit: abc123/);
+  });
+
+  test("medium risk with a failed review: the caller never gives a cycle, a path or a name", async () => {
+    await reviewed("fail");
+    const failed = await call();
+    assert.equal(failed.outcome, "review_failed");
+    assert.match(failed.text, /r\/T1-review1\.md/);
+    assert.equal(w.started.length, 2, "the findings are read before a fix starts");
+
+    assert.equal((await call()).outcome, "started");
+    assert.deepEqual(w.started[2], {
+      work: "implementation", agent: "t1_executor2", task: "T1-EXECUTOR2", tabLabel: "t1 - executor 2", report: "r/T1.md",
+      fixCycle: 1, findings: "r/T1-review1.md",
+    });
+    assert.match(ledger(), /## Fix cycle 1\n\ncommit: commit1\nfindings: r\/T1-review1\.md/);
+
+    reports("ready");
+    assert.equal((await call()).outcome, "started");
+    assert.equal(w.started[3].findings, "r/T1-review1.md", "the re-review checks the recorded findings");
+    assert.equal(w.started[3].report, "r/T1-review2.md");
+    assert.ok(w.calls.includes("handoff --re-review"));
+
+    reports("pass");
+    assert.equal((await call(APPROVED)).outcome, "integrated");
+    assert.deepEqual(headings(), [
+      "IMPLEMENTING", "REVIEWING", "Fix cycle 1", "Merge authorized", "Loop stopped", "ACCEPTED", "INTEGRATED",
+    ]);
+    assert.match(ledger(), /## Loop stopped\n\nreason: completed/);
+  });
+
+  test("high risk: the read-back comes first and is written down", async () => {
+    w.route = "high-risk";
+    await call();
+    assert.deepEqual(agents(), ["t1_readback"]);
+    reports("match");
+    await call();
+    assert.deepEqual(agents(), ["t1_readback", "t1_executor"]);
+    assert.match(ledger(), /## Plan checked\n\nresult: match\nread-back: r\/T1-readback1\.md/);
+  });
+});
+
+describe("calling it again is safe", () => {
+  test("while a worker is busy it starts nothing", async () => {
+    await call();
+    const before = ledger();
+    const again = await call();
+    assert.equal(again.outcome, "waiting");
+    assert.match(again.text, /orch_wait/);
+    assert.equal(w.started.length, 1);
+    assert.equal(ledger(), before);
+  });
+
+  test("an idle worker that reported nothing is named as such", async () => {
+    await call();
+    w.workers.t1_executor.agent = "idle";
+    assert.match((await call()).text, /idle and has not reported/);
+  });
+
+  test("a worker that vanished is replaced under a new name", async () => {
+    await call();
+    w.workers = {};
+    await call();
+    assert.deepEqual(agents(), ["t1_executor", "t1_executor2"]);
+    assert.deepEqual(headings(), ["IMPLEMENTING"]);
+  });
+
+  test("a fix that could not start is the same cycle next time", async () => {
+    await reviewed("fail");
+    await call();
+    w.answers.start = "provider is not ready";
+    await assert.rejects(call(), /provider is not ready/);
+    delete w.answers.start;
+    await call();
+    assert.equal(w.started.at(-1).fixCycle, 1);
+    assert.equal(w.started.at(-1).findings, "r/T1-review1.md");
+    assert.equal(headings().filter((h) => h.startsWith("Fix cycle")).length, 1);
+  });
+
+  test("checks recorded at this commit are not run again, even without a record of the worker", async () => {
+    Object.assign(w, { route: "medium-risk", head: "h", handoff: "h", review: "PASS" });
+    assert.equal((await call(APPROVED)).outcome, "integrated");
+    assert.deepEqual(checks(), ["merge"]);
+    assert.deepEqual(agents(), []);
+  });
+
+  test("a merge that was never recorded is recorded, not repeated", async () => {
+    Object.assign(w, { head: "h", handoff: "h", merged: "abc123" });
+    seed("## ACCEPTED\n\nx\n");
+    assert.equal((await call()).outcome, "integrated");
+    assert.deepEqual(checks(), []);
+    assert.match(ledger(), /## INTEGRATED\n\nscope: pkg\/T1 -> main\ncommit: abc123/);
+  });
+
+  test("a finished package is left alone", async () => {
+    seed("## INTEGRATED\n\ndone\n");
+    const before = ledger();
+    assert.equal((await call(APPROVED)).outcome, "integrated");
+    assert.equal(ledger(), before);
+  });
+});
+
+describe("the human's approval", () => {
+  test("without it the package is accepted and waits; a second call writes nothing more", async () => {
+    await ready();
+    const waiting = await call();
+    assert.equal(waiting.outcome, "needs_approval");
+    assert.match(waiting.text, /pkg\/T1 -> main/);
+    assert.deepEqual(headings(), ["IMPLEMENTING", "ACCEPTED", "AWAITING_INTEGRATION"]);
+    const before = ledger();
+    assert.equal((await call({ mergeApproval: "  " })).outcome, "needs_approval");
+    assert.equal(ledger(), before);
+    assert.equal((await call(APPROVED)).outcome, "integrated");
+  });
+
+  test("given early it is written down, so nobody has to ask again", async () => {
+    assert.equal((await call(APPROVED)).outcome, "started");
+    assert.match(ledger(), /## Merge authorized\n\nscope: pkg\/T1 -> main\nhuman: merge it when the checks pass/);
+    reports("ready");
+    assert.equal((await call()).outcome, "integrated");
+  });
+
+  test("one already in the ledger is enough", async () => {
+    seed("## Merge authorized\n\nscope: pkg/T1 -> main\n");
+    await ready();
+    assert.equal((await call()).outcome, "integrated");
+  });
+
+  test("over several lines it is kept on one, so it cannot add ledger sections", async () => {
+    await ready();
+    await call({ mergeApproval: "yes\n## ESCALATED\nmerge" });
+    assert.ok(!headings().includes("ESCALATED"));
+  });
+});
+
+describe("a handoff check that fails", () => {
+  const failing = { code: 1, stdout: "ok result: fine\nFAIL clean: 1 path\ncheck_report: not ready (1 failed)", stderr: "" };
+
+  test("goes back to the live executor with only what failed", async () => {
+    await ready();
+    w.answers.handoff = failing;
+    assert.equal((await call()).outcome, "handoff_returned");
+    assert.equal(w.told[0][0], "t1_executor");
+    assert.match(w.told[0][1], /FAIL clean/);
+    assert.doesNotMatch(w.told[0][1], /ok result/);
+    assert.equal((await call()).outcome, "waiting");
+  });
+
+  test("is sent back twice at most", async () => {
+    await ready();
+    w.answers.handoff = failing;
+    for (let i = 0; i < 2; i += 1) {
+      assert.equal((await call()).outcome, "handoff_returned");
+      reports("ready");
+    }
+    const stopped = await call();
+    assert.equal(stopped.outcome, "handoff_failed");
+    assert.match(stopped.text, /FAIL clean/);
+    assert.equal(w.told.length, 2);
+  });
+
+  test("needs a new executor when the old one is gone", async () => {
+    await ready();
+    w.workers.t1_executor.agent = "gone";
+    w.answers.handoff = failing;
+    assert.equal((await call()).outcome, "handoff_failed");
+    assert.equal((await call()).outcome, "started");
+    assert.deepEqual(agents(), ["t1_executor", "t1_executor2"]);
+  });
+});
+
+describe("a review that gives no usable verdict", () => {
+  for (const [name, answers, why] of [
+    ["the tree moved under it", { compareReview: { code: 1, stdout: "HEAD moved: a -> b", stderr: "" } }, /HEAD moved/],
+    ["its result cannot be recorded", { recordReview: no(1, "record_review: r is empty") }, /r is empty/],
+  ]) {
+    test(`${name}: it says so, and the next call starts a fresh review`, async () => {
+      await reviewed("pass");
+      w.answers = answers;
+      const result = await call(APPROVED);
+      assert.equal(result.outcome, "review_void");
+      assert.match(result.text, why);
+      assert.ok(!checks().includes("merge"));
+      w.answers = {};
+      assert.equal((await call()).outcome, "started");
+      assert.equal(agents().at(-1), "t1_review2");
+    });
+  }
+});
+
+describe("a worker that needs something", () => {
+  test("a question is shown, and the message answers it", async () => {
+    await call();
+    reports("question", { reason: "Which port?" });
+    const asked = await call();
+    assert.equal(asked.outcome, "question");
+    assert.match(asked.text, /Which port\?/);
+    assert.equal((await call({ message: "8080" })).outcome, "waiting");
+    assert.deepEqual(w.told, [["t1_executor", "8080"]]);
+    assert.equal((await call()).outcome, "waiting");
+  });
+
+  test("a blocked worker can be told to go on", async () => {
+    await call();
+    reports("blocked", { reason: "no access" });
+    const blocked = await call();
+    assert.equal(blocked.outcome, "blocked");
+    assert.match(blocked.text, /no access/);
+    await call({ message: "access is there now" });
+    assert.equal(w.told.length, 1);
+  });
+
+  test("a merge conflict goes to the executor", async () => {
+    await ready();
+    w.answers.merge = no(4, "merge_package: CONFLICT T1: a.py");
+    const result = await call(APPROVED);
+    assert.equal(result.outcome, "merge_failed");
+    assert.match(result.text, /CONFLICT T1/);
+    assert.ok(!headings().includes("INTEGRATED"));
+    await call({ message: "merge main into your branch and resolve a.py" });
+    assert.equal(w.told[0][0], "t1_executor");
+  });
+
+  test("a message that did not arrive leaves the question open", async () => {
+    await call();
+    reports("question", { reason: "Which port?" });
+    w.answers.tell = "agent_not_ready";
+    await assert.rejects(call({ message: "8080" }), /agent_not_ready/);
+    assert.equal((await call()).outcome, "question");
+  });
+
+  test("a message never reaches the executor of a package that is closed", async () => {
+    await ready();
+    for (const state of ["BLOCKED", "INTEGRATED"]) {
+      seed(`## ${state}\n\nx\n`);
+      await assert.rejects(call({ message: "go on" }), /no worker/);
+    }
+    assert.deepEqual(w.told, []);
+  });
+
+  test("a message with nobody to read it is refused, and starts nothing", async () => {
+    await assert.rejects(call({ message: "hello" }), /no worker/);
+    assert.deepEqual(agents(), []);
+  });
+});
+
+describe("it stops for a decision", () => {
+  test("after the last fix cycle of the route", async () => {
+    await reviewed("fail");
+    await call();
+    await call();
+    reports("ready");
+    await call();
+    reports("fail");
+    await call();
+    const stopped = await call();
+    assert.equal(stopped.outcome, "blocked");
+    assert.match(stopped.text, /1 fix cycle/);
+    assert.equal(w.started.length, 4);
+  });
+
+  test("on a route nobody can tell", async () => {
+    w.route = null;
+    assert.equal((await call()).outcome, "blocked");
+    assert.equal(ledger(), "");
+  });
+
+  test("on a package marked blocked or escalated", async () => {
+    for (const state of ["BLOCKED", "ESCALATED"]) {
+      seed(`## ${state}\n\nwhy\n`);
+      assert.equal((await call(APPROVED)).outcome, "blocked");
+      assert.deepEqual(headings(), [state]);
+    }
+  });
+
+  test("when a check passes but leaves no record", async () => {
+    await ready();
+    w.answers.handoff = ok("check_report: ready");
+    const status = helpers.status;
+    helpers.status = () => ok(JSON.stringify({ ...JSON.parse(status().stdout), missing: "handoff" }));
+    try {
+      const result = await call();
+      assert.equal(result.outcome, "blocked");
+      assert.match(result.text, /not recorded/);
+    } finally {
+      helpers.status = status;
+    }
+  });
+});
+
+test("a helper that cannot run is an error, not a failed check", async () => {
+  await ready("medium-risk");
+  w.answers.handoff = no(2, "package_file: no such package");
+  await assert.rejects(call(), /no such package/);
+  assert.deepEqual(headings(), ["IMPLEMENTING"]);
+});

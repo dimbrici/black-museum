@@ -24,7 +24,7 @@ which merge_package.py requires.
 
 Checks:
   result    report exists and is non-empty; `<report>.result.json` (written by
-            orch_report) has kind="implementation" and outcome="ready"; no
+            the session when the worker stopped) has kind="implementation" and outcome="ready"; no
             BLOCKED / NOT IMPLEMENTED in the report text (case-sensitive)
   commit    branch has commits not on base, and the result's head_sha matches
             the branch head (full sha or a prefix of at least 7 characters)

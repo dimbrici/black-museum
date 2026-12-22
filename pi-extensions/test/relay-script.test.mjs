@@ -688,7 +688,7 @@ describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
 
 // --- orch_report result as the completion signal -----------------------------------
 //
-// The worker finishes by calling `orch_report`, which writes `<report>.result.json`.
+// The session of a worker that finished writes `<report>.result.json`.
 // That file settles the lane (or asks a question); without it, a turn end saves the
 // worker's final message from its pi session file and emits `turn_ended`.
 

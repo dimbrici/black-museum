@@ -41,7 +41,7 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | **Skills** | `framework/skills/` | 10 on-demand `SKILL.md` procedures (7 portable engineering/review skills + 3 harness workflow skills) plus bundled templates and references. |
 | **Role cards & models** | `framework/roles/` | 8 thin role cards declaring `role:` and `skills:` in YAML front matter, plus user-editable [`models.yaml`](framework/roles/models.yaml). |
 | **Helpers** | `framework/helpers/` | Shell and Python scripts that resolve models ([`routing_lookup.py`](framework/helpers/routing_lookup.py)), resolve bound skills ([`resolve_skills.py`](framework/helpers/resolve_skills.py)), launch Pi with explicit `--skill` flags ([`start-agent.sh`](framework/helpers/start-agent.sh)), watch relays, and check ring boundaries ([`check_scope.py`](framework/helpers/check_scope.py)). |
-| **Pi extensions** | `pi-extensions/` | Runtime hooks and control-plane tools: [`orchdoc.ts`](pi-extensions/orchdoc.ts) (injects Orchestrator rules every turn), [`orch-dispatch.ts`](pi-extensions/orch-dispatch.ts) (`orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`, package checks), [`orch-report.ts`](pi-extensions/orch-report.ts) (in-worker `orch_report` result tool), [`relay-inbox.ts`](pi-extensions/relay-inbox.ts) (delivers worker events, `orch_wait`), detached command runner, and watchdog. |
+| **Pi extensions** | `pi-extensions/` | Runtime hooks and control-plane tools: [`orchdoc.ts`](pi-extensions/orchdoc.ts) (injects Orchestrator rules every turn), [`orch-dispatch.ts`](pi-extensions/orch-dispatch.ts) (`orch_run`, `orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`, package checks), [`orch-report.ts`](pi-extensions/orch-report.ts) (in-worker `orch_report` result tool), [`relay-inbox.ts`](pi-extensions/relay-inbox.ts) (delivers worker events, `orch_wait`), detached command runner, and watchdog. |
 
 ## The 10 skills
 
@@ -95,7 +95,7 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | [docs/how-subagents-work.md](docs/how-subagents-work.md) | Deep dive into worker launch, `orch_report` results, relays, inbox delivery, and watchdogs. |
 | [docs/installation.md](docs/installation.md) | Installing, upgrading, uninstalling, framework resolution, and troubleshooting `bm`. |
 | [docs/layout.md](docs/layout.md) | Authoritative source-to-installed file map, machine-home vs repo-mode paths, and consumer record ownership. |
-| [pi-extensions/orch-dispatch.md](pi-extensions/orch-dispatch.md) | Reference for `orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`, and relay internals. |
+| [pi-extensions/orch-dispatch.md](pi-extensions/orch-dispatch.md) | Reference for `orch_run`, `orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`, and relay internals. |
 | [tools/trial-runner/README.md](tools/trial-runner/README.md) | Running isolated Pi skill trials on Harbor. |
 | [docs/glossary.md](docs/glossary.md) | Canonical vocabulary for roles, `orch_report` outcomes, relays, and records. |
 | [docs/contributing-checks.md](docs/contributing-checks.md) | Pre-commit hooks, Conventional Commits, branch naming, and no-attribution checks. |

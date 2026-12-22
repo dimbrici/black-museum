@@ -53,7 +53,7 @@ The architect is a single writer, triager, integrator, and conformance checker. 
 
 ## Reporting
 
-Decision-side workers dispatched through `orch_dispatch` write their artifact at the report path in their brief and finish by calling `orch_report` (`done`, `blocked` with `reason`, or `question` with `reason`), stating the item id and artifact path in `summary`. Where a direct callback is configured instead, the callback names the item id, disposition, and artifact or log-entry path.
+Decision-side workers dispatched through `orch_dispatch` write their artifact at the report path in their brief and stop, stating the item id and artifact path in their last message. They call `orch_report` only when they cannot finish (`blocked` with `reason`) or have a question (`question` with `reason`). Where a direct callback is configured instead, the callback names the item id, disposition, and artifact or log-entry path.
 
 ## States
 

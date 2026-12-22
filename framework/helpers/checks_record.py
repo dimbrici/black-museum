@@ -17,12 +17,12 @@ RESULT_SUFFIX = ".result.json"
 
 
 def result_path(report_path):
-    """The orch_report result file sits beside the report."""
+    """The worker's result file sits beside the report."""
     return report_path + RESULT_SUFFIX
 
 
 def read_worker_result(report_path):
-    """Read <report_path>.result.json written by orch_report.
+    """Read <report_path>.result.json, written by the worker's session.
 
     Returns (data, None) on a valid object with string `kind` and `outcome`,
     else (None, detail).
@@ -32,7 +32,7 @@ def read_worker_result(report_path):
         with open(target, encoding="utf-8") as fh:
             data = json.load(fh)
     except FileNotFoundError:
-        return None, f"result file not found: {target} (the worker must finish with orch_report)"
+        return None, f"result file not found: {target} (the worker has not stopped with a result yet)"
     except (OSError, ValueError) as exc:
         return None, f"unreadable result file {target}: {exc}"
     if not isinstance(data, dict) or not isinstance(data.get("kind"), str) or not isinstance(data.get("outcome"), str):

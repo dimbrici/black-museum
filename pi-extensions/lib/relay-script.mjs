@@ -31,7 +31,7 @@ export function briefMismatch(brief, reportPathGiven, reportPathNormalised) {
 
 /**
  * A watch-only relay. Its ONLY completion signal is the worker's RESULT: the
- * `<report>.result.json` its `orch_report` call wrote (lib/orch-report.mjs), newer than
+ * `<report>.result.json` its session wrote when it stopped (lib/orch-report.mjs), newer than
  * the arm time. `session-turn.mjs` checks for it, and otherwise for a turn end in the
  * worker's pi session file, whose final message it saves under FINAL_DIR:
  *   settled     -- a result was written (any outcome but question or no_report). Exits.

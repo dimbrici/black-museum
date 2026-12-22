@@ -53,7 +53,7 @@ Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.p
 | Brief-path selector: Planner triggers outrank short duration or small effort | ORCH, Classification and planning owns the one trigger: multiple acceptance packages. EXEC, Briefs owns the residual option and trigger precedence. Unresolved design goes to the decision workflow, not planning. |
 | Planner branch: advisory, partitions settled spec, writes package files when required | ORCH, Classification and planning; EXEC, Planner (conditional) and Briefs; ORCH, Role independence. |
 | Residual branch: Orchestrator MAY write the package file directly; no mandatory Planner | EXEC, Briefs, Authorship. This branch is optional only after the triggers are excluded; it is not a shortcut for short work with a trigger. |
-| Both branches: package file checked in code; Planner-authored gate or pre-dispatch direct self-check; `orch_dispatch` builds the brief | EXEC, Briefs, Gate; `package_file.py`, `build_brief.py`, `deliver-task/fragments/`. The self-check is not acceptance; independent review remains unchanged. A failed draft self-check returns to Orchestrator drafting; unclear or unbounded work returns to the Planner trigger rule (EXEC, Briefs, Defective direct briefs). |
+| Both branches: package file checked in code; Planner-authored gate or pre-dispatch direct self-check; `orch_run` builds the brief | EXEC, Briefs, Gate; `package_file.py`, `build_brief.py`, `deliver-task/fragments/`. The self-check is not acceptance; independent review remains unchanged. A failed draft self-check returns to Orchestrator drafting; unclear or unbounded work returns to the Planner trigger rule (EXEC, Briefs, Defective direct briefs). |
 | Defect branch: direct brief deficient after self-check; no in-place patch; Planner rework and Orchestrator gate | EXEC, Briefs, Defective direct briefs. Executor rejection, a Reviewer finding traced to the brief, or Orchestrator discovery can each start it. The Orchestrator records the wrong call through its existing ledger responsibility. This is not a correction cycle. The return edge ends at Planner authorship and then the same gate. |
 | Correction briefs are the built brief plus the findings path | EXEC, Briefs, Corrections and lifecycle step 9; `fragments/implementation-fix.md`. No new instructions, findings content, or scope. Built briefs cover execution-lane work only, not Planner or decision-side briefs (EXEC, Briefs). |
 | Implementation agent: fresh, one bounded assignment, edits in scope, never reviews itself | EXEC:34 |
@@ -89,11 +89,11 @@ The diagram's refactoring column still shows the old eight-step refactor variant
 | Decision-side pairs separate by fresh context, not family | ORCH:15 |
 | No silent fallback; stop, record, ask the human | ORCH:34 |
 | Bad or missing routing file: stop before dispatch | ORCH:35 |
-| Relay is a plain watch-only script, no model, no tokens, watches ONE agent, wakes the orchestrator when the worker's `orch_report` writes `<report>.result.json` | DISPATCH (`orch-dispatch.md`) |
+| Relay is a plain watch-only script, no model, no tokens, watches ONE agent, wakes the orchestrator when the worker's session writes `<report>.result.json` | DISPATCH (`orch-dispatch.md`) |
 | RELAY_EVENT with settled / question / turn_ended / provider_error / idle_no_delivery / gone; deduplicated by task ID | ORCH:48; ORCH:50; ORCH:57 |
 | Orchestrator verifies structured result, complete report, baseline + scope, authorization, actual agent state | ORCH:48 |
 | `idle` or `done` is proof; `blocked`, `unknown`, disappearance, or an unverified local claim is not | ORCH:48 |
-| Decision-side workers dispatched by `orch_dispatch` also finish via `orch_report` (or a configured direct callback without `--wait`) | ORCH:52 |
+| Decision-side workers dispatched by `orch_dispatch` also finish by stopping with their report written (or a configured direct callback without `--wait`) | ORCH:52 |
 | States PLANNING (when Planner work is needed), READY, AUTHORIZED, IMPLEMENTING, READY_FOR_REVIEW, REVIEWING, ACCEPTED, BLOCKED, ESCALATED | ORCH, States and stop conditions; EXEC, States and task ledger. Conditional PLANNING points to ORCH, Classification and planning and EXEC, Briefs, including Planner rework. |
 
 ## Deliberate omissions and caveats

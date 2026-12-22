@@ -81,7 +81,7 @@ The route is never below the risk tier, so LOW-tier work on a small model runs o
 A Planner is required only when the work must be split into multiple acceptance packages.
 Otherwise, the Orchestrator writes the package file itself, and may still call a Planner when the contract is hard to get right.
 Small effort never overrides the Planner trigger.
-Nobody hand-writes a worker brief: `orch_dispatch` builds each implementation and review brief from the package file and the short worker texts in [`deliver-task/fragments/`](../framework/skills/deliver-task/fragments/), so the worker never reads the whole delivery skill.
+Nobody hand-writes a worker brief: `orch_run` builds each implementation and review brief from the package file and the short worker texts in [`deliver-task/fragments/`](../framework/skills/deliver-task/fragments/), so the worker never reads the whole delivery skill.
 The Orchestrator checks Planner-authored package files without rewriting them; its own get a pre-dispatch self-check.
 A direct package found deficient after that check goes to a Planner for a new package, not an in-place patch or correction cycle.
 A Planner's specification doubt gets one clarification round with the Architect; a genuinely new decision returns to the Question Pool.
@@ -106,7 +106,7 @@ The ledger records the stop reason.
 
 A passing review accepted by the Orchestrator establishes acceptance, not integration into the shipping tree.
 The human must authorize integration separately, or explicitly pre-authorize its exact scope in the recorded `auto` mode; otherwise approval remains `pending`.
-After acceptance, the Orchestrator runs merge-back with `orch_finish` as the package's closing step, never as a new acceptance package.
+After acceptance, the Orchestrator runs merge-back with `orch_run` as the package's closing step, never as a new acceptance package.
 The tool refuses without the recorded authorization, aborts on a conflict or a regression, and hands a conflict back to the package's executor instead of discarding changes.
 Dependent work unlocks only after prerequisites are accepted and any prerequisite worktree changes are integrated.
 
@@ -139,7 +139,7 @@ Before edits, workers inspect a non-secret baseline and preserve unexplained or 
 Each file has one writable owner.
 Baseline drift, unexpected changes, requirement conflict, secret exposure, unauthorized actions, or unresolved ambiguity stop affected work.
 Policy instructions are not a complete security sandbox; a tool's presence does not grant permission to use it.
-Two of these rules are enforced, not only stated: [the worker guard](../pi-extensions/guard.ts) refuses an Executor's Git commands that move history or the working tree, and any dispatched worker's read of a secret file. It acts only on agents started with `--orch-role`, which `orch_dispatch` and `start-agent.sh` pass.
+Two of these rules are enforced, not only stated: [the worker guard](../pi-extensions/guard.ts) refuses an Executor's Git commands that move history or the working tree, and any dispatched worker's read of a secret file. It acts only on agents started with `--orch-role`, which `orch_run`, `orch_dispatch` and `start-agent.sh` pass.
 For configuration with live-cluster effects, policy additionally requires bounded offline proof of the exact artifact before deployment.
 
 ## The control loop and completion signals
@@ -148,22 +148,22 @@ The repeated control loop is: classify, check authority, assign, collect evidenc
 The framework enforces five inward-only rings (`portable < harness < roles < helpers < pi-extensions`) checked by [`check_scope.py`](../framework/helpers/check_scope.py).
 [`orchdoc.ts`](../pi-extensions/orchdoc.ts) re-reads `orchestrator.md`, `house-rules/SKILL.md`, and its approval list into the Orchestrator's system prompt on every turn.
 The routing [assignment file](../framework/roles/models.yaml) selects replaceable model-service data, not role authority or risk policy.
-The [shared model lookup](../framework/helpers/routing_lookup.py) and [skill resolver](../framework/helpers/resolve_skills.py) supply model assignments and role-bound `--skill` paths to both launch paths (`start-agent.sh` and `orch_dispatch`).
+The [shared model lookup](../framework/helpers/routing_lookup.py) and [skill resolver](../framework/helpers/resolve_skills.py) supply model assignments and role-bound `--skill` paths to both launch paths (`start-agent.sh`, and `orch_run` with `orch_dispatch`).
 The [dispatch extension](../pi-extensions/orch-dispatch.ts) checks service availability, validates `<task>_<role>` and `<task> - <description>` names, passes explicit `--model` and `--skill` flags, and reads the actual session model back.
 Invalid or unavailable assignments stop dispatch rather than silently selecting a fallback.
 For HIGH-risk work, dispatch refuses a reviewer whose route has the Executor's model family (`family` in `models.yaml`), and it records the tree before every review so a later check can prove the reviewer changed nothing.
 
-`orch_dispatch` starts work (passing `--orch-result` and `--orch-kind` so the worker gets `orch_report`) and arms a watch-only relay; `orch_status` reads live state, session model, the worker's result outcome, and the last turn it ended.
+`orch_run` starts a package's workers and `orch_dispatch` the others (passing `--orch-result` and `--orch-kind` so the worker gets `orch_report`) and each arms a watch-only relay; `orch_status` reads live state, session model, the worker's result outcome, and the last turn it ended.
 `orch_stop` requests retirement, checks disappearance before closing an unlabelled pane, and closes the tab once its last pane is gone.
 `orch_sweep` runs the four-level workspace hygiene sweep: kills orphaned relays, closes empty task tabs in the current workspace (never labelled layout panes), lists untracked files in linked worktrees, and prunes gone worktrees.
-Every orchestrated worker finishes by calling `orch_report` (`pi-extensions/orch-report.ts`), which validates its arguments against the report file (and git for a `ready` implementation) and writes `<report>.result.json`.
+An orchestrated worker is done when it stops. Its session (`pi-extensions/orch-report.ts`) then checks the report file (and git, for an implementation) and writes `<report>.result.json`. Only judgments come from the worker, with the `orch_report` tool: a verdict, a block, a question.
 The generated relay settles when that fresh result file carries a terminal outcome, emits `question` when the worker asks for clarification, and otherwise saves the worker's final message and emits `turn_ended` while keeping watch.
 [How subagents work](how-subagents-work.md) walks through the whole loop with diagrams.
 Settlement is weaker than verified completion: the Orchestrator must inspect the full report, baseline, scope, authorization, and actual worker state.
 Only verified `idle` or `done` supports completion; blocked, unknown, disappearance, silence, or a timeout does not.
 A relay cannot approve work, update the board, retry the assignment, or kill its worker.
 
-Structured `orch_report` outcomes (`ready` / `blocked` / `brief_rejected` for implementation, `pass` / `fail` / `insufficient` for review, `match` / `mismatch` / `insufficient` for read-back, `done` / `blocked` for other roles, plus `question` for any role) replace hand-typed text markers; `HANDOFF_FAILED` remains the Orchestrator's stop class for terminal inability to meet acceptance safely.
+Structured outcomes (`ready` / `blocked` / `brief_rejected` for implementation, `pass` / `fail` / `insufficient` for review, `match` / `mismatch` / `insufficient` for read-back, `done` / `blocked` for other roles, plus `question` for any role) replace hand-typed text markers; `HANDOFF_FAILED` remains the Orchestrator's stop class for terminal inability to meet acceptance safely.
 Orchestrated workers settle through the Orchestrator-owned relay with no manual callback; where a decision-side brief configures a direct callback instead, it prompts the registered Orchestrator without waiting.
 Callback submission and `RELAY_EVENT` both trigger verification; neither establishes completion.
 The [inbox implementation](../pi-extensions/lib/orch-events.mjs) retains event files, but claims them before live delivery.
