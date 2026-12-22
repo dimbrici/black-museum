@@ -5,9 +5,8 @@
                                                  any problem: "choose_route: <msg>" on stderr, exit 2
 
 Rules, in order: risk HIGH -> high-risk; `plan` set -> high-risk; risk MEDIUM ->
-medium-risk; risk LOW -> low-risk, unless the automatic gate (check_metrics.py) ever said
-FAIL or UNMEASURED for the package ("gate_raised" in its checks file), which raises it to
-medium-risk for good: a later pass does not lower it.
+medium-risk; risk LOW -> low-risk. Shape metrics (check_metrics.py) are recorded, never
+read here: they measure shape, not correctness, so they do not move a package.
 Size no longer picks the route: models.yaml is still read, but its `size` is ignored. A
 package `route` can only raise the computed route.
 """
@@ -18,7 +17,6 @@ import sys
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import checks_record
 import package_file
 
 USAGE = "usage: choose_route.py <models.yaml> <repo> <ID>"
@@ -49,19 +47,9 @@ def _by_risk(pkg):
     return "low-risk", "risk tier LOW"
 
 
-def _gated(pkg, repo, route, reason):
-    if route != "low-risk":
-        return route, reason
-    raised = checks_record.load(repo, pkg["id"]).get("gate_raised")
-    result = raised.get("result") if isinstance(raised, dict) else None
-    if result in ("FAIL", "UNMEASURED"):
-        return "medium-risk", f"LOW work raised by the automatic gate: {result}"
-    return route, reason
-
-
-def choose(pkg, repo):
-    """(route, reason) for the package, the gate record included."""
-    route, reason = _gated(pkg, repo, *_by_risk(pkg))
+def choose(pkg):
+    """(route, reason) for the package."""
+    route, reason = _by_risk(pkg)
     own = pkg.get("route")
     if own is None or own == route:
         return route, reason
@@ -80,7 +68,7 @@ def main(argv):
     try:
         load_models(models)
         pkg = package_file.load(package_file.find(repo, pkg_id))
-        route, reason = choose(pkg, repo)
+        route, reason = choose(pkg)
     except package_file.PackageError as exc:
         for p in exc.problems:
             sys.stderr.write(f"choose_route: {p}\n")

@@ -19,64 +19,43 @@ def pkg(risk="LOW", **extra):
     return dict(id="T1", risk=risk, **extra)
 
 
-def gate(repo, result):
-    checks_record.record_gate(repo, "T1", "abc", result, [])
-
-
 def test_high(repo):
-    assert choose_route.choose(pkg("HIGH"), repo) == ("high-risk", "risk tier HIGH")
+    assert choose_route.choose(pkg("HIGH")) == ("high-risk", "risk tier HIGH")
 
 
 def test_plan_is_high(repo):
-    assert choose_route.choose(pkg("LOW", plan="p.md"), repo) == ("high-risk", "one of several packages in plan p.md")
+    assert choose_route.choose(pkg("LOW", plan="p.md")) == ("high-risk", "one of several packages in plan p.md")
 
 
 def test_high_beats_plan(repo):
-    assert choose_route.choose(pkg("HIGH", plan="p.md"), repo)[1] == "risk tier HIGH"
+    assert choose_route.choose(pkg("HIGH", plan="p.md"))[1] == "risk tier HIGH"
 
 
 def test_medium(repo):
-    assert choose_route.choose(pkg("MEDIUM"), repo) == ("medium-risk", "risk tier MEDIUM")
+    assert choose_route.choose(pkg("MEDIUM")) == ("medium-risk", "risk tier MEDIUM")
 
 
 def test_plan_beats_medium(repo):
-    assert choose_route.choose(pkg("MEDIUM", plan="p.md"), repo)[0] == "high-risk"
+    assert choose_route.choose(pkg("MEDIUM", plan="p.md"))[0] == "high-risk"
 
 
 def test_low_is_low_risk(repo):
-    assert choose_route.choose(pkg(), repo) == ("low-risk", "risk tier LOW")
-
-
-def test_low_with_passing_gate_is_low_risk(repo):
-    gate(repo, "PASS")
-    assert choose_route.choose(pkg(), repo) == ("low-risk", "risk tier LOW")
-
-
-@pytest.mark.parametrize("result", ["FAIL", "UNMEASURED"])
-def test_low_with_bad_gate_is_medium(repo, result):
-    gate(repo, result)
-    assert choose_route.choose(pkg(), repo) == ("medium-risk", f"LOW work raised by the automatic gate: {result}")
-
-
-def test_gate_does_not_lower_or_change_medium_and_high(repo):
-    gate(repo, "FAIL")
-    assert choose_route.choose(pkg("MEDIUM"), repo)[1] == "risk tier MEDIUM"
-    assert choose_route.choose(pkg("HIGH"), repo)[1] == "risk tier HIGH"
+    assert choose_route.choose(pkg()) == ("low-risk", "risk tier LOW")
 
 
 def test_package_raises(repo):
-    route, reason = choose_route.choose(pkg(route="high-risk"), repo)
+    route, reason = choose_route.choose(pkg(route="high-risk"))
     assert route == "high-risk"
     assert reason == "raised by the package (computed low-risk: risk tier LOW)"
 
 
 def test_package_equal_keeps_reason(repo):
-    assert choose_route.choose(pkg("MEDIUM", route="medium-risk"), repo) == ("medium-risk", "risk tier MEDIUM")
+    assert choose_route.choose(pkg("MEDIUM", route="medium-risk")) == ("medium-risk", "risk tier MEDIUM")
 
 
 def test_package_lower_refused(repo):
     with pytest.raises(choose_route.RouteError) as ctx:
-        choose_route.choose(pkg("HIGH", route="low-risk"), repo)
+        choose_route.choose(pkg("HIGH", route="low-risk"))
     assert (
         str(ctx.value)
         == "package route low-risk is below the computed high-risk (risk tier HIGH); a route can only be raised"
@@ -121,10 +100,10 @@ def test_size_is_ignored(cli):
     assert run_script("choose_route.py", cli.models, cli.repo, "T1").returncode == 0
 
 
-def test_gate_record_read_by_cli(cli):
-    gate(cli.repo, "UNMEASURED")
+def test_recorded_metrics_do_not_move_the_route(cli):
+    checks_record.record(cli.repo, "T1", "metrics", commit="abc", result="UNMEASURED", findings=["x"])
     res = run_script("choose_route.py", cli.models, cli.repo, "T1")
-    assert res.stdout.strip() == "medium-risk (LOW work raised by the automatic gate: UNMEASURED)"
+    assert res.stdout.strip() == "low-risk (risk tier LOW)"
 
 
 def test_bad_models_exit_2(cli):
@@ -137,9 +116,3 @@ def test_bad_models_exit_2(cli):
 def test_unknown_package_and_usage(cli):
     assert run_script("choose_route.py", cli.models, cli.repo, "NOPE").returncode == 2
     assert run_script("choose_route.py", cli.models).returncode == 2
-
-
-def test_a_raise_by_the_gate_sticks_after_a_later_pass(repo):
-    gate(repo, "FAIL")
-    gate(repo, "PASS")
-    assert choose_route.choose(pkg(), repo)[0] == "medium-risk"

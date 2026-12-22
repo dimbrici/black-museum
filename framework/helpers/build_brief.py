@@ -243,7 +243,7 @@ def build(args):
     check_flags(args, pkg)
     try:
         choose_route.load_models(os.path.join(args.roles_dir, "models.yaml"))
-        route, reason = choose_route.choose(pkg, args.repo)
+        route, reason = choose_route.choose(pkg)
     except choose_route.RouteError as exc:
         raise Refuse(str(exc))
     check_route(args, route)
