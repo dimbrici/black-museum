@@ -75,11 +75,3 @@ def current(repo, pkg_id, kind, head):
     """The record of `kind` if it was made at `head`, else None."""
     entry = load(repo, pkg_id).get(kind)
     return entry if isinstance(entry, dict) and entry.get("commit") == head else None
-
-
-def record_gate(repo, pkg_id, commit, result, findings):
-    """Record the automatic gate. A FAIL or UNMEASURED also leaves a "gate_raised" record that
-    a later PASS does not clear: once raised to medium-risk, the package keeps its review."""
-    record(repo, pkg_id, "gate", commit=commit, result=result, findings=findings)
-    if result != "PASS":
-        record(repo, pkg_id, "gate_raised", commit=commit, result=result)

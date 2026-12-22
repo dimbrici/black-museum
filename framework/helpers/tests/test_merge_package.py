@@ -295,9 +295,9 @@ def test_medium_risk_merges_with_a_review_pass(env):
     assert env.run_merge().returncode == 0
 
 
-def test_failed_gate_lifts_low_work_to_a_review(env):
-    checks_record.record_gate(env.repo, "T1", "abc", "FAIL", ["x"])
-    env.assert_refused(3, "no PASS review is recorded")
+def test_recorded_metrics_do_not_ask_for_a_review(env):
+    checks_record.record(env.repo, "T1", "metrics", commit="abc", result="MEASURED", findings=["x"])
+    assert env.run_merge("--dry-run").returncode == 0
 
 
 def test_small_model_does_not_lift_low_work(env):

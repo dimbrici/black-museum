@@ -96,7 +96,7 @@ export async function finishPackage(request: FinishRequest, deps: FinishDeps): P
       const failed = output(res).split("\n").filter((l) => !l.startsWith("ok "));
       return { outcome: "handoff_failed", text: `${failed.join("\n")}\nNEXT: hand this back to the executor, then call orch_finish again.` };
     }
-    // The handoff check can raise the route, so read it again.
+    // The handoff check is recorded now, so read what is still missing.
     status = await readStatus();
   }
 
