@@ -33,7 +33,7 @@ function world() {
 
 const orch = (project: string, rel: string) => path.join(project, '.planning/orch', rel);
 
-test('init: points the repo at the home with links and seeds models.yaml once', () => {
+test('init: points the repo at the home with links and seeds models.yaml and checks.yaml once', () => {
   const w = world();
   try {
     assert.equal(w.update().code, 0);
@@ -44,8 +44,9 @@ test('init: points the repo at the home with links and seeds models.yaml once', 
     assert.equal(fs.readlinkSync(link), path.join(w.home, HOME_ORCH, 'roles/orchestrator.md'));
     assert.ok(fs.lstatSync(orch(w.project, 'skills')).isSymbolicLink());
     assert.ok(fs.lstatSync(orch(w.project, 'relay-lib.sh')).isSymbolicLink());
-    const seed = orch(w.project, 'roles/models.yaml');
-    assert.ok(fs.lstatSync(seed).isFile());
+    for (const seed of ['models.yaml', 'checks.yaml']) {
+      assert.ok(fs.lstatSync(orch(w.project, `roles/${seed}`)).isFile(), `${seed} is a real file`);
+    }
     assert.ok(!fs.existsSync(orch(w.project, 'init-record.json')));
   } finally {
     cleanup(w.root);
@@ -64,22 +65,45 @@ test('init: ignores what is machine-local and keeps the repo own .gitignore line
     assert.equal(text.split('.planning/ledger/').length, 2, 'the block is written once');
     assert.match(text, /^\.planning\/orch\/skills$/m);
     assert.match(text, /^!\.planning\/orch\/roles\/models\.yaml$/m);
+    assert.match(text, /^!\.planning\/orch\/roles\/checks\.yaml$/m);
     assert.doesNotMatch(text, /^\.planning\/?$/m, 'specs and decisions stay committable');
   } finally {
     cleanup(w.root);
   }
 });
 
-test('init: a repeat run changes nothing, and never touches an edited models.yaml', () => {
+test('init: a repeat run changes nothing, and never touches an edited seed', () => {
   const w = world();
   try {
     assert.equal(w.update().code, 0);
     assert.equal(runCli(w.args('init'), w.env).code, 0);
     fs.appendFileSync(orch(w.project, 'roles/models.yaml'), '# mine\n');
+    fs.writeFileSync(orch(w.project, 'roles/checks.yaml'), 'checks: []\n');
     const before = hashTree(w.project);
     const again = runCli(w.args('init'), w.env);
     assert.equal(again.code, 0, again.stdout);
     assert.deepEqual(diffHashes(before, hashTree(w.project)), []);
+    assert.match(fs.readFileSync(orch(w.project, 'roles/models.yaml'), 'utf8'), /# mine/);
+  } finally {
+    cleanup(w.root);
+  }
+});
+
+test('check: a repo set up before checks.yaml existed is told, and init adds the file', () => {
+  const w = world();
+  try {
+    assert.equal(w.update().code, 0);
+    assert.equal(runCli(w.args('init'), w.env).code, 0);
+    fs.appendFileSync(orch(w.project, 'roles/models.yaml'), '# mine\n');
+    fs.rmSync(orch(w.project, 'roles/checks.yaml'));
+    const missing = runCli(w.args('check'), w.env);
+    assert.equal(missing.code, 4);
+    assert.match(missing.stdout, /^missing: \.planning\/orch\/roles\/checks\.yaml$/m);
+    const run = runCli(w.args('init'), w.env);
+    assert.equal(run.code, 0, run.stdout);
+    assert.match(run.stdout, /seed checks: create \(seed-only\)/);
+    assert.match(run.stdout, /seed routing: kept, never overwritten/);
+    assert.equal(runCli(w.args('check'), w.env).code, 0);
     assert.match(fs.readFileSync(orch(w.project, 'roles/models.yaml'), 'utf8'), /# mine/);
   } finally {
     cleanup(w.root);

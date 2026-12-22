@@ -461,10 +461,16 @@ of the two JSON files. A worker's result counts only when it is newer than its s
 **Workers** are named `<id>_executor`, `<id>_review`, `<id>_readback`, with a number from the second one on. A review goes to
 `<report>-review<n>.md`. A worker that vanished without a result is replaced.
 
-**The handoff check** (`check_report.py`) covers: a `ready` result (`<report>.result.json`), its `head_sha` matching the branch head, clean worktree, executor idle or gone, a claim per contract row, every cited spec section existing and named in the report's Spec coverage section, only owned paths changed, no secrets added. When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`.
+**The handoff check** (`check_report.py`) first asks whether the work is finished, and that part is fixed: a `ready` result (`<report>.result.json`), its `head_sha` matching the branch head, clean worktree, executor idle or gone.
+
+Then it checks the change itself, with the checks listed in `.planning/orch/roles/checks.yaml`. As shipped: a claim per contract row, every cited spec section existing and named in the report's Spec coverage section, no test weakened, each `regression_test` failing before and passing after, a refactor's baseline, only owned paths changed, no secrets added.
+
+The list is the human's: delete a line to turn a check off, or set its `then` to `refuse` or `note`. The guard refuses edits to it by any role, and it is read from the main tree, so a branch cannot loosen it. Every run names the checks that are off. A mistake in the list, or a refusing check that cannot run, stops the run with an error instead of a pass. Without the file every check is on. The merge does not read the list: it still refuses a delta outside the owned paths and still runs the battery.
+
+When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`.
 It then records CRAP and duplication deltas (`crapper` and `dryer` from PATH, base against branch
 head) on every route. They measure shape, not correctness: the result is a note, never a failed
-check, and it never moves the package to another route. Missing tools leave a "not measured" note.
+check (unless the list says `refuse` for `metrics`), and it never moves the package to another route. Missing tools leave a "not measured" note.
 
 The rules stay in the helpers installed beside `start-agent.sh`:
 
@@ -480,11 +486,11 @@ The rules stay in the helpers installed beside `start-agent.sh`:
 ## Tools 6 and 7 — `orch_check_gates` and `orch_check_spec_refs`
 
 `orch_check_gates` takes the package `id` and is the correctness floor for the fast track: it
-checks what is staged in the main tree against `HEAD` with the package's rules (the battery passes
+checks what is staged in the main tree against `HEAD` with the same list (as shipped: the battery passes
 in the staged tree, no test weakened, each `regression_test` fails on `HEAD` and passes staged,
 only owned paths, no secret) and records the result in `.planning/ledger/fast-track.checks.json`.
 The guard allows the Orchestrator's `git commit` on the fast track only after a pass for exactly
-the staged tree. CRAP and duplication are recorded there too, never gated. It refuses a package
+the staged tree. CRAP and duplication are noted, not gated, unless the list says otherwise. It refuses a package
 that is not on the low-risk route, and a refactor package must also pass its baseline check. The
 battery runs in a `git archive` export of the staged tree, so a battery that needs untracked or
 ignored files (installed dependencies, build output) must set them up itself.

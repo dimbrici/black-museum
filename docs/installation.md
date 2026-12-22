@@ -45,13 +45,14 @@ bm init
 
 `bm init` makes `.planning/orch/` point at the machine setup instead of holding its own copy:
 
-- links for `roles/*` (except `models.yaml`), `skills`, `relay-lib.sh` and `relay-template.sh`, so upgrading the CLI upgrades every repository at once;
+- links for `roles/*` (except `models.yaml` and `checks.yaml`), `skills`, `relay-lib.sh` and `relay-template.sh`, so upgrading the CLI upgrades every repository at once;
 - `roles/models.yaml`, a real file seeded once and never overwritten, because it is yours;
+- `roles/checks.yaml`, seeded the same way: the checks that run on a finished change. Delete a line to turn a check off;
 - a managed block in `.gitignore` for the links and for `.planning/ledger/`, so machine-local files stay out of commits. Specs, decisions and docs under `.planning/` stay committable.
 
 A repository an older `bm init` copied into is migrated: the copies it listed are replaced by links and its `init-record.json` is removed. A file under `.planning/orch/` that is neither a link nor listed there stops the run (exit 5) until you pass `--overwrite`. Files git already tracks stay tracked; untrack them with `git rm --cached`.
 
-`bm check` reports a stale machine setup, a missing or wrong link, a missing `models.yaml`, routing drift and a missing `.gitignore` block (exit 4). `bm init --dry-run` prints the plan and writes nothing.
+`bm check` reports a stale machine setup, a missing or wrong link, a missing `models.yaml` or `checks.yaml`, routing drift and a missing `.gitignore` block (exit 4). `bm init --dry-run` prints the plan and writes nothing.
 
 ## Verify
 

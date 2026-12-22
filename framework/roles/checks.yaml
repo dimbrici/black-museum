@@ -1,0 +1,29 @@
+# The checks that run on a finished change, before a review or a merge. This file is yours:
+# `bm init` writes it once and never again, and agents may not edit it.
+#
+#   Turn a check off:               delete its two lines.
+#   Change what a finding leads to: set `then` to
+#     refuse   the change goes back until the finding is gone
+#     note     the finding is printed, and the work goes on
+#
+# The order makes no difference. The merge has its own rules and does not read this file: it
+# still refuses files outside the promised paths and still runs the package's commands.
+checks:
+  - use: claims       # the report answers every claim of the package
+    then: refuse
+  - use: specs        # the report covers every spec section the package names
+    then: refuse
+  - use: tests-kept   # no test deleted, skipped or weakened
+    then: refuse
+  - use: regression   # a bug's test fails on the old code and passes on the new
+    then: refuse
+  - use: baseline     # a refactor keeps the behaviour and improves its metric
+    then: refuse
+  - use: owned        # only files the package promised are changed
+    then: refuse
+  - use: secrets      # no password, key or token added
+    then: refuse
+  - use: battery      # the package's commands pass (the orchestrator's own change only;
+    then: refuse      # a worker's change runs them at the merge)
+  - use: metrics      # new complexity or duplicate code, if crapper and dryer are installed
+    then: note

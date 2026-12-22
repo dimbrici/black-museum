@@ -12,7 +12,7 @@ Install the `bm` CLI from the latest GitHub Release. The install sets the machin
 npm i -g https://github.com/dimbrici/black-museum/releases/latest/download/bm.tgz
 
 cd your-project
-bm init          # links .planning/orch/ to the machine setup, seeds models.yaml, updates .gitignore
+bm init          # links .planning/orch/ to the machine setup, seeds models.yaml and checks.yaml, updates .gitignore
 bm check         # reports anything missing on the machine or in this repository
 bm update        # refreshes the machine setup (run it if npm skipped install scripts)
 bm upgrade       # upgrades the global `bm` CLI; the new version sets the machine up again
@@ -24,7 +24,7 @@ One-off use without installing globally:
 npx -y https://github.com/dimbrici/black-museum/releases/latest/download/bm.tgz init
 ```
 
-After `bm init`, edit `.planning/orch/roles/models.yaml` with your provider/model assignments (keeping `implementation` and `reviewer` on different model families). For version pinning, what the install sets up, and troubleshooting, see [docs/installation.md](docs/installation.md).
+After `bm init`, edit `.planning/orch/roles/models.yaml` with your provider/model assignments (keeping `implementation` and `reviewer` on different model families). `checks.yaml` beside it lists the checks that run on a finished change; delete a line to turn one off. For version pinning, what the install sets up, and troubleshooting, see [docs/installation.md](docs/installation.md).
 
 ## How it fits together
 
@@ -39,7 +39,7 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | Layer | Location | What it owns |
 | --- | --- | --- |
 | **Skills** | `framework/skills/` | 10 on-demand `SKILL.md` procedures (7 portable engineering/review skills + 3 harness workflow skills) plus bundled templates and references. |
-| **Role cards & models** | `framework/roles/` | 8 thin role cards declaring `role:` and `skills:` in YAML front matter, plus user-editable [`models.yaml`](framework/roles/models.yaml). |
+| **Role cards & models** | `framework/roles/` | 8 thin role cards declaring `role:` and `skills:` in YAML front matter, plus user-editable [`models.yaml`](framework/roles/models.yaml) and [`checks.yaml`](framework/roles/checks.yaml). |
 | **Helpers** | `framework/helpers/` | Shell and Python scripts that resolve models ([`routing_lookup.py`](framework/helpers/routing_lookup.py)), resolve bound skills ([`resolve_skills.py`](framework/helpers/resolve_skills.py)), launch Pi with explicit `--skill` flags ([`start-agent.sh`](framework/helpers/start-agent.sh)), watch relays, and check ring boundaries ([`check_scope.py`](framework/helpers/check_scope.py)). |
 | **Pi extensions** | `pi-extensions/` | Runtime hooks and control-plane tools: [`orchdoc.ts`](pi-extensions/orchdoc.ts) (injects Orchestrator rules every turn), [`orch-dispatch.ts`](pi-extensions/orch-dispatch.ts) (`orch_run`, `orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`, package checks), [`orch-report.ts`](pi-extensions/orch-report.ts) (in-worker `orch_report` result tool), [`relay-inbox.ts`](pi-extensions/relay-inbox.ts) (delivers worker events, `orch_wait`), detached command runner, and watchdog. |
 

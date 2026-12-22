@@ -532,6 +532,32 @@ describe("guard.ts: the gate state it reads", () => {
   });
 });
 
+describe("the list of checks", () => {
+  const LIST = ".planning/orch/roles/checks.yaml";
+
+  test("no role edits or writes it, however the path is spelled", () => {
+    for (const role of ["orchestrator", "implementation", "reviewer"]) {
+      for (const toolName of ["edit", "write"]) {
+        for (const path of [LIST, `/repo/${LIST}`, "./.planning//orch/x/../roles/checks.yaml", ".planning/orch/roles/Checks.yaml"]) {
+          const res = decide({ role, toolName, input: { path }, fastTrack: true });
+          assert.equal(res?.block, true, `${role} ${toolName} ${path}`);
+          assert.match(res.reason, /only the human changes/);
+        }
+      }
+    }
+  });
+
+  test("reading it, its source in the framework and other files of that folder stay open", () => {
+    assert.equal(decide({ role: "implementation", toolName: "read", input: { path: LIST } }), null);
+    assert.equal(decide({ role: "implementation", toolName: "edit", input: { path: "framework/roles/checks.yaml" } }), null);
+    assert.equal(decide({ role: "implementation", toolName: "write", input: { path: ".planning/orch/roles/models.yaml" } }), null);
+  });
+
+  test("an interactive session, which has no role, may edit it for the human", () => {
+    assert.equal(decide({ role: "", toolName: "edit", input: { path: LIST } }), null);
+  });
+});
+
 describe("check records", () => {
   test("the orchestrator cannot edit or write a checks or workers file, even on the fast track", () => {
     for (const toolName of ["edit", "write"]) {

@@ -768,7 +768,7 @@ def test_staged_pass_records_a_gate_for_the_tree(staged):
     staged.stage("src/a.py", "x = 2\n")
     res = staged.run()
     assert res.returncode == 0, res.stdout + res.stderr
-    for name in ("tests-kept", "owned", "secrets", "checks"):
+    for name in ("tests-kept", "owned", "secrets", "battery"):
         assert f"ok {name}:" in res.stdout
     assert res.stdout.splitlines()[-1] == "check_report: staged change passes"
     record = staged.record()
@@ -801,7 +801,7 @@ def test_staged_red_battery_fails(staged):
     staged.stage("src/a.py", "x = 2\n")
     res = staged.run()
     assert res.returncode == 1
-    assert "FAIL checks: `exit 3` exits 3" in res.stdout
+    assert "FAIL battery: `exit 3` exits 3" in res.stdout
 
 
 def test_staged_battery_runs_on_the_staged_tree_not_the_working_tree(staged):
