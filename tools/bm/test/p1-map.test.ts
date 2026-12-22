@@ -34,12 +34,12 @@ import { cleanup, makeHome, makeProject, tempDir } from './fixture.ts';
 const HOME = '/tmp/bm-map-home';
 const PROJECT = '/tmp/bm-map-project';
 
-test('table: declared shape, unique ids, and the four-plus-two-plus-one split', () => {
+test('table: declared shape, unique ids, and the four-plus-two-plus-two split', () => {
   const table = loadOwnedTable();
   assert.equal(TABLE_VERSION, 'bm-owned-table/v1');
   assert.equal(table.roots.length, 3);
   assert.equal(table.files.length, 2);
-  assert.equal(table.seeds.length, 1);
+  assert.equal(table.seeds.length, 2);
   assert.ok(table.excluded.length >= 2, 'docs and README are declared excluded');
 
   const ids = [...table.roots.map((r) => r.id), ...table.files.map((f) => f.id), ...table.seeds.map((s) => s.id)];
@@ -69,7 +69,7 @@ test('table: loadOwnedTable hands out copies, so a caller cannot mutate the tabl
   assert.equal(second.roots[0].destRel, OWNED_ROOTS[0].destRel);
   assert.equal(second.roots[0].selections.length, OWNED_ROOTS[0].selections.length);
   assert.equal(second.files.length, OWNED_FILES.length);
-  assert.equal(SEEDED_FILES.length, 1);
+  assert.equal(SEEDED_FILES.length, 2);
   assert.equal(EXCLUDED_SOURCES.length, second.excluded.length);
 });
 
@@ -155,7 +155,7 @@ test('seeds: the seed sits inside the roles root at its top level and inside no 
   const table = loadOwnedTable();
   const roles = table.roots.find((root) => root.id === 'roles');
   assert.ok(roles !== undefined);
-  assert.deepEqual(seedRelsForRoot(roles, HOME), ['models.yaml']);
+  assert.deepEqual(seedRelsForRoot(roles, HOME), ['models.yaml', 'checks.yaml']);
   for (const root of table.roots) {
     if (root.id === 'roles') continue;
     assert.deepEqual(seedRelsForRoot(root, HOME), [], `${root.id} holds no seed`);

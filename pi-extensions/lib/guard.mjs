@@ -1,9 +1,15 @@
 // Worker guard rules: pure, no I/O. The entry is ../guard.ts.
 //
-// Two rules that used to be prose advice:
+// Rules that used to be prose advice, and one that keeps the checks out of the hands they judge:
 //   1. an executor (role `implementation`) does not move history or the working tree;
-//   2. no worker reads secret files.
+//   2. no worker reads secret files;
+//   3. no role edits the list of checks (.planning/orch/roles/checks.yaml).
 // Shell text is split into commands by a small quote-aware scanner, not one regex.
+
+import { posix } from "node:path";
+
+// Case-insensitive, because macOS opens the same file under either spelling.
+const CHECK_LIST_RE = /(^|\/)\.planning\/orch\/roles\/checks\.yaml$/i;
 
 export const GIT_REFUSED = Object.freeze(["push", "pull", "merge", "rebase", "reset", "checkout", "switch", "stash"]);
 
@@ -365,6 +371,10 @@ export function decide({ role, toolName, input, fastTrack = false, fastTrackReas
     const path = args.path ?? args.file_path;
     if (isSecretPath(path)) return refuseSecret(path);
   }
+  if (toolName === "edit" || toolName === "write") {
+    const path = String(args.path ?? args.file_path ?? "");
+    if (CHECK_LIST_RE.test(posix.normalize(path))) return refuseCheckList(toolName, path);
+  }
   if (toolName === "bash" && typeof args.command === "string") {
     const secrets = secretReads(args.command);
     if (secrets.length) return refuseSecret(secrets[0]);
@@ -383,6 +393,15 @@ export function decide({ role, toolName, input, fastTrack = false, fastTrackReas
   }
   if (role === "orchestrator") return decideOrchestrator({ toolName, input, fastTrack, why: fastTrackReason, fastTrackGate });
   return null;
+}
+
+function refuseCheckList(toolName, path) {
+  return {
+    block: true,
+    reason:
+      `The guard refused \`${toolName}\` on \`${path}\`: only the human changes which checks run. ` +
+      "Fix what the check found, or say in your report why the check is wrong here.",
+  };
 }
 
 function refuseSecret(path) {

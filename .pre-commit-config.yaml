@@ -18,6 +18,9 @@ minimum_pre_commit_version: "3.0.0"
 # stages here makes it install the commit-msg guard and the pre-push tests too, so a
 # clone set up without `make hooks` still checks its commit messages.
 default_install_hook_types: [pre-commit, commit-msg, pre-push]
+# evals/tasks/ holds starting repos that fail on purpose, plus their hidden tests.
+# The repo-privacy hook greps tracked files itself, so it still covers this folder.
+exclude: ^evals/tasks/
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

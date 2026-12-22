@@ -47,6 +47,8 @@ export const FIXTURE_TREE: Record<string, FixtureFile> = {
   'framework/helpers/open_routes.py': { content: 'print("open")\n' },
   'framework/helpers/prepare_worktree.py': { content: 'print("worktree")\n' },
   'framework/helpers/check_plan.py': { content: 'print("plan")\n' },
+  'framework/roles/checks.yaml': { content: 'checks:\n  - use: owned\n    then: refuse\n' },
+  'framework/helpers/change_checks.py': { content: 'print("changes")\n' },
   'framework/helpers/check_baseline.py': { content: 'print("baseline")\n' },
   'framework/helpers/check_metrics.py': { content: 'print("metrics")\n' },
   'framework/helpers/check_spec_refs.py': { content: 'print("spec refs")\n' },
@@ -371,6 +373,7 @@ export const ROUTING_FILE = '.planning/orch/roles/models.yaml';
 // special-cased).
 export const EXPECTED_INSTALLED = [
   '.planning/orch/roles/build_brief.py',
+  '.planning/orch/roles/change_checks.py',
   '.planning/orch/roles/check_baseline.py',
   '.planning/orch/roles/check_family.py',
   '.planning/orch/roles/check_metrics.py',
