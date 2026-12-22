@@ -14,7 +14,7 @@
  *
  * It also collapses the rest of the hand-run dance: create the tab, refuse to
  * clobber a live agent, submit the brief, arm a watch-only relay that settles when the
- * worker's orch_report call writes its result (see orch-report.ts), and confirm the agent
+ * worker's session writes its result (see orch-report.ts), and confirm the agent
  * actually started a turn.
  *
  * Tools are registered for every session but refuse to run outside the
@@ -708,7 +708,7 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
     `${route.provider}/${route.model}`,
     "--orch-role",
     params.role,
-    // The worker finishes by calling orch_report, which writes its result here.
+    // The worker's session writes its result here when it stops (orch-report.ts).
     "--orch-result",
     resultPath,
     "--orch-kind",
@@ -780,7 +780,7 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
   const lines = [
     `dispatched ${params.agent} role=${params.role} model=${route.provider}/${route.model} (${modelOk}) ` +
       `${deliveryRoute ? `route=${deliveryRoute} ` : ""}pane=${pane}${tab ? ` tab=${tab}` : ""} state=${state}`,
-    `brief ${briefPath} (${briefBytes} bytes); relay ${scriptPath}; it settles when the worker's orch_report writes ${resultPath}, else the relay reports turn_ended`,
+    `brief ${briefPath} (${briefBytes} bytes); relay ${scriptPath}; it settles when the worker's result ${resultPath} says it is finished, else the relay reports turn_ended`,
   ];
   if (promptNote) lines.push(`WARNING: prompt rejected: ${promptNote}`);
   if (retried) lines.push("note: the prompt was resubmitted once");
@@ -877,7 +877,7 @@ export default function (pi: ExtensionAPI) {
     promptSnippet: "Start a worker on its role's assigned model and arm a completion relay",
     promptGuidelines: [
       "Use orch_dispatch instead of hand-typing 'herdr agent start' so the worker always runs the model its role is assigned; never pass a model yourself.",
-      "Give orch_dispatch a role, an agent name, the report path and a brief file path. Every worker finishes by calling orch_report, which settles its relay.",
+      "Give orch_dispatch a role, an agent name, the report path and a brief file path. A worker that stops with its report written settles its relay; a verdict, a block or a question comes from its orch_report call.",
       "A relay only reports; use orch_status to read a worker's real state and model, and orch_stop to retire it.",
     ],
     parameters: Type.Object({
@@ -912,7 +912,7 @@ export default function (pi: ExtensionAPI) {
     name: "orch_status",
     label: "Worker status",
     description:
-      "Read the live state, the model each worker is actually running, its relay status, its orch_report result, and its last saved turn in one call. " +
+      "Read the live state, the model each worker is actually running, its relay status, its result, and its last saved turn in one call. " +
       "Nothing here is cached: state and model are read from Herdr and from each agent's own pi session file.",
     promptSnippet: "Read workers' live state, model, relay status, and last turn end",
     promptGuidelines: [

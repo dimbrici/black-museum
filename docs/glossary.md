@@ -162,7 +162,7 @@ Starting assigned work: `orch_run` for a package's executor and reviewers, `orch
 
 ### Relay
 
-A watch-only worker observer. A generated relay settles only when the worker's `orch_report` call writes `<report>.result.json` with a terminal outcome. Settlement is not verified completion.
+A watch-only worker observer. A generated relay settles only when the worker's session writes `<report>.result.json` with a terminal outcome. Settlement is not verified completion.
 
 ### Callback
 
@@ -170,7 +170,7 @@ An active prompt to the registered Orchestrator carrying a handoff notice, submi
 
 ### `orch_report` and worker results
 
-The tool (`pi-extensions/orch-report.ts`) every orchestrated worker calls to finish its assignment. It validates the outcome for the worker's kind (`ready` / `blocked` / `brief_rejected` for implementation; `pass` / `fail` / `insufficient` for review; `match` / `mismatch` / `insufficient` for read-back; `done` / `blocked` for other roles; `question` for any role) and writes `<report>.result.json`. The relay and `orch_run` read that file; `no_report` is written by the settle hook if a worker stops without calling the tool. `HANDOFF_FAILED` is the Orchestrator's stop class for terminal safe inability. `FEATURE_BRIEF_DRAFT` pauses a Complex feature exploration for fresh readers.
+`<report>.result.json` says how an orchestrated worker ended. When the worker stops, its session (`pi-extensions/orch-report.ts`) writes `ready` for an implementation that is reported and committed, and `done` for a plan or decision whose report is written. The worker calls the `orch_report` tool for what code cannot know (`blocked` / `brief_rejected` for implementation; `pass` / `fail` / `insufficient` for review; `match` / `mismatch` / `insufficient` for read-back; `blocked` for other roles; `question` for any role). The relay and `orch_run` read the file. `no_report` means the worker stopped twice with something missing, which the file names. `HANDOFF_FAILED` is the Orchestrator's stop class for terminal safe inability. `FEATURE_BRIEF_DRAFT` pauses a Complex feature exploration for fresh readers.
 
 ### RELAY_EVENT
 

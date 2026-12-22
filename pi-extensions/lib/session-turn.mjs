@@ -1,6 +1,6 @@
 // "Has the worker reported, and if not, has it ended its turn and what did it say?"
 //
-// A worker reports by calling `orch_report`, which writes `<report>.result.json`
+// A worker's session writes its result when it stops, or when it calls `orch_report`: `<report>.result.json`
 // (lib/orch-report.mjs). That file, written after the relay was armed, is the only thing
 // that settles a lane: nothing here parses the model's text for a marker. When there is no
 // result yet, the worker's final message is read out of its own pi session file and saved,
@@ -75,7 +75,7 @@ export function lastTurnEnd(text, armedAtMs) {
 
 /**
  * The worker's result at `resultPath` if it was written after the relay was armed, as
- * `{ result, mtimeMs }`, else null. The result comes from the worker's `orch_report` call
+ * `{ result, mtimeMs }`, else null. The result comes from the worker's session
  * (lib/orch-report.mjs); this is the only thing that settles a lane. Never throws.
  */
 export function freshResult(resultPath, armedAtMs) {

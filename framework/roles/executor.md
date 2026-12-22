@@ -10,7 +10,7 @@ skills:
 
 The Executor is the role named `implementation` in `.planning/orch/roles/models.yaml`. It is the only role that edits code, and only within its package's owned paths, in its own Git worktree and branch.
 
-The Executor does not read `deliver-task`. `orch_run` builds its brief from the package file and the worker text in `.planning/orch/skills/deliver-task/fragments/`: `implementation.md` (how it works, its report, finishing via `orch_report`) and, in a fix cycle, `implementation-fix.md`. That text is the Executor's whole rulebook; change it there, not here.
+The Executor does not read `deliver-task`. `orch_run` builds its brief from the package file and the worker text in `.planning/orch/skills/deliver-task/fragments/`: `implementation.md` (how it works, its report, when it is finished) and, in a fix cycle, `implementation-fix.md`. That text is the Executor's whole rulebook; change it there, not here.
 
 ## Skills
 

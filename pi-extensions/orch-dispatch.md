@@ -15,7 +15,7 @@ graph TD
   RP --> NS["lib/next-step.ts<br/>record -> the one open step"]
   RP --> LA["lib/lanes.ts<br/>worker names + what became of them"]
   E --> OR["lib/orch-report.mjs<br/>result path + reader"]
-  W["orch-report.ts<br/><i>in-worker orch_report tool<br/>+ agent_before_settle nudge</i>"] --> OR
+  W["orch-report.ts<br/><i>in the worker: judges its stop<br/>+ the orch_report tool</i>"] --> OR
   E --> HY["lib/orch-hygiene.mjs<br/>naming, protected panes<br/>+ four-level sweep planner"]
   RS -.->|"the relay runs it each check"| ST["lib/session-turn.mjs<br/>fresh result or turn end<br/>from the worker's pi session"]
   ST --> OR
@@ -190,10 +190,10 @@ A text block plus structured `details`:
 
 ```text
 dispatched t179_architect role=architect model=opencode-go/glm-5.3-flash (ok) pane=wE:p7 tab=wE:t9 state=working
-brief .../T179.brief.md (4210 bytes); relay /tmp/orch/alpha/relay/T179-COMPILE-watch.sh; it settles when the worker's orch_report writes .../T179-report.md.result.json, else the relay reports turn_ended
+brief .../T179.brief.md (4210 bytes); relay /tmp/orch/alpha/relay/T179-COMPILE-watch.sh; it settles when the worker's result .../T179-report.md.result.json says it is finished, else the relay reports turn_ended
 ```
 
-The worker finishes by calling `orch_report`, which validates the outcome against the report file (and git for a `ready` implementation) and writes `<reportPath>.result.json`. If the worker asks a `question`, the relay emits `STATUS=question` and keeps watching. If it stops without calling `orch_report`, `orch-report.ts` reminds it once and then writes `no_report`; the relay emits `turn_ended` with the saved final message, `OUTCOME=no_report` (or `none`), and an excerpt, and keeps watching. `orch_status` reads the real state and result either way.
+When the worker stops, its session checks the report file (and git, for an implementation) and writes `<reportPath>.result.json`; a verdict, a block or a question comes from its `orch_report` call. If the worker asks a `question`, the relay emits `STATUS=question` and keeps watching. If something is missing, `orch-report.ts` tells it once what and then writes `no_report`; the relay emits `turn_ended` with the saved final message, `OUTCOME=no_report` (or `none`), and an excerpt, and keeps watching. `orch_status` reads the real state and result either way.
 
 Two lines when all is well, so the orchestrator's context does not grow with every dispatch; the
 skills, thinking level and the rest are in `details`. Warnings are appended only when something is off:
@@ -259,15 +259,17 @@ new relay. The library derives the repo root from its own location and names no 
 This extension is loaded globally, not per repo, so the path convention in
 `lib/orch-home.mjs` and its shell mirror in `relay-lib.sh` must stay in step.
 
-### The `orch_report` result is the completion signal
+### The worker's result is the completion signal
 
 Every orchestrated worker is started with `--orch-result <reportPath>.result.json` and
-`--orch-kind <implementation|review|readback|other>`. Only those sessions load the `orch_report`
-tool (`orch-report.ts`, rules in `lib/orch-report.mjs`). When the worker calls `orch_report`,
-code checks the arguments against the report file (and git HEAD / clean tree for a `ready`
-implementation), writes `<reportPath>.result.json` atomically, and terminates the run. If a
-worker tries to stop without calling `orch_report`, `agent_before_settle` nudges it once and
-then writes `outcome: "no_report"`.
+`--orch-kind <implementation|review|readback|other>`. Only in those sessions does
+`orch-report.ts` (rules in `lib/orch-report.mjs`) do anything. When the worker stops,
+`agent_before_settle` writes `<reportPath>.result.json` atomically: `ready` for an
+implementation whose report is written and whose worktree is clean, `done` for another role
+whose report is written. If something is missing it tells the worker once what, and at the next
+stop writes `outcome: "no_report"` with that reason. Judgments come from the worker, through the
+`orch_report` tool, and a review without one never counts as a pass. A provider error or an
+abort is not a stop: nothing is written and the relay reports the turn end.
 
 While herdr says `idle` or `done`, the relay invokes `lib/session-turn.mjs`:
 
@@ -287,8 +289,8 @@ Nothing parses model text for a marker: neither the report file nor a final mess
 ```mermaid
 stateDiagram-v2
   [*] --> Watching: armed, stamp written
-  Watching --> Settled: fresh orch_report result (terminal outcome)
-  Watching --> Question: fresh orch_report result (question)
+  Watching --> Settled: fresh result (terminal outcome)
+  Watching --> Question: fresh result (question)
   Watching --> TurnEnded: turn end without a result (or no_report)
   Watching --> Gone: state gone, 3 confirmed reads
   Watching --> Blocked: state blocked
@@ -323,7 +325,7 @@ prompt. Exactly one of the two paths runs, so an event is never delivered twice.
 
 | Status | Meaning |
 | --- | --- |
-| `settled` | Fresh `orch_report` result with a terminal outcome (`OUTCOME=`, `RESULT=`, `SUMMARY=`). Earns a **board update**. |
+| `settled` | Fresh result with a terminal outcome (`OUTCOME=`, `RESULT=`, `SUMMARY=`). Earns a **board update**. |
 | `question` | Worker called `orch_report` with `outcome: "question"` (`OUTCOME=question`, `RESULT=`, `QUESTION=`). Keeps watching. |
 | `turn_ended` | Turn ended without a result, or after `settle_hook` wrote `no_report`. Carries the saved final message, `STOP=`, `OUTCOME=`, `RESULT=`, and `EXCERPT=`. Keeps watching. |
 | `gone` | Agent left the herdr registry (3 confirmed reads). Asks only to be **looked at**. |
@@ -459,7 +461,7 @@ of the two JSON files. A worker's result counts only when it is newer than its s
 **Workers** are named `<id>_executor`, `<id>_review`, `<id>_readback`, with a number from the second one on. A review goes to
 `<report>-review<n>.md`. A worker that vanished without a result is replaced.
 
-**The handoff check** (`check_report.py`) covers: `orch_report` ready result (`<report>.result.json`), reported `head_sha` matching the branch head, clean worktree, executor idle or gone, a claim per contract row, every cited spec section existing and named in the report's Spec coverage section, only owned paths changed, no secrets added. When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`.
+**The handoff check** (`check_report.py`) covers: a `ready` result (`<report>.result.json`), its `head_sha` matching the branch head, clean worktree, executor idle or gone, a claim per contract row, every cited spec section existing and named in the report's Spec coverage section, only owned paths changed, no secrets added. When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`.
 It then records CRAP and duplication deltas (`crapper` and `dryer` from PATH, base against branch
 head) on every route. They measure shape, not correctness: the result is a note, never a failed
 check, and it never moves the package to another route. Missing tools leave a "not measured" note.

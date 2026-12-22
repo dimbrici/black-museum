@@ -22,4 +22,4 @@ Role and scope authority are model-independent and never refuse work on routing,
 
 ## Reporting
 
-Write the decision artifact at the brief's report path and finish by calling `orch_report` (`done`, `blocked` with `reason`, or `question` with `reason`), per `.planning/orch/skills/settle-question/SKILL.md` (Reporting).
+Write the decision artifact at the brief's report path, then stop, or call `orch_report` when you cannot finish (`blocked` with `reason`) or have a question (`question` with `reason`), per `.planning/orch/skills/settle-question/SKILL.md` (Reporting).

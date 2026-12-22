@@ -80,13 +80,13 @@ Execution states: `PLANNING` (when Planner work is needed; see `house-rules`, Cl
 
 ## Worker outcomes
 
-Workers finish by calling `orch_report`, which writes `<report>.result.json` beside their report file; there are no text marker lines to type. Every kind may also report `question` (with the question in `reason`), which keeps the worker open until the Orchestrator answers with `orch_run` `message` and the worker calls `orch_report` again.
+A worker that stops is done, and code checks what that means: an implementation is `ready` when its report is written and its work committed, a plan or decision is `done` when its report is written. What code cannot know, the worker reports with `orch_report`: a verdict, a block, a question. Both end in `<report>.result.json` beside the report; there are no text marker lines to type. A `question` (in `reason`) keeps the worker open until the Orchestrator answers with `orch_run` `message`.
 
-| Kind | Roles | Outcomes |
-| --- | --- | --- |
-| `implementation` | Executor (`fragments/implementation.md`) | `ready` (with `head_sha`), `blocked`, `brief_rejected`, `question` |
-| `review` | Reviewer (`fragments/review.md`, `fragments/review-checked.md`) | `pass`, `fail`, `insufficient`, `question` |
-| `readback` | Reviewer (`fragments/readback.md`) | `match`, `mismatch`, `insufficient`, `question` |
-| `other` | Planner, Researcher (`check-drift`) | `done`, `blocked`, `question` |
+| Kind | Roles | By stopping | With `orch_report` |
+| --- | --- | --- | --- |
+| `implementation` | Executor (`fragments/implementation.md`) | `ready` | `blocked`, `brief_rejected`, `question` |
+| `review` | Reviewer (`fragments/review.md`, `fragments/review-checked.md`) | – | `pass`, `fail`, `insufficient`, `question` |
+| `readback` | Reviewer (`fragments/readback.md`) | – | `match`, `mismatch`, `insufficient`, `question` |
+| `other` | Planner, Researcher (`check-drift`) | `done` | `blocked`, `question` |
 
-If a worker tries to stop without calling `orch_report`, its session nudges once and then records `no_report`; the relay emits `turn_ended` so the Orchestrator can inspect and follow up.
+If something is missing when a worker stops, its session tells it once what, and it goes on. If it stops again, the session records `no_report` with what is missing; a review without a verdict ends here and never counts as a pass. The relay emits `turn_ended` so the Orchestrator can inspect and follow up.

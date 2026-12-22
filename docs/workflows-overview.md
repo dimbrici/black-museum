@@ -89,11 +89,11 @@ The diagram's refactoring column still shows the old eight-step refactor variant
 | Decision-side pairs separate by fresh context, not family | ORCH:15 |
 | No silent fallback; stop, record, ask the human | ORCH:34 |
 | Bad or missing routing file: stop before dispatch | ORCH:35 |
-| Relay is a plain watch-only script, no model, no tokens, watches ONE agent, wakes the orchestrator when the worker's `orch_report` writes `<report>.result.json` | DISPATCH (`orch-dispatch.md`) |
+| Relay is a plain watch-only script, no model, no tokens, watches ONE agent, wakes the orchestrator when the worker's session writes `<report>.result.json` | DISPATCH (`orch-dispatch.md`) |
 | RELAY_EVENT with settled / question / turn_ended / provider_error / idle_no_delivery / gone; deduplicated by task ID | ORCH:48; ORCH:50; ORCH:57 |
 | Orchestrator verifies structured result, complete report, baseline + scope, authorization, actual agent state | ORCH:48 |
 | `idle` or `done` is proof; `blocked`, `unknown`, disappearance, or an unverified local claim is not | ORCH:48 |
-| Decision-side workers dispatched by `orch_dispatch` also finish via `orch_report` (or a configured direct callback without `--wait`) | ORCH:52 |
+| Decision-side workers dispatched by `orch_dispatch` also finish by stopping with their report written (or a configured direct callback without `--wait`) | ORCH:52 |
 | States PLANNING (when Planner work is needed), READY, AUTHORIZED, IMPLEMENTING, READY_FOR_REVIEW, REVIEWING, ACCEPTED, BLOCKED, ESCALATED | ORCH, States and stop conditions; EXEC, States and task ledger. Conditional PLANNING points to ORCH, Classification and planning and EXEC, Briefs, including Planner rework. |
 
 ## Deliberate omissions and caveats

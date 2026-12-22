@@ -699,14 +699,14 @@ def test_no_baseline_line_without_refactor(env):
     assert "baseline" not in env.run_check().stdout
 
 
-def test_executor_brief_names_orch_report_ready_outcome():
-    """The brief and the check must agree: the fragment tells the worker to call orch_report with ready and head_sha."""
+def test_executor_brief_leaves_ready_to_code():
+    """The brief and the check must agree: the worker stops, its session writes `ready`, and the check takes it."""
     fragment = os.path.join(HELPERS_DIR, "..", "skills", "deliver-task", "fragments", "implementation.md")
     with open(fragment, encoding="utf-8") as fh:
         text = fh.read()
     assert "orch_report" in text
-    assert '`outcome: "ready"`' in text
-    assert "`head_sha`" in text
+    assert '`outcome: "ready"`' not in text
+    assert "`head_sha`" not in text
     ok, detail = check_report.check_result(
         {"id": "T1", "report": "r.md"},
         "Work done.\n",

@@ -18,7 +18,7 @@ export type Lane =
   | { state: "running" }
   /** Dispatched, but the worker is gone and left no result. */
   | { state: "lost" }
-  /** `outcome` is what the worker gave to orch_report. */
+  /** `outcome` is from the worker's result file (lib/orch-report.mjs). */
   | { state: "reported"; outcome: string; reason?: string };
 
 export interface PackageFacts {

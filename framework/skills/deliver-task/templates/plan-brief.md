@@ -4,7 +4,7 @@ Target size: ~40 lines. The Orchestrator fills each section; anything not listed
 
 ## P1 — Task (what to produce)
 
-- Package/lane id and plan report output path (passed verbatim as `reportPath`). When finished, write the plan report and call `orch_report` (`done`, `blocked` with `reason`, or `question` with `reason`).
+- Package/lane id and plan report output path (passed verbatim as `reportPath`). When finished, write the plan report and stop. Call `orch_report` only when you cannot finish (`blocked` with `reason`) or have a question (`question` with `reason`).
 - Downstream report path for each package file (exact; it goes into the package file's `report`).
 - One paragraph of intent: what change and why. No implementation instructions.
 

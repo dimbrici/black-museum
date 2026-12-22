@@ -11,14 +11,13 @@ import { afterEach, describe, test } from "node:test";
 
 import {
   KINDS,
-  NUDGE,
   OUTCOMES,
+  TOOL_OUTCOMES,
   checkReport,
-  noReportResult,
+  judgeStop,
   readResult,
   reportPathFor,
   resultPathFor,
-  settleStep,
   writeResult,
 } from "../lib/orch-report.mjs";
 import { jitiStaticPath } from "./jiti-path.mjs";
@@ -33,7 +32,7 @@ afterEach(() => {
   while (tempRoots.length) rmSync(tempRoots.pop(), { recursive: true, force: true });
 });
 
-const facts = (over = {}) => ({ reportExists: true, head: "0123456789abcdef", clean: true, ...over });
+const facts = (over = {}) => ({ reportExists: true, ...over });
 
 describe("resultPathFor and reportPathFor", () => {
   test("sits beside the report and round-trips", () => {
@@ -51,19 +50,29 @@ describe("OUTCOMES", () => {
     assert.deepEqual(OUTCOMES.readback, ["match", "mismatch", "insufficient", "question"]);
     assert.deepEqual(OUTCOMES.other, ["done", "blocked", "question"]);
   });
+  test("finished is not the worker's to claim; every judgment is", () => {
+    assert.deepEqual(TOOL_OUTCOMES.implementation, ["blocked", "brief_rejected", "question"]);
+    assert.deepEqual(TOOL_OUTCOMES.other, ["blocked", "question"]);
+    for (const kind of ["review", "readback"]) assert.deepEqual(TOOL_OUTCOMES[kind], OUTCOMES[kind]);
+  });
 });
 
 describe("checkReport", () => {
-  test("accepts a ready implementation at the clean branch head", () => {
-    const r = checkReport("implementation", { outcome: "ready", head_sha: "0123456", summary: "done" }, facts());
-    assert.equal(r.ok, true);
-    assert.deepEqual(r.result, { kind: "implementation", outcome: "ready", head_sha: "0123456789abcdef", reason: null, summary: "done", by: "orch_report" });
+  test("accepts a review verdict", () => {
+    const r = checkReport("review", { outcome: "pass", summary: "done" }, facts());
+    assert.deepEqual(r, { ok: true, result: { kind: "review", outcome: "pass", head_sha: null, reason: null, summary: "done", by: "orch_report" } });
+  });
+
+  test("refuses ready: code decides that when the worker stops", () => {
+    const r = checkReport("implementation", { outcome: "ready", summary: "" }, facts());
+    assert.equal(r.ok, false);
+    assert.match(r.problem, /outcome must be one of blocked, brief_rejected, question/);
   });
 
   test("refuses an outcome another kind owns", () => {
     const r = checkReport("implementation", { outcome: "pass", summary: "" }, facts());
     assert.equal(r.ok, false);
-    assert.match(r.problem, /outcome must be one of ready, blocked, brief_rejected/);
+    assert.match(r.problem, /outcome must be one of blocked, brief_rejected/);
   });
 
   test("refuses when the report file is missing", () => {
@@ -72,40 +81,16 @@ describe("checkReport", () => {
     assert.match(r.problem, /write the report first/);
   });
 
-  test("a ready implementation needs head_sha", () => {
-    const r = checkReport("implementation", { outcome: "ready", summary: "" }, facts());
-    assert.equal(r.ok, false);
-    assert.match(r.problem, /head_sha/);
-  });
-
-  test("a ready implementation's head_sha is the branch head", () => {
-    const r = checkReport("implementation", { outcome: "ready", head_sha: "fedcba9", summary: "" }, facts());
-    assert.equal(r.ok, false);
-    assert.match(r.problem, /is not HEAD \(0123456\)/);
-  });
-
-  test("a short head_sha is refused", () => {
-    const r = checkReport("implementation", { outcome: "ready", head_sha: "012345", summary: "" }, facts());
-    assert.equal(r.ok, false);
-    assert.match(r.problem, /at least 7/);
-  });
-
-  test("a ready implementation needs a clean worktree", () => {
-    const r = checkReport("implementation", { outcome: "ready", head_sha: "0123456", summary: "" }, facts({ clean: false }));
-    assert.equal(r.ok, false);
-    assert.match(r.problem, /uncommitted/);
-  });
-
-  test("blocked needs a reason, and skips the commit checks", () => {
+  test("blocked needs a reason", () => {
     assert.match(checkReport("implementation", { outcome: "blocked", summary: "" }, facts()).problem, /reason/);
-    const r = checkReport("implementation", { outcome: "blocked", reason: "no access", summary: "" }, facts({ clean: false, head: null }));
+    const r = checkReport("implementation", { outcome: "blocked", reason: "no access", summary: "" }, facts());
     assert.equal(r.ok, true);
     assert.equal(r.result.reason, "no access");
     assert.equal(r.result.head_sha, null);
   });
 
   test("a review passes or fails without a commit", () => {
-    const r = checkReport("review", { outcome: "fail", summary: "2 findings" }, facts({ head: null, clean: false }));
+    const r = checkReport("review", { outcome: "fail", summary: "2 findings" }, facts());
     assert.equal(r.ok, true);
     assert.equal(r.result.outcome, "fail");
   });
@@ -116,7 +101,7 @@ describe("checkReport", () => {
 
   test("any kind may ask a question, before any report exists", () => {
     assert.match(checkReport("implementation", { outcome: "question", summary: "" }, facts()).problem, /the question, in reason/);
-    const r = checkReport("implementation", { outcome: "question", reason: "Which API version?", summary: "" }, facts({ reportExists: false, clean: false }));
+    const r = checkReport("implementation", { outcome: "question", reason: "Which API version?", summary: "" }, facts({ reportExists: false }));
     assert.equal(r.ok, true);
     assert.equal(r.result.reason, "Which API version?");
   });
@@ -126,25 +111,48 @@ describe("checkReport", () => {
   });
 });
 
-describe("settleStep", () => {
-  test("nothing to do once the result is written", () => {
-    assert.equal(settleStep({ reported: true, nudged: false }), "none");
-  });
-  test("nudges once", () => {
-    assert.equal(settleStep({ reported: false, nudged: false }), "nudge");
-  });
-  test("then records that no result came", () => {
-    assert.equal(settleStep({ reported: false, nudged: true }), "no_report");
-  });
-  test("the nudge names the tool", () => {
-    assert.match(NUDGE, /orch_report/);
-  });
-});
+describe("judgeStop", () => {
+  const done = { report: "r/T1.md", reportExists: true, head: "0123456789abcdef", dirty: [], changed: true, finalText: "All done." };
+  const stop = (kind, over = {}, reminded = false) => judgeStop(kind, { ...done, ...over }, reminded);
 
-describe("noReportResult", () => {
-  test("carries the kind and the final words", () => {
-    const r = noReportResult("review", "I think it is fine");
-    assert.deepEqual(r, { kind: "review", outcome: "no_report", head_sha: null, reason: "the worker stopped without calling orch_report", summary: "I think it is fine", by: "settle_hook" });
+  test("an implementation that is reported and committed is ready, without any tool call", () => {
+    assert.deepEqual(stop("implementation"), {
+      result: { kind: "implementation", outcome: "ready", head_sha: "0123456789abcdef", reason: null, summary: "All done.", by: "settle_hook" },
+    });
+  });
+
+  for (const [name, over, says] of [
+    ["no report", { reportExists: false }, /r\/T1\.md is missing or empty/],
+    ["uncommitted files", { dirty: ["src/a.py", "src/b.py"] }, /2 uncommitted or untracked file\(s\): src\/a\.py, src\/b\.py/],
+    ["git cannot tell", { head: null, dirty: null }, /git/],
+    ["nothing happened since the prompt", { changed: false }, /nothing was committed or reported/],
+  ]) {
+    test(`${name}: the reminder says what is missing, and a second stop is recorded with it`, () => {
+      const first = stop("implementation", over);
+      assert.match(first.remind, says);
+      assert.match(first.remind, /orch_report/);
+      const { result } = stop("implementation", over, true);
+      assert.equal(result.outcome, "no_report");
+      assert.equal(result.head_sha, null);
+      assert.match(result.reason, says);
+      assert.equal(result.summary, "All done.");
+    });
+  }
+
+  test("a plan or decision is done once its report is written, whatever the tree looks like", () => {
+    const { result } = stop("other", { head: null, dirty: ["someone-elses.py"] });
+    assert.equal(result.outcome, "done");
+    assert.equal(result.head_sha, null);
+    assert.match(stop("other", { reportExists: false }).remind, /r\/T1\.md is missing[^]*blocked, question/);
+    assert.match(stop("other", { changed: false }).remind, /since your last prompt/);
+  });
+
+  test("a judgment is never guessed: a review or read-back without one is not done", () => {
+    for (const kind of ["review", "readback"]) {
+      const first = stop(kind);
+      for (const outcome of OUTCOMES[kind]) assert.match(first.remind, new RegExp(outcome));
+      assert.equal(stop(kind, {}, true).result.outcome, "no_report");
+    }
   });
 });
 
@@ -233,37 +241,50 @@ describe("orch-report.ts entry", () => {
   test("a worker's orch_report writes the result and ends the run", async (t) => {
     const register = await load();
     if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
-    const { dir, head } = repo();
-    const outDir = makeTemp("orch-report-out-");
-    const report = join(outDir, "report.md");
-    writeFileSync(report, "# report", "utf8");
-    // The report lives outside the repo, so the worktree stays clean.
-    const pi = fakePi({ "orch-result": resultPathFor(report), "orch-kind": "implementation" });
+    const dir = makeTemp();
+    const report = join(dir, "review.md");
+    writeFileSync(report, "OK", "utf8");
+    const pi = fakePi({ "orch-result": resultPathFor(report), "orch-kind": "review" });
     register(pi);
     await pi.handlers.session_start?.({}, { cwd: dir });
     const tool = pi.tools.find((x) => x.name === "orch_report");
     assert.ok(tool, "orch_report registered");
-    const out = await tool.execute("id", { outcome: "ready", head_sha: head.slice(0, 7), summary: "ok" }, undefined, undefined, { cwd: dir });
+    const out = await tool.execute("id", { outcome: "pass", summary: "ok" }, undefined, undefined, { cwd: dir });
     assert.equal(out.terminate, true);
-    assert.equal(readResult(resultPathFor(report)).head_sha, head);
+    assert.equal(readResult(resultPathFor(report)).outcome, "pass");
     assert.equal(await pi.handlers.agent_before_settle({ entries: [] }, { cwd: dir }), undefined);
   });
 
-  test("uncommitted .planning files do not block a ready implementation", async (t) => {
+  test("an executor that just stops is judged by its work", async (t) => {
     const register = await load();
     if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
     const { dir, head } = repo();
-    mkdirSync(join(dir, ".planning", "ledger"), { recursive: true });
-    writeFileSync(join(dir, ".planning", "ledger", "T1.md"), "# ledger\n", "utf8");
+    // Files under .planning belong to the Orchestrator and never count as uncommitted work.
     const report = join(dir, ".planning", "T1-report.md");
-    writeFileSync(report, "# report", "utf8");
+    mkdirSync(dirname(report), { recursive: true });
     const pi = fakePi({ "orch-result": resultPathFor(report), "orch-kind": "implementation" });
     register(pi);
-    await pi.handlers.session_start?.({}, { cwd: dir });
-    const tool = pi.tools.find((x) => x.name === "orch_report");
-    const out = await tool.execute("id", { outcome: "ready", head_sha: head.slice(0, 7), summary: "ok" }, undefined, undefined, { cwd: dir });
-    assert.equal(out.terminate, true);
-    assert.equal(readResult(resultPathFor(report)).outcome, "ready");
+    const ctx = { cwd: dir };
+    const stops = () => pi.handlers.agent_before_settle({ outcome: "completed", entries: [] }, ctx);
+    await pi.handlers.session_start?.({}, ctx);
+    await pi.handlers.before_agent_start?.({}, ctx);
+
+    writeFileSync(join(dir, "b.txt"), "b", "utf8");
+    const first = await stops();
+    assert.equal(first.continue, true);
+    assert.match(first.entries.at(-1).content, /T1-report\.md is missing[^]*b\.txt/);
+
+    writeFileSync(report, "# report", "utf8");
+    execFileSync("git", ["-C", dir, "add", "b.txt"]);
+    execFileSync("git", ["-C", dir, "commit", "-qm", "b"]);
+    assert.equal(await stops(), undefined);
+    const saved = readResult(resultPathFor(report));
+    assert.equal(saved.outcome, "ready");
+    assert.notEqual(saved.head_sha, head);
+
+    // Prompted again, it does nothing: the old commit and report do not count a second time.
+    await pi.handlers.before_agent_start?.({}, ctx);
+    assert.match((await stops()).entries.at(-1).content, /nothing was committed or reported/);
   });
 
   test("a refused call throws, so the worker sees the problem", async (t) => {
@@ -313,7 +334,7 @@ describe("orch-report.ts entry", () => {
     const first = await pi.handlers.agent_before_settle(event, { cwd: dir });
     assert.equal(first.continue, true);
     assert.equal(first.entries.at(-1).type, "custom_message");
-    assert.equal(first.entries.at(-1).content, NUDGE);
+    assert.match(first.entries.at(-1).content, /orch_report/);
     // Pi fires agent_start again when continuing after continue: true; it must not reset nudged.
     await pi.handlers.agent_start?.({}, { cwd: dir });
     const second = await pi.handlers.agent_before_settle(event, { cwd: dir });

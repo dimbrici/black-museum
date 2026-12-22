@@ -272,7 +272,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     await tell(
       "implementation",
       { ...worker, returned: worker.returned + 1 },
-      `The handoff check of package ${id} failed:\n\n${failed}\n\nFix this within the package's scope, commit, update your report and call orch_report again.`,
+      `The handoff check of package ${id} failed:\n\n${failed}\n\nFix this within the package's scope, commit, update your report and stop.`,
     );
     return { outcome: "handoff_returned", text: `${failed}\nSent back to ${worker.agent}. NEXT: call orch_wait.` };
   }

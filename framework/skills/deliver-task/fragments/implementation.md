@@ -22,9 +22,10 @@ It has a `Spec coverage` section. For each spec section listed above, name it an
 
 ## Finishing
 
-Write {{report}} first, then call `orch_report` as your last action. The Orchestrator only learns that you finished from that tool — there is no marker line to type.
+When every contract row is implemented, committed and reported, and the `Spec coverage` section answers every cited section, stop. Your session then checks that {{report}} is written and the worktree is clean, tells you if something is missing, and hands your work over. There is nothing to call and no marker line to type.
 
-- `outcome: "ready"` with `head_sha` (the branch HEAD commit) and a short `summary` — only when every contract row is implemented, committed and reported, the `Spec coverage` section answers every cited section, the worktree is clean, and nothing is blocked.
+Call `orch_report` only when that is not where you are:
+
 - `outcome: "blocked"` with `reason` — when you started but cannot finish.
 - `outcome: "brief_rejected"` with `reason` — for a contradictory or unimplementable brief, with evidence in the report.
-- `outcome: "question"` with `reason` (the question itself) — when you need clarification from the Orchestrator before continuing (no report file needed yet; wait for the Orchestrator's answer, then finish with `orch_report`).
+- `outcome: "question"` with `reason` (the question itself) — when you need clarification from the Orchestrator before continuing (no report file needed yet; wait for the Orchestrator's answer, then go on).
