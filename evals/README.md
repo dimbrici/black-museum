@@ -1,6 +1,6 @@
 # Evals
 
-Task sets for comparing coding setups on the same work. This folder holds only the tasks and the script that checks them; the engine that runs them (anyeval) lives outside this repository.
+Task sets for comparing coding setups on the same work. This folder holds the tasks, the script that checks them and the [image](image/README.md) that runs `bm` on them; the engine that runs them (anyeval) lives outside this repository.
 
 ## Layout
 
