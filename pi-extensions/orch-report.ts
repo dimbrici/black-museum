@@ -22,7 +22,6 @@ import { Type } from "typebox";
 
 import {
   ALL_OUTCOMES,
-  STATUS_PATHSPEC,
   NUDGE,
   OPEN_OUTCOMES,
   OUTCOMES,
@@ -121,7 +120,7 @@ export default function (pi: ExtensionAPI) {
         const facts = {
           reportExists: reportExists(resultPath),
           head: needsGit ? git(cwd, ["rev-parse", "HEAD"]) : null,
-          clean: needsGit ? git(cwd, ["status", "--porcelain", ...STATUS_PATHSPEC]) === "" : false,
+          clean: needsGit ? git(cwd, ["status", "--porcelain", "--", ".", ":(exclude).planning"]) === "" : false,
         };
         const checked = checkReport(kind, params, facts);
         if (!checked.ok) throw new Error(`orch_report refused: ${checked.problem}`);

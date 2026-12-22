@@ -37,6 +37,13 @@ const no = (code, stderr) => ({ code, stdout: "", stderr });
  */
 function finish(world = {}, params = {}) {
   const records = { handoff: world.handoffRecorded ?? false, review: world.reviewRecorded ?? null };
+  const route = () => (world.route === undefined ? "low-risk" : world.route);
+  // As merge_package.py --status answers it.
+  const missing = () => {
+    if (!records.handoff) return "handoff";
+    if (route() === null) return "route";
+    return route() !== "low-risk" && records.review !== "PASS" ? "review" : null;
+  };
   const helpers = {
     status: () => {
       const states = headings().filter((h) => /^[A-Z_]+$/.test(h));
@@ -46,10 +53,12 @@ function finish(world = {}, params = {}) {
           authorized: ledger().includes("## Merge authorized\n\nscope: pkg/T1 -> main"),
           scope: "pkg/T1 -> main",
           head: "0123456789abcdef",
-          route: world.route === undefined ? "low-risk" : world.route,
+          route: route(),
           reason: "risk tier LOW",
           report: "/r/T1.md",
-          ...records,
+          review: records.review,
+          missing: missing(),
+          merged: world.merged ?? null,
         }),
       );
     },
@@ -101,6 +110,15 @@ describe("a package that is ready", () => {
   test("an approval already in the ledger is enough", async () => {
     writeFileSync(ledgerFile(), "# T1\n\n## Merge authorized\n\nscope: pkg/T1 -> main\n");
     assert.equal((await finish()).outcome, "integrated");
+  });
+
+  test("a merge that was never recorded is recorded, not repeated", async () => {
+    writeFileSync(ledgerFile(), "# T1\n\n## ACCEPTED\n\nx\n");
+    const result = await finish({ merged: "abc123" });
+    assert.equal(result.outcome, "integrated");
+    assert.deepEqual(steps(), []);
+    assert.equal(headings().at(-1), "INTEGRATED");
+    assert.match(ledger(), /commit: abc123/);
   });
 
   test("a finished package is left alone", async () => {

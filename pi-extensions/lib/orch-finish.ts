@@ -10,7 +10,8 @@
  *   handoff check -> review verdict (medium and high risk) -> ACCEPTED -> human approval
  *   -> merge -> INTEGRATED
  *
- * Checks already recorded at the branch head are not run again, so calling it twice is safe.
+ * merge_package.py --status says which check is missing and whether the merge already happened,
+ * so checks are not run twice and a merge is never repeated.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -53,7 +54,10 @@ interface Status {
   authorized: boolean;
   scope: string;
   head: string | null;
-  handoff: boolean;
+  /** The check the merge would still refuse on. */
+  missing: "handoff" | "route" | "review" | null;
+  /** The commit of an earlier merge of this branch head, when one was made. */
+  merged: string | null;
   review: string | null;
   route: string | null;
   reason: string;
@@ -83,7 +87,10 @@ export async function finishPackage(request: FinishRequest, deps: FinishDeps): P
     };
   }
 
-  if (!status.handoff) {
+  // A crash between the merge and its ledger section: only the record is left to write.
+  if (status.merged) return integrated(status.scope, status.merged);
+
+  if (status.missing === "handoff") {
     const res = await check("handoff", ledger.fixLoop().cycles > 0 ? ["--re-review"] : []);
     if (res.code !== 0) {
       const failed = output(res).split("\n").filter((l) => !l.startsWith("ok "));
@@ -93,16 +100,18 @@ export async function finishPackage(request: FinishRequest, deps: FinishDeps): P
     status = await readStatus();
   }
 
-  if (status.route === null) return { outcome: "blocked", text: `cannot tell the route of ${id}: ${status.reason}` };
-  if (status.route !== "low-risk" && status.review !== "PASS") {
+  if (status.missing === "review") {
     const problem = await settleReview(status, deps.lastReview(), check);
     if (problem) return problem;
+    status = await readStatus();
   }
+  if (status.missing === "route") return { outcome: "blocked", text: `cannot tell the route of ${id}: ${status.reason}` };
+  if (status.missing) return { outcome: "blocked", text: `the ${status.missing} check of ${id} passed but is not recorded at ${status.head}.` };
 
   const loopOpen = ledger.fixLoop().open;
   if (loopOpen || !ACCEPTED_STATES.includes(status.state ?? "")) {
     if (loopOpen) ledger.append("Loop stopped", "reason: completed");
-    const review = status.route === "low-risk" ? "not needed" : "PASS";
+    const review = status.review ?? "not needed";
     ledger.append(
       "ACCEPTED",
       `route: ${status.route} (${status.reason})\ncommit: ${status.head}\nhandoff check: ready\nreview: ${review}\nreport: ${status.report}`,
@@ -124,8 +133,12 @@ export async function finishPackage(request: FinishRequest, deps: FinishDeps): P
   const merged = await deps.run("merge");
   if (merged.code !== 0) return { outcome: "merge_failed", text: output(merged) };
   const commit = /COMMIT=(\S+)/.exec(merged.stdout)?.[1];
-  ledger.append("INTEGRATED", `scope: ${status.scope}${commit ? `\ncommit: ${commit}` : ""}`);
-  return { outcome: "integrated", text: `${id} is merged (${status.scope}${commit ? `, ${commit}` : ""}) and recorded as INTEGRATED.` };
+  return integrated(status.scope, commit);
+
+  function integrated(scope: string, commit?: string): FinishResult {
+    ledger.append("INTEGRATED", `scope: ${scope}${commit ? `\ncommit: ${commit}` : ""}`);
+    return { outcome: "integrated", text: `${id} is merged (${scope}${commit ? `, ${commit}` : ""}) and recorded as INTEGRATED.` };
+  }
 }
 
 /** The checks exit 1 for "no" and 2 when they could not run at all, which says nothing about the package. */

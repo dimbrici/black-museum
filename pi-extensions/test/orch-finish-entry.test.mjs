@@ -111,7 +111,8 @@ after(() => {
 test("a reviewed package is merged and recorded in one call", async (t) => {
   if (missing) return t.skip(`UNVERIFIED: ${missing}`);
   const python = (script, ...args) => execFileSync("python3", [join(HELPERS, script), repo, "T1", ...args], { encoding: "utf8" });
-  // What orch_check_handoff and a reviewer dispatch leave behind.
+  // What the dispatches and orch_check_handoff leave behind.
+  python("prepare_worktree.py");
   const head = git("rev-parse", "pkg/T1");
   put(".planning/ledger/T1.checks.json", JSON.stringify({ handoff: { commit: head } }));
   const snapshot = join(root, "home", "relay", "T1-REVIEW.snapshot.json");

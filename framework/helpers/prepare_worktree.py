@@ -9,6 +9,8 @@ worktree. The path is the package's `worktree` when it has one, else `<repo>.wor
 beside the repo, and the path is then written into the package file so every other helper
 (check_report, review_snapshot, build_brief) reads the same one.
 
+It also adds `__pycache__/` to the repo's info/exclude.
+
 Running it twice leaves the same result: a worktree that already holds the package branch is
 reused. A branch that does not exist is created from the package `base`. A path that exists
 but is not a worktree on that branch is an error, and nothing is overwritten.
@@ -51,6 +53,21 @@ def worktree_branches(repo):
     return out
 
 
+def ignore_python_cache(repo):
+    """Running Python checks leaves __pycache__ folders behind, which must not count as
+    unsaved work. info/exclude is shared by the main tree and every worktree."""
+    res = git(repo, "rev-parse", "--git-path", "info/exclude")
+    if res.returncode != 0:
+        raise Refuse(f"git rev-parse failed: {res.stderr.strip()}")
+    path = os.path.join(repo, res.stdout.strip())
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a+", encoding="utf-8") as fh:
+        fh.seek(0)
+        text = fh.read()
+        if "__pycache__/" not in text.splitlines():
+            fh.write(("\n" if text and not text.endswith("\n") else "") + "__pycache__/\n")
+
+
 def record_path(path, worktree):
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
@@ -69,6 +86,7 @@ def prepare(repo, pkg_id):
     if git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{base}").returncode != 0:
         raise Refuse(f"base branch {base} does not exist")
 
+    ignore_python_cache(repo)
     on_disk = worktree_branches(repo).get(os.path.realpath(target))
     created = False
     if on_disk is not None:

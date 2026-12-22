@@ -4,7 +4,9 @@
     merge_package.py <repo> <ID> [--dry-run | --status]
 
 --status changes nothing: it prints what steps 2 and 3 below would read, as one JSON object
-(state, authorized, scope, head, handoff, review, route, reason, report), for orch_finish.
+(state, authorized, scope, head, missing, merged, review, route, reason, report), for orch_finish.
+`missing` is the check the gate still refuses on (handoff, route, review or null); `merged` is
+the commit of an earlier merge of the branch head, or null.
 
 Run in the main tree. Steps, stopping at the first failure:
   1. load .planning/ledger/<ID>.package.yaml
@@ -97,8 +99,36 @@ def route_of(repo, pkg):
     return choose_route.choose(pkg, repo)
 
 
+def missing_check(repo, pkg, head):
+    """The first check the merge still lacks at `head`, as (kind, why), else (None, None)."""
+    if not checks_record.current(repo, pkg["id"], "handoff", head):
+        return "handoff", (f"no handoff check recorded at {pkg['branch']} head {head[:7]}: "
+                           "run orch_check_handoff and get 'ready' (a later commit makes the record stale)")
+    try:
+        route, reason = route_of(repo, pkg)
+    except choose_route.RouteError as exc:
+        return "route", f"cannot tell the route, so cannot tell whether a review is needed: {exc}"
+    if route != "low-risk":
+        review = checks_record.current(repo, pkg["id"], "review", head)
+        if not review or review.get("result") != "PASS":
+            return "review", (f"route is {route} ({reason}) and no PASS review is recorded at head {head[:7]}: "
+                              "dispatch a reviewer, then run orch_finish")
+    return None, None
+
+
+def merged_commit(repo, pkg, head):
+    """The commit this script made when it merged `head` into the base, or None."""
+    subject = f"merge({pkg['id']}): {pkg['branch']} into {pkg['base']}"
+    res = git(repo, "log", pkg["base"], "--merges", "--fixed-strings", f"--grep={subject}", "--format=%H %P")
+    for line in res.stdout.splitlines():
+        sha, *parents = line.split()
+        if head in parents[1:]:
+            return sha
+    return None
+
+
 def status(repo, pkg):
-    """What the merge would find in the ledger and the check records. Changes nothing."""
+    """What the merge would find in Git, the ledger and the check records. Changes nothing."""
     state, authorized, scope = ledger_state_and_auth(repo, pkg)
     head = checks_record.branch_head(repo, pkg["branch"])
     review = checks_record.current(repo, pkg["id"], "review", head) if head else None
@@ -111,7 +141,8 @@ def status(repo, pkg):
         "authorized": authorized,
         "scope": scope.removeprefix("scope: "),
         "head": head,
-        "handoff": bool(head and checks_record.current(repo, pkg["id"], "handoff", head)),
+        "missing": missing_check(repo, pkg, head)[0] if head else "handoff",
+        "merged": merged_commit(repo, pkg, head) if head else None,
         "review": review.get("result") if review else None,
         "route": route,
         "reason": reason,
@@ -125,19 +156,7 @@ def gate(repo, pkg):
     head = checks_record.branch_head(repo, pkg["branch"])
     if head is None:
         return f"branch {pkg['branch']} does not exist"
-    if not checks_record.current(repo, pkg["id"], "handoff", head):
-        return (f"no handoff check recorded at {pkg['branch']} head {head[:7]}: "
-                "run orch_check_handoff and get 'ready' (a later commit makes the record stale)")
-    try:
-        route, reason = route_of(repo, pkg)
-    except choose_route.RouteError as exc:
-        return f"cannot tell the route, so cannot tell whether a review is needed: {exc}"
-    if route != "low-risk":
-        review = checks_record.current(repo, pkg["id"], "review", head)
-        if not review or review.get("result") != "PASS":
-            return (f"route is {route} ({reason}) and no PASS review is recorded at head {head[:7]}: "
-                    "dispatch a reviewer, then run orch_finish")
-    return None
+    return missing_check(repo, pkg, head)[1]
 
 
 def dirty(repo, unstaged_only=False):

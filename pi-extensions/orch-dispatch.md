@@ -456,7 +456,8 @@ again, so it is safe to call after every worker report. A new commit makes the r
   tree on the base, and a delta inside the owned paths. It runs the checks, merges with
   `--no-ff --no-commit`, runs them again, and commits. A conflict or a check that passed before and
   fails after aborts the merge. It never pushes, resets, or deletes a branch. Changes under
-  `.planning/` and `__pycache__` folders never count as a dirty tree.
+  `.planning/` never count as a dirty tree. Preparing an Executor's worktree also adds
+  `__pycache__/` to the repo's `info/exclude`, so Python's cache folders do not either.
 
 `orch_check_spec_refs` takes no package id. It runs `check_spec_refs.py` over `.planning/specs` and
 lists every cited file path and symbol that no longer exists, then writes the same result as a
