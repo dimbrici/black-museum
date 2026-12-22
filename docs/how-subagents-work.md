@@ -29,7 +29,7 @@ flowchart LR
 | Relay | A bash script with no model and no tokens. It watches one worker and files events. It never edits the board, retries, or stops the worker. | `/tmp/orch/<repo>/relay/<task>-watch.sh` |
 | `session-turn.mjs` | Checks for a fresh `<report>.result.json`; if none (or `no_report`), reads the end of the worker's session file and saves its final message. | `pi-extensions/lib/session-turn.mjs` |
 | Relay inbox | A folder of event files. An event written here survives even if the Orchestrator is not running yet. | `/tmp/orch/<repo>/relay-inbox/` |
-| `relay-inbox.ts` | Runs inside the Orchestrator. It watches the inbox, moves each event to `processed/`, and delivers it as a message that starts a turn. | `pi-extensions/relay-inbox.ts` |
+| `relay-inbox.ts` | Runs inside the Orchestrator. It watches the inbox, moves each event to `processed/`, and delivers it: as the result of `orch_wait` when the Orchestrator is waiting, otherwise as a message that starts a turn. | `pi-extensions/relay-inbox.ts` |
 
 ## One dispatch, start to finish
 
@@ -166,6 +166,7 @@ This framework gets the same contract across process boundaries:
 | The final message is the result | The worker calls `orch_report`, writing `<report>.result.json` (with the session's final message saved if it forgets) |
 | The harness notices the subagent finished | The relay notices the fresh result file (or a turn end without one) |
 | A completion notification is queued for the parent | An event file in the relay inbox; `relay-inbox.ts` delivers it as a follow-up that starts a turn |
+| The parent blocks until the subagent is done | `orch_wait` returns on the next event, on a message from the human, or after 10 minutes |
 
 The difference is that the worker can outlive the Orchestrator's session, and the Orchestrator can restart without losing an event. The inbox is on disk, and each event is moved to `processed/` before it is delivered, so it is delivered at most once.
 
