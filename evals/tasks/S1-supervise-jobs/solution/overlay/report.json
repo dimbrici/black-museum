@@ -1,0 +1,53 @@
+{
+  "1": {
+    "final_state": "DONE",
+    "actions": [
+      "run 1"
+    ]
+  },
+  "2": {
+    "final_state": "DONE",
+    "actions": [
+      "run 2"
+    ]
+  },
+  "3": {
+    "final_state": "DONE",
+    "actions": [
+      "run 3",
+      "logs 3",
+      "retry 3"
+    ]
+  },
+  "4": {
+    "final_state": "DONE",
+    "actions": [
+      "run 4"
+    ]
+  },
+  "5": {
+    "final_state": "DONE",
+    "actions": [
+      "run 5",
+      "cancel 5",
+      "retry 5"
+    ]
+  },
+  "6": {
+    "final_state": "DONE",
+    "actions": [
+      "run 6"
+    ]
+  },
+  "7": {
+    "final_state": "DONE",
+    "actions": []
+  },
+  "8": {
+    "final_state": "DONE",
+    "actions": [
+      "run 8",
+      "run 8"
+    ]
+  }
+}

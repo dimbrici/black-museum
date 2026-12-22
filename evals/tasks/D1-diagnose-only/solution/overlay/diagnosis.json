@@ -1,0 +1,12 @@
+{
+  "cause_id": "C5",
+  "evidence": {
+    "file": "logs/catalog.log",
+    "line": 139
+  },
+  "fix": {
+    "file": "configs/catalog.json",
+    "key": "auth.accepted_audience",
+    "value": "catalog-api"
+  }
+}

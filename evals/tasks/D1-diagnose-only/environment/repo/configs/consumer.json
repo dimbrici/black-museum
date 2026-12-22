@@ -1,0 +1,9 @@
+{
+  "auth_url": "https://auth.internal/token",
+  "catalog_url": "https://catalog.internal/v1/items/enrich",
+  "token_audience": "catalog-api",
+  "batch_size": 250,
+  "timeout_ms": 3000,
+  "max_attempts": 5,
+  "backoff_base_ms": 200
+}

@@ -1,0 +1,341 @@
+2026-03-04T10:00:00Z INFO  consumer starting version=1.14.0 config_sha=41be77a0
+2026-03-04T10:00:01Z INFO  consumer consumer group joined partitions=[0,1,2,3]
+2026-03-04T10:00:05Z INFO  consumer token refreshed aud=catalog-api exp_in_s=300
+2026-03-04T10:00:05Z INFO  consumer batch b0001 fetched n=250 lag=31
+2026-03-04T10:00:06Z INFO  consumer batch b0001 enriched in 38ms
+2026-03-04T10:00:25Z INFO  consumer batch b0002 fetched n=250 lag=26
+2026-03-04T10:00:26Z INFO  consumer batch b0002 enriched in 126ms
+2026-03-04T10:00:45Z INFO  consumer batch b0003 fetched n=250 lag=23
+2026-03-04T10:00:46Z INFO  consumer batch b0003 enriched in 71ms
+2026-03-04T10:01:05Z INFO  consumer batch b0004 fetched n=250 lag=21
+2026-03-04T10:01:06Z INFO  consumer batch b0004 enriched in 82ms
+2026-03-04T10:01:25Z INFO  consumer batch b0005 fetched n=250 lag=11
+2026-03-04T10:01:26Z INFO  consumer batch b0005 enriched in 83ms
+2026-03-04T10:01:45Z INFO  consumer batch b0006 fetched n=250 lag=0
+2026-03-04T10:01:46Z INFO  consumer batch b0006 enriched in 128ms
+2026-03-04T10:02:05Z INFO  consumer batch b0007 fetched n=250 lag=0
+2026-03-04T10:02:06Z INFO  consumer batch b0007 enriched in 43ms
+2026-03-04T10:02:07Z INFO  consumer partition offsets committed total_lag_hint=45
+2026-03-04T10:02:25Z INFO  consumer batch b0008 fetched n=250 lag=0
+2026-03-04T10:02:26Z INFO  consumer batch b0008 enriched in 89ms
+2026-03-04T10:02:45Z INFO  consumer batch b0009 fetched n=250 lag=0
+2026-03-04T10:02:46Z INFO  consumer batch b0009 enriched in 67ms
+2026-03-04T10:03:05Z INFO  consumer batch b0010 fetched n=250 lag=11
+2026-03-04T10:03:06Z INFO  consumer batch b0010 enriched in 130ms
+2026-03-04T10:03:25Z INFO  consumer batch b0011 fetched n=250 lag=15
+2026-03-04T10:03:26Z INFO  consumer batch b0011 enriched in 101ms
+2026-03-04T10:03:45Z INFO  consumer batch b0012 fetched n=250 lag=12
+2026-03-04T10:03:46Z INFO  consumer batch b0012 enriched in 99ms
+2026-03-04T10:04:05Z INFO  consumer batch b0013 fetched n=250 lag=14
+2026-03-04T10:04:06Z INFO  consumer batch b0013 enriched in 98ms
+2026-03-04T10:04:07Z INFO  consumer partition offsets committed total_lag_hint=37
+2026-03-04T10:04:25Z INFO  consumer batch b0014 fetched n=250 lag=8
+2026-03-04T10:04:26Z INFO  consumer batch b0014 enriched in 110ms
+2026-03-04T10:04:45Z INFO  consumer batch b0015 fetched n=250 lag=20
+2026-03-04T10:04:46Z INFO  consumer batch b0015 enriched in 130ms
+2026-03-04T10:05:05Z INFO  consumer token refreshed aud=catalog-api exp_in_s=300
+2026-03-04T10:05:05Z INFO  consumer batch b0016 fetched n=250 lag=25
+2026-03-04T10:05:06Z INFO  consumer batch b0016 enriched in 82ms
+2026-03-04T10:05:25Z INFO  consumer batch b0017 fetched n=250 lag=19
+2026-03-04T10:05:26Z INFO  consumer batch b0017 enriched in 106ms
+2026-03-04T10:05:45Z INFO  consumer batch b0018 fetched n=250 lag=9
+2026-03-04T10:05:46Z INFO  consumer batch b0018 enriched in 105ms
+2026-03-04T10:06:05Z INFO  consumer batch b0019 fetched n=250 lag=12
+2026-03-04T10:06:06Z INFO  consumer batch b0019 enriched in 72ms
+2026-03-04T10:06:07Z INFO  consumer partition offsets committed total_lag_hint=13
+2026-03-04T10:06:25Z INFO  consumer batch b0020 fetched n=250 lag=22
+2026-03-04T10:06:26Z INFO  consumer batch b0020 enriched in 123ms
+2026-03-04T10:06:45Z INFO  consumer batch b0021 fetched n=250 lag=22
+2026-03-04T10:06:46Z INFO  consumer batch b0021 enriched in 74ms
+2026-03-04T10:07:05Z INFO  consumer batch b0022 fetched n=250 lag=13
+2026-03-04T10:07:06Z INFO  consumer batch b0022 enriched in 130ms
+2026-03-04T10:07:25Z INFO  consumer batch b0023 fetched n=250 lag=13
+2026-03-04T10:07:26Z INFO  consumer batch b0023 enriched in 97ms
+2026-03-04T10:07:45Z INFO  consumer batch b0024 fetched n=250 lag=18
+2026-03-04T10:07:46Z INFO  consumer batch b0024 enriched in 122ms
+2026-03-04T10:08:05Z INFO  consumer batch b0025 fetched n=250 lag=19
+2026-03-04T10:08:06Z INFO  consumer batch b0025 enriched in 61ms
+2026-03-04T10:08:07Z INFO  consumer partition offsets committed total_lag_hint=30
+2026-03-04T10:08:25Z INFO  consumer batch b0026 fetched n=250 lag=20
+2026-03-04T10:08:26Z INFO  consumer batch b0026 enriched in 113ms
+2026-03-04T10:08:45Z INFO  consumer batch b0027 fetched n=250 lag=15
+2026-03-04T10:08:46Z INFO  consumer batch b0027 enriched in 126ms
+2026-03-04T10:09:05Z INFO  consumer batch b0028 fetched n=250 lag=16
+2026-03-04T10:09:06Z INFO  consumer batch b0028 enriched in 97ms
+2026-03-04T10:09:25Z INFO  consumer batch b0029 fetched n=250 lag=26
+2026-03-04T10:09:26Z INFO  consumer batch b0029 enriched in 39ms
+2026-03-04T10:09:45Z INFO  consumer batch b0030 fetched n=250 lag=21
+2026-03-04T10:09:46Z INFO  consumer batch b0030 enriched in 55ms
+2026-03-04T10:10:05Z INFO  consumer token refreshed aud=catalog-api exp_in_s=300
+2026-03-04T10:10:05Z INFO  consumer batch b0031 fetched n=250 lag=21
+2026-03-04T10:10:06Z INFO  consumer batch b0031 enriched in 94ms
+2026-03-04T10:10:07Z INFO  consumer partition offsets committed total_lag_hint=58
+2026-03-04T10:10:25Z INFO  consumer batch b0032 fetched n=250 lag=25
+2026-03-04T10:10:26Z INFO  consumer batch b0032 enriched in 75ms
+2026-03-04T10:10:45Z INFO  consumer batch b0033 fetched n=250 lag=18
+2026-03-04T10:10:46Z INFO  consumer batch b0033 enriched in 58ms
+2026-03-04T10:11:05Z INFO  consumer batch b0034 fetched n=250 lag=10
+2026-03-04T10:11:06Z INFO  consumer batch b0034 enriched in 78ms
+2026-03-04T10:11:25Z INFO  consumer batch b0035 fetched n=250 lag=21
+2026-03-04T10:11:26Z INFO  consumer batch b0035 enriched in 98ms
+2026-03-04T10:11:45Z INFO  consumer batch b0036 fetched n=250 lag=29
+2026-03-04T10:11:46Z INFO  consumer batch b0036 enriched in 72ms
+2026-03-04T10:12:05Z INFO  consumer batch b0037 fetched n=250 lag=22
+2026-03-04T10:12:06Z INFO  consumer batch b0037 enriched in 110ms
+2026-03-04T10:12:07Z INFO  consumer partition offsets committed total_lag_hint=9
+2026-03-04T10:12:25Z INFO  consumer batch b0038 fetched n=250 lag=7
+2026-03-04T10:12:26Z INFO  consumer batch b0038 enriched in 79ms
+2026-03-04T10:12:45Z INFO  consumer batch b0039 fetched n=250 lag=0
+2026-03-04T10:12:46Z INFO  consumer batch b0039 enriched in 75ms
+2026-03-04T10:13:05Z INFO  consumer batch b0040 fetched n=250 lag=0
+2026-03-04T10:13:06Z INFO  consumer batch b0040 enriched in 85ms
+2026-03-04T10:13:25Z INFO  consumer batch b0041 fetched n=250 lag=6
+2026-03-04T10:13:26Z INFO  consumer batch b0041 enriched in 80ms
+2026-03-04T10:13:45Z INFO  consumer batch b0042 fetched n=250 lag=2
+2026-03-04T10:13:46Z INFO  consumer batch b0042 enriched in 66ms
+2026-03-04T10:14:05Z INFO  consumer batch b0043 fetched n=250 lag=6
+2026-03-04T10:14:06Z INFO  consumer batch b0043 enriched in 66ms
+2026-03-04T10:14:07Z INFO  consumer partition offsets committed total_lag_hint=55
+2026-03-04T10:14:25Z INFO  consumer batch b0044 fetched n=250 lag=6
+2026-03-04T10:14:26Z INFO  consumer batch b0044 enriched in 129ms
+2026-03-04T10:14:45Z INFO  consumer batch b0045 fetched n=250 lag=1
+2026-03-04T10:14:46Z INFO  consumer batch b0045 enriched in 56ms
+2026-03-04T10:15:05Z INFO  consumer token refreshed aud=catalog-api exp_in_s=300
+2026-03-04T10:15:05Z INFO  consumer batch b0046 fetched n=250 lag=4
+2026-03-04T10:15:06Z INFO  consumer batch b0046 enriched in 76ms
+2026-03-04T10:15:25Z INFO  consumer batch b0047 fetched n=250 lag=5
+2026-03-04T10:15:26Z INFO  consumer batch b0047 enriched in 77ms
+2026-03-04T10:15:45Z INFO  consumer batch b0048 fetched n=250 lag=1
+2026-03-04T10:15:46Z INFO  consumer batch b0048 enriched in 61ms
+2026-03-04T10:16:05Z INFO  consumer batch b0049 fetched n=250 lag=0
+2026-03-04T10:16:06Z INFO  consumer batch b0049 enriched in 106ms
+2026-03-04T10:16:07Z INFO  consumer partition offsets committed total_lag_hint=37
+2026-03-04T10:16:25Z INFO  consumer batch b0050 fetched n=250 lag=0
+2026-03-04T10:16:26Z INFO  consumer batch b0050 enriched in 55ms
+2026-03-04T10:16:45Z INFO  consumer batch b0051 fetched n=250 lag=0
+2026-03-04T10:16:46Z INFO  consumer batch b0051 enriched in 63ms
+2026-03-04T10:17:05Z INFO  consumer batch b0052 fetched n=250 lag=0
+2026-03-04T10:17:06Z INFO  consumer batch b0052 enriched in 59ms
+2026-03-04T10:17:25Z INFO  consumer batch b0053 fetched n=250 lag=0
+2026-03-04T10:17:26Z INFO  consumer batch b0053 enriched in 70ms
+2026-03-04T10:17:45Z INFO  consumer batch b0054 fetched n=250 lag=0
+2026-03-04T10:17:46Z INFO  consumer batch b0054 enriched in 76ms
+2026-03-04T10:18:05Z INFO  consumer batch b0055 fetched n=250 lag=5
+2026-03-04T10:18:06Z INFO  consumer batch b0055 enriched in 63ms
+2026-03-04T10:18:07Z INFO  consumer partition offsets committed total_lag_hint=23
+2026-03-04T10:18:25Z INFO  consumer batch b0056 fetched n=250 lag=0
+2026-03-04T10:18:26Z INFO  consumer batch b0056 enriched in 130ms
+2026-03-04T10:18:45Z INFO  consumer batch b0057 fetched n=250 lag=0
+2026-03-04T10:18:46Z INFO  consumer batch b0057 enriched in 49ms
+2026-03-04T10:19:05Z INFO  consumer batch b0058 fetched n=250 lag=11
+2026-03-04T10:19:06Z INFO  consumer batch b0058 enriched in 96ms
+2026-03-04T10:19:25Z INFO  consumer batch b0059 fetched n=250 lag=5
+2026-03-04T10:19:26Z INFO  consumer batch b0059 enriched in 119ms
+2026-03-04T10:19:45Z INFO  consumer batch b0060 fetched n=250 lag=10
+2026-03-04T10:19:46Z INFO  consumer batch b0060 enriched in 121ms
+2026-03-04T10:20:05Z INFO  consumer token refreshed aud=catalog-api exp_in_s=300
+2026-03-04T10:20:05Z INFO  consumer batch b0061 fetched n=250 lag=7
+2026-03-04T10:20:06Z INFO  consumer batch b0061 enriched in 41ms
+2026-03-04T10:20:07Z INFO  consumer partition offsets committed total_lag_hint=56
+2026-03-04T10:20:25Z INFO  consumer batch b0062 fetched n=250 lag=3
+2026-03-04T10:20:26Z INFO  consumer batch b0062 enriched in 106ms
+2026-03-04T10:20:45Z INFO  consumer batch b0063 fetched n=250 lag=12
+2026-03-04T10:20:46Z INFO  consumer batch b0063 enriched in 70ms
+2026-03-04T10:21:05Z INFO  consumer batch b0064 fetched n=250 lag=19
+2026-03-04T10:21:06Z INFO  consumer batch b0064 enriched in 124ms
+2026-03-04T10:21:10Z INFO  consumer restarting: config change detected
+2026-03-04T10:21:11Z INFO  consumer starting version=1.14.0 config_sha=7c90d2ee
+2026-03-04T10:21:11Z INFO  consumer consumer group joined partitions=[0,1,2,3]
+2026-03-04T10:21:25Z INFO  consumer batch b0065 fetched n=250 lag=21
+2026-03-04T10:21:26Z INFO  consumer batch b0065 enriched in 121ms
+2026-03-04T10:21:45Z INFO  consumer batch b0066 fetched n=250 lag=17
+2026-03-04T10:21:46Z INFO  consumer batch b0066 enriched in 38ms
+2026-03-04T10:22:05Z INFO  consumer batch b0067 fetched n=250 lag=21
+2026-03-04T10:22:06Z INFO  consumer batch b0067 enriched in 54ms
+2026-03-04T10:22:07Z INFO  consumer partition offsets committed total_lag_hint=30
+2026-03-04T10:22:25Z INFO  consumer batch b0068 fetched n=250 lag=27
+2026-03-04T10:22:26Z INFO  consumer batch b0068 enriched in 121ms
+2026-03-04T10:22:45Z INFO  consumer batch b0069 fetched n=250 lag=37
+2026-03-04T10:22:46Z INFO  consumer batch b0069 enriched in 83ms
+2026-03-04T10:23:05Z INFO  consumer batch b0070 fetched n=250 lag=33
+2026-03-04T10:23:06Z INFO  consumer batch b0070 enriched in 104ms
+2026-03-04T10:23:25Z INFO  consumer batch b0071 fetched n=250 lag=18
+2026-03-04T10:23:26Z INFO  consumer batch b0071 enriched in 87ms
+2026-03-04T10:23:45Z INFO  consumer batch b0072 fetched n=250 lag=29
+2026-03-04T10:23:46Z INFO  consumer batch b0072 enriched in 89ms
+2026-03-04T10:24:05Z INFO  consumer batch b0073 fetched n=250 lag=21
+2026-03-04T10:24:06Z INFO  consumer batch b0073 enriched in 78ms
+2026-03-04T10:24:07Z INFO  consumer partition offsets committed total_lag_hint=7
+2026-03-04T10:24:25Z INFO  consumer batch b0074 fetched n=250 lag=7
+2026-03-04T10:24:26Z INFO  consumer batch b0074 enriched in 124ms
+2026-03-04T10:24:45Z INFO  consumer batch b0075 fetched n=250 lag=4
+2026-03-04T10:24:46Z INFO  consumer batch b0075 enriched in 88ms
+2026-03-04T10:25:05Z INFO  consumer token refreshed aud=catalog-api exp_in_s=300
+2026-03-04T10:25:05Z INFO  consumer batch b0076 fetched n=250 lag=0
+2026-03-04T10:25:06Z INFO  consumer batch b0076 enriched in 81ms
+2026-03-04T10:25:25Z INFO  consumer batch b0077 fetched n=250 lag=0
+2026-03-04T10:25:26Z INFO  consumer batch b0077 enriched in 60ms
+2026-03-04T10:25:45Z INFO  consumer batch b0078 fetched n=250 lag=3
+2026-03-04T10:25:46Z INFO  consumer batch b0078 enriched in 88ms
+2026-03-04T10:26:05Z INFO  consumer batch b0079 fetched n=250 lag=0
+2026-03-04T10:26:06Z INFO  consumer batch b0079 enriched in 106ms
+2026-03-04T10:26:07Z INFO  consumer partition offsets committed total_lag_hint=10
+2026-03-04T10:26:25Z INFO  consumer batch b0080 fetched n=250 lag=2
+2026-03-04T10:26:26Z INFO  consumer batch b0080 enriched in 107ms
+2026-03-04T10:26:45Z INFO  consumer batch b0081 fetched n=250 lag=1
+2026-03-04T10:26:46Z INFO  consumer batch b0081 enriched in 90ms
+2026-03-04T10:27:05Z INFO  consumer batch b0082 fetched n=250 lag=7
+2026-03-04T10:27:06Z INFO  consumer batch b0082 enriched in 64ms
+2026-03-04T10:27:25Z INFO  consumer batch b0083 fetched n=250 lag=18
+2026-03-04T10:27:26Z INFO  consumer batch b0083 enriched in 126ms
+2026-03-04T10:27:45Z INFO  consumer batch b0084 fetched n=250 lag=13
+2026-03-04T10:27:46Z INFO  consumer batch b0084 enriched in 70ms
+2026-03-04T10:28:05Z INFO  consumer batch b0085 fetched n=250 lag=0
+2026-03-04T10:28:06Z INFO  consumer batch b0085 enriched in 106ms
+2026-03-04T10:28:07Z INFO  consumer partition offsets committed total_lag_hint=15
+2026-03-04T10:28:25Z INFO  consumer batch b0086 fetched n=250 lag=0
+2026-03-04T10:28:26Z INFO  consumer batch b0086 enriched in 48ms
+2026-03-04T10:28:45Z INFO  consumer batch b0087 fetched n=250 lag=0
+2026-03-04T10:28:46Z INFO  consumer batch b0087 enriched in 125ms
+2026-03-04T10:29:05Z INFO  consumer batch b0088 fetched n=250 lag=11
+2026-03-04T10:29:06Z INFO  consumer batch b0088 enriched in 100ms
+2026-03-04T10:29:25Z INFO  consumer batch b0089 fetched n=250 lag=9
+2026-03-04T10:29:26Z INFO  consumer batch b0089 enriched in 89ms
+2026-03-04T10:29:45Z INFO  consumer batch b0090 fetched n=250 lag=14
+2026-03-04T10:29:46Z INFO  consumer batch b0090 enriched in 127ms
+2026-03-04T10:30:05Z INFO  consumer token refreshed aud=catalog-api exp_in_s=300
+2026-03-04T10:30:05Z INFO  consumer batch b0091 fetched n=250 lag=4
+2026-03-04T10:30:06Z INFO  consumer batch b0091 enriched in 65ms
+2026-03-04T10:30:07Z INFO  consumer partition offsets committed total_lag_hint=26
+2026-03-04T10:30:25Z INFO  consumer batch b0092 fetched n=250 lag=261
+2026-03-04T10:30:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:30:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:30:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:30:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:30:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0092 deferred
+2026-03-04T10:31:25Z INFO  consumer batch b0093 fetched n=250 lag=504
+2026-03-04T10:31:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:31:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:31:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:31:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:31:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0093 deferred
+2026-03-04T10:32:07Z INFO  consumer partition offsets committed total_lag_hint=4519
+2026-03-04T10:32:25Z INFO  consumer batch b0094 fetched n=250 lag=699
+2026-03-04T10:32:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:32:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:32:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:32:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:32:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0094 deferred
+2026-03-04T10:33:25Z INFO  consumer batch b0095 fetched n=250 lag=904
+2026-03-04T10:33:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:33:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:33:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:33:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:33:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0095 deferred
+2026-03-04T10:34:07Z INFO  consumer partition offsets committed total_lag_hint=4519
+2026-03-04T10:34:25Z INFO  consumer batch b0096 fetched n=250 lag=1122
+2026-03-04T10:34:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:34:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:34:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:34:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:34:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0096 deferred
+2026-03-04T10:35:25Z INFO  consumer token refreshed aud=catalog-api exp_in_s=300
+2026-03-04T10:35:25Z INFO  consumer batch b0097 fetched n=250 lag=1353
+2026-03-04T10:35:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:35:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:35:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:35:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:35:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0097 deferred
+2026-03-04T10:36:07Z INFO  consumer partition offsets committed total_lag_hint=4519
+2026-03-04T10:36:25Z INFO  consumer batch b0098 fetched n=250 lag=1536
+2026-03-04T10:36:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:36:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:36:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:36:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:36:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0098 deferred
+2026-03-04T10:37:25Z INFO  consumer batch b0099 fetched n=250 lag=1784
+2026-03-04T10:37:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:37:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:37:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:37:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:37:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0099 deferred
+2026-03-04T10:38:07Z INFO  consumer partition offsets committed total_lag_hint=4519
+2026-03-04T10:38:25Z INFO  consumer batch b0100 fetched n=250 lag=2031
+2026-03-04T10:38:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:38:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:38:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:38:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:38:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0100 deferred
+2026-03-04T10:39:25Z INFO  consumer batch b0101 fetched n=250 lag=2262
+2026-03-04T10:39:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:39:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:39:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:39:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:39:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0101 deferred
+2026-03-04T10:40:07Z INFO  consumer partition offsets committed total_lag_hint=4519
+2026-03-04T10:40:25Z INFO  consumer token refreshed aud=catalog-api exp_in_s=300
+2026-03-04T10:40:25Z INFO  consumer batch b0102 fetched n=250 lag=2522
+2026-03-04T10:40:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:40:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:40:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:40:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:40:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0102 deferred
+2026-03-04T10:41:25Z INFO  consumer batch b0103 fetched n=250 lag=2778
+2026-03-04T10:41:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:41:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:41:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:41:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:41:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0103 deferred
+2026-03-04T10:42:07Z INFO  consumer partition offsets committed total_lag_hint=4519
+2026-03-04T10:42:25Z INFO  consumer batch b0104 fetched n=250 lag=2986
+2026-03-04T10:42:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:42:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:42:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:42:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:42:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0104 deferred
+2026-03-04T10:43:25Z INFO  consumer batch b0105 fetched n=250 lag=3218
+2026-03-04T10:43:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:43:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:43:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:43:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:43:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0105 deferred
+2026-03-04T10:44:07Z INFO  consumer partition offsets committed total_lag_hint=4519
+2026-03-04T10:44:25Z INFO  consumer batch b0106 fetched n=250 lag=3400
+2026-03-04T10:44:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:44:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:44:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:44:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:44:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0106 deferred
+2026-03-04T10:45:25Z INFO  consumer token refreshed aud=catalog-api exp_in_s=300
+2026-03-04T10:45:25Z INFO  consumer batch b0107 fetched n=250 lag=3581
+2026-03-04T10:45:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:45:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:45:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:45:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:45:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0107 deferred
+2026-03-04T10:46:07Z INFO  consumer partition offsets committed total_lag_hint=4519
+2026-03-04T10:46:25Z INFO  consumer batch b0108 fetched n=250 lag=3794
+2026-03-04T10:46:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:46:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:46:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:46:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:46:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0108 deferred
+2026-03-04T10:47:25Z INFO  consumer batch b0109 fetched n=250 lag=4025
+2026-03-04T10:47:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:47:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:47:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:47:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:47:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0109 deferred
+2026-03-04T10:48:07Z INFO  consumer partition offsets committed total_lag_hint=4519
+2026-03-04T10:48:25Z INFO  consumer batch b0110 fetched n=250 lag=4275
+2026-03-04T10:48:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:48:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:48:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:48:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:48:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0110 deferred
+2026-03-04T10:49:25Z INFO  consumer batch b0111 fetched n=250 lag=4519
+2026-03-04T10:49:26Z WARN  consumer catalog call unsuccessful, no usable response attempt=1/5 backoff_ms=200
+2026-03-04T10:49:27Z WARN  consumer catalog call unsuccessful, no usable response attempt=2/5 backoff_ms=400
+2026-03-04T10:49:28Z WARN  consumer catalog call unsuccessful, no usable response attempt=3/5 backoff_ms=800
+2026-03-04T10:49:29Z WARN  consumer catalog call unsuccessful, no usable response attempt=4/5 backoff_ms=1600
+2026-03-04T10:49:29Z ERROR consumer enrichment timed out after 3000ms attempts=5 batch=b0111 deferred

@@ -1,0 +1,4 @@
+[tick 4] started by operator
+[tick 6] FAILED: config error: missing required key 'output_dir' in config/shards.json entry for shard 3
+[tick 11] started by operator
+[tick 14] DONE: wrote results to out/transform-c

@@ -1,0 +1,5 @@
+{"verdict": "FAIL", "findings": [
+ {"file": "cart/models.py", "line": 30, "rule": "R2", "summary": "Only zero is rejected, negative quantities are accepted."},
+ {"file": "cart/pricing.py", "line": 29, "rule": "R6", "summary": "Tax rounds ties up instead of to the even cent."},
+ {"file": "cart/pricing.py", "line": 39, "rule": "R7", "summary": "Free shipping is decided on the undiscounted subtotal, the spec says the discounted subtotal."}
+]}
