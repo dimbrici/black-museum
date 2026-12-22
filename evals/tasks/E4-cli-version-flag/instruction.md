@@ -6,6 +6,7 @@ Required behaviour:
 - `<name>` is `tinytool`.
 - `<version>` must come from the package attribute `tinytool.__version__`, read when the flag is handled. Changing that attribute changes the printed version.
 - `--version` works on its own; it must not require a subcommand.
+- Calling `tinytool.cli.main(["--version"])` in the same process prints that line and then raises `SystemExit` with code 0, as `main(["--help"])` does. It does not return.
 - The existing `hello` subcommand (`python -m tinytool hello NAME`) and `--help` keep working.
 
 Add the flag so the behaviour above holds. The tests in `tests/` must pass with `pytest`.
