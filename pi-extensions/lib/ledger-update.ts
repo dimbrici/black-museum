@@ -216,7 +216,8 @@ function checkFixLoop(current: string, title: string, replaced: string | undefin
 /**
  * Refuse a package file the helpers would refuse later. The same checker that
  * orch_run uses reads the body here, so a missing field or a
- * bad contract id is found when the file is created, not at merge time. Without the
+ * bad contract id is found when the file is created, not at merge time. So is a base that
+ * is no local branch: the file is written once, so later it would cost a new package. Without the
  * checker (not an orchestrated repo) there is nothing to check against, so it is skipped.
  */
 function checkPackageBody(cwd: string, file: string, body: string): void {
@@ -226,7 +227,7 @@ function checkPackageBody(cwd: string, file: string, body: string): void {
   try {
     // The checker also compares the id with the file name, so the copy keeps the name.
     writeFileSync(join(dir, file), `${body.trimEnd()}\n`);
-    const res = spawnSync("python3", [checker, join(dir, file)], { encoding: "utf8", timeout: 15000 });
+    const res = spawnSync("python3", [checker, join(dir, file)], { cwd, encoding: "utf8", timeout: 15000 });
     if (res.error || res.status === null) return;
     if (res.status !== 0) {
       const problems = String(res.stderr || res.stdout)

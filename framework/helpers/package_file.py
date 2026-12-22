@@ -4,6 +4,9 @@
     package_file.py <path>     print "package_file: ok <id>" (exit 0), or each
                                problem on stderr (exit 2)
 
+Run inside a git repo, it also requires base to be a local branch there: the package is
+merged into it.
+
 Required: id, objective, risk (LOW|MEDIUM|HIGH), base, branch (not base),
 owned_paths, contract (list of {id, claim, evidence}, ids unique, ^[A-Z]+[0-9]+$),
 checks, report, and exactly one of specs or specs_none.
@@ -31,6 +34,7 @@ spec_refs(pkg): list of (path, heading or None) from specs; [] for specs_none.
 
 import os
 import re
+import subprocess
 import sys
 
 import yaml
@@ -191,6 +195,17 @@ def load(path):
     return data
 
 
+def base_problem(repo, base):
+    """Why base cannot be merged into, or None. Outside a git repo there is nothing to check."""
+
+    def git(*args):
+        return subprocess.run(["git", "-C", repo, *args], capture_output=True, check=False).returncode
+
+    if git("rev-parse", "--git-dir") != 0 or git("rev-parse", "--verify", "-q", f"refs/heads/{base}") == 0:
+        return None
+    return f"base must be a local branch, such as main; there is no branch {base}"
+
+
 def find(repo, pkg_id):
     path = os.path.join(repo, ".planning", "ledger", f"{pkg_id}{SUFFIX}")
     if not os.path.isfile(path):
@@ -232,6 +247,9 @@ def main(argv):
         return 2
     try:
         pkg = load(argv[0])
+        problem = base_problem(".", pkg["base"])
+        if problem:
+            raise PackageError([problem])
     except PackageError as exc:
         for p in exc.problems:
             sys.stderr.write(f"package_file: {p}\n")

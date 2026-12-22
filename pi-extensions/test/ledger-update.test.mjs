@@ -6,6 +6,7 @@
 // Every case works in its own temp directory, and every directory is removed afterwards.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -369,6 +370,24 @@ report: .planning/ledger/T1-report.md
     const before = snapshot();
     assert.throws(() => create(bad), (e) => /not a valid package file/.test(e.message) && /report/.test(e.message) && /C-1/.test(e.message));
     assert.deepEqual(snapshot(), before);
+  });
+
+  test("a base that is no local branch is refused, and the same id can be used again", () => {
+    installChecker();
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "a"]);
+    const sha = execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    assert.throws(() => create(PACKAGE.replace("base: main", `base: ${sha}`)), /base must be a local branch, such as main/);
+    create(PACKAGE);
+    assert.equal(readFileSync(join(ledger, "T1.package.yaml"), "utf8"), PACKAGE);
+  });
+
+  test("a checker from an older install, which takes only a path, still works", () => {
+    installChecker();
+    const old = 'import sys\nsys.exit(0 if len(sys.argv) == 2 else 2)\n';
+    writeFileSync(join(root, ".planning", "orch", "roles", "package_file.py"), old);
+    create(PACKAGE);
+    assert.equal(readFileSync(join(ledger, "T1.package.yaml"), "utf8"), PACKAGE);
   });
 
   test("an id that does not match the file name is refused", () => {

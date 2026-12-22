@@ -8,7 +8,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import package_file
-from pkgtest import BASE_PKG, run_script, write
+from pkgtest import BASE_PKG, git, make_repo, run_script, write
+
+
+@pytest.fixture(autouse=True)
+def outside_a_repo(tmp_path, monkeypatch):
+    """The command checks base against the repo it runs in, so do not run it in this one."""
+    monkeypatch.chdir(tmp_path)
 
 
 @pytest.fixture
@@ -239,6 +245,19 @@ class TestCli:
 
     def test_usage(self):
         assert run_script("package_file.py").returncode == 2
+
+
+@pytest.mark.parametrize("base", ["mian", "HEAD", "sha"])
+def test_inside_a_repo_base_must_be_a_local_branch(tmp_path, monkeypatch, base):
+    """The merge goes into base, so even the sha of a real commit is no use."""
+    real = make_repo(str(tmp_path))
+    monkeypatch.chdir(real)
+    assert run_script("package_file.py", path(real)).returncode == 0
+    base = git(real, "rev-parse", "HEAD").stdout.strip() if base == "sha" else base
+    bad = path(real, text=BASE_PKG.format(id="T1", report="/r").replace("base: main", f"base: {base}"))
+    res = run_script("package_file.py", bad)
+    assert res.returncode == 2
+    assert res.stderr == f"package_file: base must be a local branch, such as main; there is no branch {base}\n"
 
 
 def refactor_text(block):

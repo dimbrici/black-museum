@@ -83,8 +83,9 @@ def prepare(repo, pkg_id):
     branch, base = pkg["branch"], pkg["base"]
     given = pkg.get("worktree")
     target = os.path.abspath(os.path.join(repo, given)) if given else default_path(repo, pkg_id)
-    if git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{base}").returncode != 0:
-        raise Refuse(f"base branch {base} does not exist")
+    problem = package_file.base_problem(repo, base)
+    if problem:
+        raise Refuse(problem)
 
     ignore_python_cache(repo)
     on_disk = worktree_branches(repo).get(os.path.realpath(target))

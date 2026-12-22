@@ -76,7 +76,7 @@ def test_refuses_a_worktree_on_another_branch(repo):
 def test_refuses_a_missing_base(repo):
     add(repo)
     git(repo, "branch", "-m", "main", "trunk")
-    with pytest.raises(prepare_worktree.Refuse, match="base branch main"):
+    with pytest.raises(prepare_worktree.Refuse, match="no branch main"):
         prepare_worktree.prepare(repo, "T1")
 
 
