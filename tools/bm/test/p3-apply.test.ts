@@ -34,6 +34,7 @@ const ORCH = path.join(FRAMEWORK_HOME, '.planning/orch');
 const EXPECTED_INSTALL = [
   '.pi/agent/models.json',
   `${ORCH}/roles/build_brief.py`,
+  `${ORCH}/roles/change_checks.py`,
   `${ORCH}/roles/check_baseline.py`,
   `${ORCH}/roles/check_family.py`,
   `${ORCH}/roles/check_metrics.py`,
@@ -41,6 +42,7 @@ const EXPECTED_INSTALL = [
   `${ORCH}/roles/check_report.py`,
   `${ORCH}/roles/check_spec_refs.py`,
   `${ORCH}/roles/checks_record.py`,
+  `${ORCH}/roles/checks.yaml`,
   `${ORCH}/roles/choose_route.py`,
   `${ORCH}/roles/executor.md`,
   `${ORCH}/roles/merge_package.py`,

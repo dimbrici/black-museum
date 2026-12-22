@@ -86,7 +86,7 @@ test('inspect: a freshly installed space is all matches, with prerequisites pres
       assert.equal(rootCheck.present, true);
     }
     assert.deepEqual(report.ownedFiles.map((file) => file.status), ['match', 'match']);
-    assert.deepEqual(report.seeds.map((seed) => seed.present), [true]);
+    assert.deepEqual(report.seeds.map((seed) => seed.present), [true, true]);
     assert.deepEqual(report.extensions.foreign, []);
     assert.deepEqual(report.duplicates, []);
     assert.equal(report.extensions.present, true);

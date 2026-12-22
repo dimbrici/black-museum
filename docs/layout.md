@@ -7,16 +7,17 @@ This reference maps editable files in this repository to where `bm` installs the
 `bm` supports two distinct installation modes (implemented in [`tools/bm/map.ts`](../tools/bm/map.ts)):
 
 1. **Machine setup (`bm update`) — offline, once per machine.** Run by npm when the CLI is installed. Installs the framework payload from the package into `~/.pi/agent/orch/framework/.planning/orch/` and `pi-extensions/**` into `~/.pi/agent/extensions/**`, then installs the [optional pi packages](installation.md#optional-pi-packages) with `pi install` and merges the provider overrides into `~/.pi/agent/models.json`.
-2. **Repo mode (`bm init`, `bm check`) — offline, once per repository.** Points one consumer repository at the machine setup: `<project>/.planning/orch/` holds links into `~/.pi/agent/orch/framework/.planning/orch/`, plus `<project>/.planning/orch/roles/models.yaml`, seeded once, and a managed block in `<project>/.gitignore`. Repo mode never touches `~/.pi/agent/extensions/` or `<project>/.pi/`; if the machine setup is missing, `bm init` runs the update first.
+2. **Repo mode (`bm init`, `bm check`) — offline, once per repository.** Points one consumer repository at the machine setup: `<project>/.planning/orch/` holds links into `~/.pi/agent/orch/framework/.planning/orch/`, plus `<project>/.planning/orch/roles/models.yaml` and `checks.yaml`, each seeded once, and a managed block in `<project>/.gitignore`. Repo mode never touches `~/.pi/agent/extensions/` or `<project>/.pi/`; if the machine setup is missing, `bm init` runs the update first.
 
 ## Source-to-installed placement map
 
-Paths under `.planning/orch/` below are relative to `~/.pi/agent/orch/framework/` (machine setup); in a repository the same paths are links to them, except `roles/models.yaml`, which is the repository's own.
+Paths under `.planning/orch/` below are relative to `~/.pi/agent/orch/framework/` (machine setup); in a repository the same paths are links to them, except `roles/models.yaml` and `roles/checks.yaml`, which are the repository's own.
 
 | Source path | Installed path or status |
 | --- | --- |
-| `framework/roles/**` (except `models.yaml`) | `.planning/orch/roles/**` (framework-owned) |
+| `framework/roles/**` (except `models.yaml` and `checks.yaml`) | `.planning/orch/roles/**` (framework-owned) |
 | `framework/roles/models.yaml` | `.planning/orch/roles/models.yaml` (seed-only; created once, never overwritten) |
+| `framework/roles/checks.yaml` | `.planning/orch/roles/checks.yaml` (seed-only; which checks run on a finished change) |
 | `framework/skills/**` | `.planning/orch/skills/**` (framework-owned; kept outside `.agents/skills/` auto-discovery) |
 | `framework/helpers/start-agent.sh` | `.planning/orch/roles/start-agent.sh` (executable `0755`) |
 | `framework/helpers/routing_lookup.py` | `.planning/orch/roles/routing_lookup.py` (executable `0755`) |

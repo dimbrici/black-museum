@@ -2,9 +2,9 @@
 //
 // The machine setup (`bm update`, run by npm's postinstall) puts the framework in the
 // home once. A repository only points at it: `.planning/orch/` holds links into the
-// home, the repo's own `roles/models.yaml` (seeded once, never overwritten) and a
-// managed block in `.gitignore`. Because the repo holds links, upgrading the CLI
-// upgrades every repo at once and no repo keeps a stale copy.
+// home, the repo's own seeds (`roles/models.yaml` and `roles/checks.yaml`, written once,
+// never overwritten) and a managed block in `.gitignore`. Because the repo holds links,
+// upgrading the CLI upgrades every repo at once and no repo keeps a stale copy.
 //
 // If the machine setup is missing or stale (npm ran with --ignore-scripts, or the
 // CLI was upgraded without it), `init` runs the same update before it links.
@@ -25,7 +25,9 @@ import {
   loadOwnedTable,
   projectProtectedRoots,
   ROUTING_SEED,
+  SEEDED_FILES,
   type RepoFile,
+  type SeedFile,
 } from './map.ts';
 import { declaredRoles, routingDriftLines } from './routing.ts';
 import {
@@ -148,10 +150,12 @@ export function duplicateSkillNames(
 
 type Link = { destRel: string; target: string };
 
+// `sourceAbs` is null when the framework declares no such seed.
+type PlannedSeed = SeedFile & { sourceAbs: string | null; present: boolean };
+
 type RepoPlan = {
   links: Link[];
-  seed: { sourceAbs: string } | null;
-  seedPresent: boolean;
+  seeds: PlannedSeed[];
   seedText: string | null;
   frameworkRouting: string | null;
   skillEntries: Array<{ destRel: string; sourceAbs: string }>;
@@ -178,41 +182,46 @@ function planLinks(context: RepoContext, files: Array<RepoFile & { stagingAbs: s
     seen.add(destRel);
     links.push({ destRel, target: path.join(homeBase, ...destRel.split('/')) });
   };
-  const seedSource = ROUTING_SEED.source;
+  const seedRels = new Set(SEEDED_FILES.map((seed) => seed.destRel));
   for (const root of table.roots) {
     if (root.base !== 'frameworkHome') continue;
     if (root.id === 'skills') {
       add(root.destRel);
       continue;
     }
-    for (const file of files.filter((candidate) => candidate.rootId === root.id && candidate.sourcePath !== seedSource)) {
+    for (const file of files.filter((candidate) => candidate.rootId === root.id)) {
       const top = file.relInRoot.split('/')[0] ?? '';
-      if (top !== '' && `${root.destRel}/${top}` !== ROUTING_REL) add(`${root.destRel}/${top}`);
+      if (top !== '' && !seedRels.has(`${root.destRel}/${top}`)) add(`${root.destRel}/${top}`);
     }
   }
   for (const owned of table.files) if (owned.base === 'frameworkHome') add(owned.destRel);
   links.sort((a, b) => a.destRel.localeCompare(b.destRel));
 
-  const seedFile = files.find((file) => file.sourcePath === seedSource) ?? null;
-  const seedAbs = absInProject(context.project, ROUTING_REL);
-  const seedPresent = exists(seedAbs) && !isSymlink(seedAbs);
-  const frameworkRouting = seedFile === null ? null : readTextIfExists(seedFile.stagingAbs);
+  const seeds = SEEDED_FILES.map((seed): PlannedSeed => {
+    const abs = absInProject(context.project, seed.destRel);
+    return {
+      ...seed,
+      sourceAbs: files.find((file) => file.sourcePath === seed.source)?.stagingAbs ?? null,
+      present: exists(abs) && !isSymlink(abs),
+    };
+  });
+  const routing = seeds.find((seed) => seed.id === ROUTING_SEED.id);
+  const frameworkRouting = routing?.sourceAbs ? readTextIfExists(routing.sourceAbs) : null;
   const skillsRoot = table.roots.find((root) => root.id === 'skills');
   const skillEntries = files
     .filter((file) => file.rootId === 'skills' && skillsRoot !== undefined)
     .map((file) => ({ destRel: `${skillsRoot?.destRel ?? ''}/${file.relInRoot}`, sourceAbs: file.stagingAbs }));
   return {
     links,
-    seed: seedFile === null ? null : { sourceAbs: seedFile.stagingAbs },
-    seedPresent,
-    seedText: seedPresent ? readTextIfExists(seedAbs) : frameworkRouting,
+    seeds,
+    seedText: routing?.present ? readTextIfExists(absInProject(context.project, ROUTING_REL)) : frameworkRouting,
     frameworkRouting,
     skillEntries,
   };
 }
 
 export function gitignoreBlock(links: Link[]): string {
-  const lines = [BLOCK_START, `${ORCH_REL}/roles/*`, `!${ROUTING_REL}`];
+  const lines = [BLOCK_START, `${ORCH_REL}/roles/*`, ...SEEDED_FILES.map((seed) => `!${seed.destRel}`)];
   for (const link of links) if (!link.destRel.startsWith(`${ORCH_REL}/roles/`)) lines.push(link.destRel);
   lines.push('.planning/ledger/', BLOCK_END);
   return `${lines.join('\n')}\n`;
@@ -330,13 +339,15 @@ export function runInit(context: RepoContext): RepoRun {
     const stale = staleLinks(project, homeBase, wanted);
     for (const rel of stale) sink(`retire: ${rel}`);
     for (const rel of collisions) sink(`collision: ${rel}`);
-    sink(
-      plan.seed === null
-        ? 'seed routing: the framework declares none'
-        : plan.seedPresent
-          ? `seed routing: kept, never overwritten: ${ROUTING_REL}`
-          : `seed routing: create (seed-only): ${ROUTING_REL}`,
-    );
+    for (const seed of plan.seeds) {
+      sink(
+        seed.sourceAbs === null
+          ? `seed ${seed.id}: the framework declares none`
+          : seed.present
+            ? `seed ${seed.id}: kept, never overwritten: ${seed.destRel}`
+            : `seed ${seed.id}: create (seed-only): ${seed.destRel}`,
+      );
+    }
     for (const duplicate of duplicates) {
       sink(`duplicate skill name ${duplicate.name}: ${duplicate.projectPath} and ${duplicate.frameworkPath} would both load`);
     }
@@ -372,10 +383,10 @@ export function runInit(context: RepoContext): RepoRun {
       if (lstatOrNull(abs) !== null) removeTree(abs);
       fs.symlinkSync(link.target, abs);
     }
-    if (plan.seed !== null && !plan.seedPresent) {
-      const seedAbs = absInProject(project, ROUTING_REL);
-      assertRepoWritable(project, ROUTING_REL);
-      writeFileAtomic(seedAbs, fs.readFileSync(plan.seed.sourceAbs), 0o644);
+    for (const seed of plan.seeds) {
+      if (seed.sourceAbs === null || seed.present) continue;
+      assertRepoWritable(project, seed.destRel);
+      writeFileAtomic(absInProject(project, seed.destRel), fs.readFileSync(seed.sourceAbs), 0o644);
     }
     if (nextIgnore !== null) writeFileAtomic(gitignoreAbs, nextIgnore, 0o644);
     if (legacy !== null) {
@@ -414,8 +425,8 @@ export function runCheck(context: RepoContext): RepoRun {
       if (stat === null) problems.push(`missing link: ${link.destRel}`);
       else if (!linkMatches(abs, link.target)) problems.push(`wrong link: ${link.destRel} is not a link to ${link.target}`);
     }
-    if (!plan.seedPresent) problems.push(`missing: ${ROUTING_REL}`);
-    else problems.push(...routingDriftLines(absInProject(project, ROUTING_REL), plan.seedText, declaredRoles(plan.frameworkRouting)));
+    for (const seed of plan.seeds) if (!seed.present) problems.push(`missing: ${seed.destRel}`);
+    if (exists(absInProject(project, ROUTING_REL))) problems.push(...routingDriftLines(absInProject(project, ROUTING_REL), plan.seedText, declaredRoles(plan.frameworkRouting)));
     const ignored = withGitignoreBlock(readTextIfExists(absInProject(project, '.gitignore')), gitignoreBlock(plan.links));
     if (ignored !== null) problems.push('missing: .gitignore managed block');
     if (legacyPaths(project) !== null) problems.push(`legacy: ${LEGACY_RECORD_REL} is left from an older init; run bm init`);

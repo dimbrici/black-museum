@@ -19,8 +19,8 @@ Checks:
             both sides, and the head's is strictly better per `direction`
             (lower by default)
 
-check(pkg, repo) returns (ok, one-line detail) for check_report. export_tree and
-run_in are shared with check_report.
+check(pkg, repo) returns (ok, one-line detail) for change_checks. export_tree and
+run_in are shared with change_checks.
 """
 
 import math
