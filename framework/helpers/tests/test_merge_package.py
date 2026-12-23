@@ -405,3 +405,12 @@ def test_status_does_not_take_a_branch_with_new_work_for_merged(env):
     commit_all(env.repo)
     git(env.repo, "checkout", "-q", "main")
     assert status_of(env)["merged"] is None
+
+
+def test_a_raised_low_risk_package_needs_a_review_pass(env):
+    env.record("raised", route="medium-risk", why=["touches: src/a.py"])
+    env.assert_refused(3, "route is medium-risk (raised from low-risk by touches: src/a.py) and no PASS review")
+    got = status_of(env)
+    assert (got["route"], got["missing"]) == ("medium-risk", "review")
+    env.record("review")
+    assert env.run_merge().returncode == 0

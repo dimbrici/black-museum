@@ -96,7 +96,7 @@ def ledger_state_and_auth(repo, pkg):
 def route_of(repo, pkg):
     models = os.path.join(repo, ".planning", "orch", "roles", "models.yaml")
     choose_route.load_models(models)
-    return choose_route.choose(pkg)
+    return choose_route.current(repo, pkg)
 
 
 def missing_check(repo, pkg, head):

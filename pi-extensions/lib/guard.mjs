@@ -3,13 +3,13 @@
 // Rules that used to be prose advice, and one that keeps the checks out of the hands they judge:
 //   1. an executor (role `implementation`) does not move history or the working tree;
 //   2. no worker reads secret files;
-//   3. no role edits the list of checks (.planning/orch/roles/checks.yaml).
+//   3. no role edits the list of checks (.planning/orch/roles/checks.yaml) or its scripts (.planning/checks/).
 // Shell text is split into commands by a small quote-aware scanner, not one regex.
 
 import { posix } from "node:path";
 
 // Case-insensitive, because macOS opens the same file under either spelling.
-const CHECK_LIST_RE = /(^|\/)\.planning\/orch\/roles\/checks\.yaml$/i;
+const CHECK_LIST_RE = /(^|\/)\.planning\/(orch\/roles\/checks\.yaml$|checks(\/|$))/i;
 
 export const GIT_REFUSED = Object.freeze(["push", "pull", "merge", "rebase", "reset", "checkout", "switch", "stash"]);
 
