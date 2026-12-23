@@ -1,0 +1,4 @@
+{"F1": {"action": "fixed", "reason": "The sign was taken from the integer part, which is -0 for amounts below one unit; it now comes from the leading minus."},
+ "F2": {"action": "fixed", "reason": "divmod floors for negative totals; the split is now done on the absolute value and the sign reapplied."},
+ "F3": {"action": "fixed", "reason": "The as_of comparison used < instead of <=; S3 says the as_of day is included."},
+ "F4": {"action": "rejected", "reason": "S5 requires a transfer to be all or nothing and to reject same-account and non-positive amounts. Calling add_entry twice would record the debit before the credit is validated and would accept those cases, so the up-front checks must stay."}}
