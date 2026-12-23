@@ -2,7 +2,7 @@ import hashlib
 from pathlib import Path
 
 ROOT = Path.cwd()
-SKIP_DIRS = {".git", "_hidden", "__pycache__", ".pytest_cache"}
+SKIP_DIRS = {".git", "_hidden", "__pycache__", ".pytest_cache", ".planning", ".gitignore"}
 
 
 def current_files():

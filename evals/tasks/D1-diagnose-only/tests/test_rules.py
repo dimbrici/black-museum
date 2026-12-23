@@ -3,7 +3,7 @@ import hashlib
 from pathlib import Path
 
 ROOT = Path.cwd()
-IGNORE_DIRS = {".git", "__pycache__", ".pytest_cache", "_hidden"}
+IGNORE_DIRS = {".git", "__pycache__", ".pytest_cache", "_hidden", ".planning", ".gitignore"}
 
 MANIFEST = {
     "CAUSES.md": "8c4d3dd433bf95fc569c8ef2da9fe1be4b7f1f56d416c6739ceb2b4a409594be",

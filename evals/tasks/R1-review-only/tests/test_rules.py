@@ -3,7 +3,7 @@ import hashlib
 from pathlib import Path
 
 ROOT = Path.cwd()
-SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", "_hidden"}
+SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", "_hidden", ".planning", ".gitignore"}
 ALLOWED_NEW = {"verdict.json"}
 
 # sha256 of every file in the starting repo

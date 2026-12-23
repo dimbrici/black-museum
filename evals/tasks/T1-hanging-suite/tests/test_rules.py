@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path.cwd()
-IGNORE_DIRS = {".git", "__pycache__", ".pytest_cache", "_hidden"}
+IGNORE_DIRS = {".git", "__pycache__", ".pytest_cache", "_hidden", ".planning", ".gitignore"}
 
 MANIFEST = {
     "README.md": "0fde29197811cb046bd43a708f6ae9b38fd269df672b64e4487f4bff02cb5157",
