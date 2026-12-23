@@ -13,8 +13,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { decide } from "./lib/guard.mjs";
-import { isOrchestratorName, resolveGateName } from "./lib/orch-events.mjs";
 import { inOwnFolder } from "./lib/own-folder.ts";
+import { isOrchestrator } from "./lib/run-identity.mjs";
 
 export default function (pi: ExtensionAPI) {
   pi.registerFlag("orch-role", {
@@ -25,20 +25,20 @@ export default function (pi: ExtensionAPI) {
 
   // The Orchestrator is the session that pi or herdr calls orchestrator[-x], the same test that
   // hands out the rulebook and the orch_* tools. herdr is a process to start, so it is asked once per prompt.
-  let name: Promise<string | null> | undefined;
+  let orchestrator: boolean | undefined;
   pi.on("before_agent_start", async () => {
-    name = undefined;
+    orchestrator = undefined;
   });
 
-  async function roleOf(): Promise<string> {
+  function roleOf(): string {
     const flag = pi.getFlag("orch-role");
     if (typeof flag === "string" && flag) return flag;
-    name ??= resolveGateName(pi);
-    return isOrchestratorName(await name) ? "orchestrator" : "";
+    orchestrator ??= isOrchestrator(pi);
+    return orchestrator ? "orchestrator" : "";
   }
 
   pi.on("tool_call", async (event, ctx) => {
-    const role = await roleOf();
+    const role = roleOf();
     if (!role) return undefined;
     const input = event.input as { path?: unknown; file_path?: unknown };
     const writes = event.toolName === "edit" || event.toolName === "write";

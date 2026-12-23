@@ -43,11 +43,10 @@ import { inboxDir as resolveInboxDir } from "./lib/orch-home.mjs";
 
 import {
   drainInbox,
-  isOrchestratorName,
   renderFlatLine,
-  resolveGateName,
   startInboxWatch,
 } from "./lib/orch-events.mjs";
+import { isOrchestrator } from "./lib/run-identity.mjs";
 
 /** Long enough for most worker steps; at the limit the Orchestrator gets to look for itself. */
 const WAIT_LIMIT_MS = 10 * 60_000;
@@ -63,11 +62,10 @@ export default function (pi: ExtensionAPI) {
   let isIdle = () => true;
 
   pi.on("session_start", async (_event, ctx: ExtensionContext) => {
-    const name = await resolveGateName(pi);
     // Unresolved or a worker: stay inert. An event that is not delivered here is still
     // durable in `pending/`, so being wrong costs a delay, never an event -- but a
     // second session claiming events is a delivery we cannot see, so we do not guess.
-    if (!isOrchestratorName(name)) return;
+    if (!isOrchestrator(pi)) return;
 
     isIdle = () => ctx.isIdle();
 
