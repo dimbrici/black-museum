@@ -13,7 +13,8 @@ Code fills in the rest:
   base      the branch checked out in the main tree, which is where the merge has to happen
   branch    pkg/<id>
   report    <report_dir>/<id>.md
-  checks    those of the package merged last, when the request names none
+  checks    the `commands` of .planning/orch/roles/checks.yaml, then those the request adds;
+            when that gives none, those of the package merged last
 
 `replaces: <ID>` starts from that package instead: its fields are copied, those in the request
 are changed, and the new branch starts from the old one's commits, with edits not yet committed
@@ -41,6 +42,7 @@ import tempfile
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import change_checks
 import check_baseline
 import choose_route
 import merge_package
@@ -55,6 +57,9 @@ JUDGMENTS = ("objective", "risk", "route", "owned_paths", "protected_paths", "te
 CALL_FIELDS = ("id", "replaces", "report_dir")
 NUMBERED = re.compile(r"^T(\d+)")
 CANNOT_RUN = (126, 127)
+# Says more than package_file can: where the field could have come from.
+NO_CHECKS = ("missing required field: checks (name the commands that must pass on the result, such as the test command; "
+             f"{change_checks.LIST_RELATIVE} lists no `commands`, and no package was merged yet to take them from)")
 
 
 class Refuse(Exception):
@@ -109,6 +114,21 @@ def last_merged(repo):
     return max(found, key=lambda f: f[:2])[2] if found else None
 
 
+def checks_for(repo, extra):
+    """(commands the package has to pass, id of the package they are taken from, if any)."""
+    try:
+        commands = change_checks.load_commands(repo)
+    except change_checks.ListError as exc:
+        raise Refuse(f"{change_checks.LIST_RELATIVE}: {exc}") from exc
+    if extra and not isinstance(extra, list):
+        return extra, None  # package_file.check says what is wrong with it
+    checks = commands + [c for c in extra or [] if c not in commands]
+    if checks:
+        return checks, None
+    source = last_merged(repo)
+    return (source["checks"], source["id"]) if source else (None, None)
+
+
 def number_claims(contract):
     """Rows without an id get the next free C<number>."""
     if not isinstance(contract, list) or not all(isinstance(row, dict) for row in contract):
@@ -143,11 +163,7 @@ def compose(repo, request):
     fields.update(given)
     fields["contract"] = number_claims(fields.get("contract"))
 
-    checks_from = None
-    if not fields.get("checks"):
-        source = last_merged(repo)
-        if source:
-            fields["checks"], checks_from = source["checks"], source["id"]
+    fields["checks"], checks_from = checks_for(repo, fields.get("checks"))  # None: package_file.check refuses it
 
     pkg_id = request.get("id") or next_id(repo)
     if request.get("id") and taken(repo, pkg_id):
@@ -218,7 +234,10 @@ def write_new(path, text):
 def open_package(repo, request):
     pkg, checks_from, changed, old = compose(repo, request)
     path = os.path.join(ledger_dir(repo), pkg["id"] + package_file.SUFFIX)
-    package_file.check(pkg, path)
+    try:
+        package_file.check(pkg, path)
+    except package_file.PackageError as exc:
+        raise Refuse(*(NO_CHECKS if p == "missing required field: checks" else p for p in exc.problems)) from exc
     problem = package_file.base_problem(repo, pkg["base"])
     if problem:
         raise Refuse(problem)

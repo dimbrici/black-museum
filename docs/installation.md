@@ -47,7 +47,7 @@ bm init
 
 - links for `roles/*` (except `models.yaml` and `checks.yaml`), `skills`, `relay-lib.sh` and `relay-template.sh`, so upgrading the CLI upgrades every repository at once;
 - `roles/models.yaml`, a real file seeded once and never overwritten, because it is yours;
-- `roles/checks.yaml`, seeded the same way: the checks that run on a finished change. Delete a line to turn a check off, name your sensitive paths, or add a command of your own;
+- `roles/checks.yaml`, seeded the same way: the checks that run on a finished change, and under `commands` the ones every package has to pass, such as your test command. Delete a line to turn a check off, name your sensitive paths, or add a command of your own;
 - a managed block in `.gitignore` for the links and for `.planning/ledger/`, so machine-local files stay out of commits. Specs, decisions and docs under `.planning/` stay committable.
 
 A repository an older `bm init` copied into is migrated: the copies it listed are replaced by links and its `init-record.json` is removed. A file under `.planning/orch/` that is neither a link nor listed there stops the run (exit 5) until you pass `--overwrite`. Files git already tracks stay tracked; untrack them with `git rm --cached`.
