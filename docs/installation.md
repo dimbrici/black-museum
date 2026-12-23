@@ -78,6 +78,9 @@ Other upgrade options:
 
 `bm upgrade` checks the latest GitHub Release redirect, delegates the in-place install to `npm i -g` in the prefix where `bm` is installed, and verifies the resulting version.
 Upgrading the CLI installs a new package, whose install step runs `bm update` again. Repositories follow through their links, so there is nothing to run inside them.
+
+When a new version no longer ships a file, `bm update` removes the old copy. It does so only for files that it installed itself and that nobody changed since; it keeps their names and hashes in `install-record.json`, in the framework folder. Any other file in a folder that `bm` manages stops the update with `blocked (foreign)`, and nothing is written. A machine set up before that list existed can stop this way once: if you did not add the file it names, delete it and run `bm update` again.
+
 If you are upgrading from a release before `bm upgrade` existed (or from a broken install), rerun the `npm i -g` install command above.
 
 Uninstall with:
