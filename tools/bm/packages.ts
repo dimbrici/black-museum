@@ -12,8 +12,8 @@ export type Choices = Record<string, boolean>;
 export type Flags = { with: string[]; without: string[] };
 export type PackageStep = { name: string; source: string; action: 'install' | 'remove' | 'skip' };
 
-// Beside the install record, not inside it: that record is written for the
-// `recorded` identity only, and a choice has to survive every run.
+// Beside the install record, not inside it: that record is rewritten by
+// each install, and a choice has to survive every run.
 const CHOICES_REL = 'package-choices.json';
 
 const asObject = (value: unknown): Record<string, unknown> =>

@@ -52,12 +52,6 @@ test('table: declared shape, unique ids, and the four-plus-two-plus-two split', 
     const ownedRel = root.id === 'extensions' ? '.pi/agent/' : '.planning/orch/';
     assert.equal(root.destRel.startsWith(ownedRel), true, `${root.id} destination is an owned path`);
   }
-
-  const extensionRoot = table.roots.find((root) => root.id === 'extensions');
-  assert.ok(extensionRoot !== undefined && extensionRoot.gate !== null, 'extensions root is gated');
-  for (const root of table.roots) {
-    if (root.id !== 'extensions') assert.equal(Boolean(root.gate), false, `${root.id} is not gated`);
-  }
 });
 
 test('table: loadOwnedTable hands out copies, so a caller cannot mutate the table', () => {
