@@ -201,7 +201,7 @@ def header(pkg, role, route, readback=False):
         ("Owned paths", bullets(pkg["owned_paths"])),
         ("Protected paths", bullets(pkg.get("protected_paths") or ["none"])),
         ("Contract", bullets(rows)),
-        ("Checks", bullets(f"`{c}`" for c in pkg["checks"])),
+        ("Checks", bullets([f"`{c}`" for c in pkg["checks"]] or ["none"])),
         ("Spec sections", specs),
     ]
     if pkg.get("tests_may_change"):

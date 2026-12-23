@@ -13,8 +13,8 @@ Code fills in the rest:
   base      the branch checked out in the main tree, which is where the merge has to happen
   branch    pkg/<id>
   report    <report_dir>/<id>.md
-  checks    the `commands` of .planning/orch/roles/checks.yaml, then those the request adds;
-            when that gives none, those of the package merged last
+  checks    the `commands` of .planning/orch/roles/checks.yaml that concern the owned paths, then
+            those the request adds; without any `commands` or request, those of the package merged last
 
 `replaces: <ID>` starts from that package instead: its fields are copied, those in the request
 are changed, and the new branch starts from the old one's commits, with edits not yet committed
@@ -114,17 +114,23 @@ def last_merged(repo):
     return max(found, key=lambda f: f[:2])[2] if found else None
 
 
-def checks_for(repo, extra):
-    """(commands the package has to pass, id of the package they are taken from, if any)."""
+def checks_for(repo, owned, named, inherited):
+    """(commands the package has to pass, id of the package they are taken from, if any).
+
+    `named` are those of the request, `inherited` those of the package it replaces, which hold
+    the repository's commands for the old owned paths; these are chosen again."""
     try:
-        commands = change_checks.load_commands(repo)
+        listed = change_checks.load_commands(repo)
     except change_checks.ListError as exc:
         raise Refuse(f"{change_checks.LIST_RELATIVE}: {exc}") from exc
-    if extra and not isinstance(extra, list):
-        return extra, None  # package_file.check says what is wrong with it
-    checks = commands + [c for c in extra or [] if c not in commands]
-    if checks:
-        return checks, None
+    for given in (named, owned):
+        if given and not package_file.is_str_list(given):
+            return named or [], None  # package_file.check says what is wrong with it
+    known = [c.run for c in listed]
+    checks = [c.run for c in listed if c.paths is None or change_checks.may_touch(c.paths, owned or [])]
+    checks += named or [c for c in inherited or [] if c not in known]
+    if checks or listed:
+        return list(dict.fromkeys(checks)), None
     source = last_merged(repo)
     return (source["checks"], source["id"]) if source else (None, None)
 
@@ -163,7 +169,8 @@ def compose(repo, request):
     fields.update(given)
     fields["contract"] = number_claims(fields.get("contract"))
 
-    fields["checks"], checks_from = checks_for(repo, fields.get("checks"))  # None: package_file.check refuses it
+    # None when there is nothing to take them from: package_file.check refuses that.
+    fields["checks"], checks_from = checks_for(repo, fields.get("owned_paths"), given.get("checks"), (old or {}).get("checks"))
 
     pkg_id = request.get("id") or next_id(repo)
     if request.get("id") and taken(repo, pkg_id):

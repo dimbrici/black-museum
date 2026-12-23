@@ -388,8 +388,29 @@ Entry = namedtuple("Entry", "name then check command", defaults=(None,))
 Finding = namedtuple("Finding", "name ok detail then")
 
 
+def _folders(paths):
+    return tuple(p.rstrip("/") + "/" for p in paths)
+
+
+def may_touch(paths, owned):
+    """Whether a package that owns `owned` may change something under `paths`. An owned folder or
+    pattern counts when the two can overlap, so the answer is never a wrong no."""
+    return any(_overlap(path, own) for path in paths for own in owned)
+
+
+def _overlap(path, own):
+    if own.startswith(_folders([path])) or package_file.owns([path], own):
+        return True
+    fixed = re.split(r"[*?]", own)[0]  # what every file under `own` starts with
+    if fixed == own and not own.endswith("/"):
+        return False
+    start = re.split(r"[*?]", path)[0]
+    start = start if start != path else _folders([path])[0]
+    return start.startswith(fixed) or fixed.startswith(start)
+
+
 def touches(paths):
-    folders = tuple(p.rstrip("/") + "/" for p in paths)
+    folders = _folders(paths)
 
     def run(change):
         files = delta_files(change.pkg, change.repo)
@@ -469,27 +490,42 @@ def default_list():
     return [Entry(name, check.then, check) for name, check in BUILT_IN.items()]
 
 
-def _is_command(value):
-    return isinstance(value, str) and len(value.strip().splitlines()) == 1
+# A command that packages have to pass; `paths` is None when that is every package.
+Command = namedtuple("Command", "run paths", defaults=(None,))
 
 
 def _settings(text):
-    """The file as a dict with both keys; ListError names the first mistake in its shape."""
+    """The file as a dict: `commands` as Command entries, `checks` as written. ListError names the
+    first mistake in the shape or in a command."""
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise ListError(f"invalid YAML: {str(exc).splitlines()[0]}") from exc
     if not isinstance(data, dict) or set(data) - {"commands"} != {"checks"} or not isinstance(data["checks"], list):
         raise ListError("must hold `checks:` with a list, may hold `commands:`, and nothing else")
-    data = {"commands": [], **data}
-    if not isinstance(data["commands"], list) or not all(map(_is_command, data["commands"])):
-        raise ListError("`commands` must be a list of commands, each on one line")
-    return data
+    return {**data, "commands": _commands(data.get("commands", []))}
+
+
+def _commands(value):
+    if not isinstance(value, list):
+        raise ListError("`commands` must be a list")
+    commands = []
+    for number, item in enumerate(value, 1):
+        try:
+            if not isinstance(item, dict):
+                commands.append(Command(_command(item)))
+            elif set(item) == {"run", "paths"}:
+                commands.append(Command(_command(item["run"]), _paths(item["paths"])))
+            else:
+                raise ListError("must be a command, or hold `run` and `paths` and nothing else")
+        except ListError as exc:
+            raise ListError(f"`commands` entry {number}: {exc}") from exc
+    return commands
 
 
 def parse_commands(text):
-    """The commands that every package of the repository has to pass."""
-    return [command.strip() for command in _settings(text)["commands"]]
+    """The commands that packages of the repository have to pass, as Command entries."""
+    return _settings(text)["commands"]
 
 
 def parse(text):
@@ -541,7 +577,7 @@ def _paths(value):
 
 
 def _command(value):
-    if not _is_command(value):
+    if not isinstance(value, str) or not value.strip() or len(value.strip().splitlines()) > 1:
         raise ListError("`run` must be a command on one line")
     return value.strip()
 

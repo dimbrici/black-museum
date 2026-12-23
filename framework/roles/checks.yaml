@@ -21,9 +21,14 @@
 # The order makes no difference. The merge has its own rules and does not read this file: it
 # still refuses files outside the promised paths and still runs the package's commands.
 
-# The commands every package has to pass, such as your test command: `- make test`. They are
-# copied into each new package, so nobody has to repeat them. They run in a fresh copy of the
-# code, without files that git ignores.
+# The commands a package has to pass, such as your test command. Code copies them into each new
+# package, so nobody has to repeat them.
+#   For every package:                        - make test
+#   Only for one that may change these paths: - run: make test-web
+#                                               paths: [web/, package.json]
+# When a package may change none of the paths, it runs none of these commands. They run in a
+# fresh copy of the code, without `.git` and files that git ignores, and at the merge in the
+# main folder, which they must leave as it was.
 commands: []
 
 checks:

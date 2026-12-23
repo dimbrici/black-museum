@@ -421,7 +421,7 @@ leaving labelled human layout panes untouched:
 | --- | --- |
 | The Orchestrator gives | `objective`, `risk`, `owned_paths`, `contract` (`claim`, `evidence`, `regression_test` for a bug fix), `specs` or `specs_none` |
 | when needed | `checks` (beyond the repository's own), `refactor`, `tests_may_change`, `protected_paths`, `route`, `plan`, `skills`, `id`, `replaces` |
-| Code fills in | `id` (next free `T<n>`), claim ids, `base` (the branch checked out in the main tree), `branch` (`pkg/<id>`), `report`, `checks` (the `commands` of `checks.yaml`, before those the Orchestrator adds; when there are none at all, those of the package merged last), and the `READY` ledger section with route, commit and time |
+| Code fills in | `id` (next free `T<n>`), claim ids, `base` (the branch checked out in the main tree), `branch` (`pkg/<id>`), `report`, `checks` (the `commands` of `checks.yaml` that concern `owned_paths`, before those the Orchestrator adds; when neither names any, those of the package merged last), and the `READY` ledger section with route, commit and time |
 
 Before it writes anything it tries the commands in an export of the base. A check that cannot run at all is
 refused, and for a refactor so is any command that fails, since old and new could not be compared. A check that

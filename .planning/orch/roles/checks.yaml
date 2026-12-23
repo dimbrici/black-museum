@@ -1,5 +1,20 @@
 # The checks that run on a finished change in this repository. The comments in
 # framework/roles/checks.yaml say what each line can hold. Agents may not edit this file.
+
+# The tests that belong to what a package may change. A new suite needs a line here. The Python
+# files run six at a time, which more than halves the wait.
+commands:
+  - run: ls framework/helpers/tests/test_*.py | xargs -P 6 -n 2 python3 -m pytest -q -p no:cacheprovider
+    paths: [framework/]                    # some read the role cards and the skills
+  - run: node --test --test-timeout=60000 pi-extensions/test/*.test.mjs
+    paths: [pi-extensions/, framework/]    # the extensions call the helpers and read the worker texts
+  - run: python3 -m pytest -q -p no:cacheprovider framework/skills/sketch-design/tests framework/skills/explore-feature/tests
+    paths: [framework/skills/]
+  - run: node --test framework/skills/write-pr/tests/*.test.mjs .github/tests/*.test.mjs
+    paths: [framework/skills/write-pr/, .github/]
+  - run: node --test tools/bm/test/*.test.ts     # the paths that start these tests in CI as well
+    paths: [tools/bm/, package.json, package-lock.json, LICENSE, THIRD_PARTY_NOTICES.md, .github/workflows/checks.yml, .github/actions/setup-node-deps/]
+
 checks:
   - use: claims       # the report answers every claim of the package
     then: refuse

@@ -21,7 +21,7 @@ import {
   type UpgradeContext,
 } from '../upgrade.ts';
 import { EXIT_CODES, BmError, type RunResult } from '../util.ts';
-import { cleanup, cliEnv, runCli, tempDir } from './fixture.ts';
+import { NEEDS_CHECKOUT, cleanup, cliEnv, runCli, tempDir } from './fixture.ts';
 
 const REPO_BASE = 'https://github.com/dimbrici/black-museum';
 
@@ -555,7 +555,7 @@ test('cli: parseArgs accepts upgrade options and rejects unrelated flags or bad 
   assertBmError(() => parseArgs(['init', '--force']), 'usage', /unknown option "--force"/);
 });
 
-test('cli: bm --help lists upgrade and running upgrade from a git checkout exits 3', () => {
+test('cli: bm --help lists upgrade and running upgrade from a git checkout exits 3', { skip: NEEDS_CHECKOUT }, () => {
   const home = tempDir('upgrade-cli-home');
   try {
     const help = runCli(['--help'], cliEnv(home));

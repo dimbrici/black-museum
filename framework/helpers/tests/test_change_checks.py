@@ -168,6 +168,30 @@ def test_the_shipped_file_names_no_command_yet():
         assert change_checks.parse_commands(fh.read()) == []
 
 
+@pytest.mark.parametrize(
+    "path, owned, may",
+    [
+        ("src/", "src/a.py", True),
+        ("src", "src/a.py", True),
+        ("src/", "src2/a.py", False),
+        ("src", "src2.py", False),
+        ("src/a/", "src/", True),
+        ("src/a.py", "src/", True),
+        ("src/a/", "src/b/", False),
+        ("package.json", "package.json", True),
+        ("package.json", "docs/", False),
+        ("src/*.py", "src/a.py", True),
+        ("src/*.py", "src/a.ts", False),
+        ("src/a/", "src/**/x.py", True),
+        ("src/a/", "docs/*.md", False),
+        ("src/**/x.py", "src/a/", True),
+        ("src/a.py", "**/*.py", True),
+    ],
+)
+def test_whether_work_on_the_owned_paths_may_touch_a_path(path, owned, may):
+    assert change_checks.may_touch([path], ["other/", owned]) is may
+
+
 def test_the_branch_cannot_loosen_the_list(kept):
     kept.on_branch(files=[("other.txt", "x\n")])
     git(kept.repo, "checkout", "-q", "pkg/T1")
@@ -192,9 +216,13 @@ def test_the_branch_cannot_loosen_the_list(kept):
         ("check: []\n", "must hold `checks:`"),
         ("checks: []\nextra: 1\n", "must hold `checks:`"),
         ("commands: [make test]\n", "must hold `checks:`"),
-        ("commands: make test\nchecks: []\n", "`commands` must be a list of commands, each on one line"),
-        ("commands: ['']\nchecks: []\n", "`commands` must be a list of commands, each on one line"),
-        ("commands: [1]\nchecks: []\n", "`commands` must be a list of commands, each on one line"),
+        ("commands: make test\nchecks: []\n", "`commands` must be a list"),
+        ("commands: ['']\nchecks: []\n", "`commands` entry 1: `run` must be a command on one line"),
+        ("commands: [a, 1]\nchecks: []\n", "`commands` entry 2: `run` must be a command on one line"),
+        ("commands: [{run: a}]\nchecks: []\n", "`commands` entry 1: must be a command, or hold `run` and `paths` and nothing else"),
+        ("commands: [{run: a, paths: [b], then: note}]\nchecks: []\n", "`commands` entry 1: must be a command, or hold"),
+        ("commands: [{run: a, paths: []}]\nchecks: []\n", "`commands` entry 1: `paths` must be a list with at least one path"),
+        ("commands: [{run: a, paths: [/b]}]\nchecks: []\n", "`commands` entry 1: `paths` holds '/b'; write it relative"),
         ("checks: [owned]\n", "entry 1: must hold `use` or `run`, and `then`"),
         ("checks: [{use: owned}]\n", "entry 1: must hold `use` or `run`, and `then`"),
         ("checks: [{use: owned, then: refuse, paths: [a]}]\n", "entry 1: must hold `use` or `run`, and `then`"),

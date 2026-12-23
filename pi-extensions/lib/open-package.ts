@@ -73,7 +73,7 @@ async function refuseLiveWorkers(cwd: string, id: string, deps: OpenDeps): Promi
 function describe(pkg: Opened): string {
   const lines = [
     `${pkg.id} is open: branch ${pkg.branch} from ${pkg.base}, ${pkg.route} (${pkg.reason}).`,
-    `checks${pkg.checks_from ? ` (the same as ${pkg.checks_from})` : ""}: ${pkg.checks.join("; ")}`,
+    `checks${pkg.checks_from ? ` (the same as ${pkg.checks_from})` : ""}: ${pkg.checks.join("; ") || "none, no command of the repository concerns these files"}`,
     ...pkg.notes.map((note) => `note: ${note}`),
   ];
   if (pkg.replaces) lines.push(`It replaces ${pkg.replaces}, which is closed; the work done there goes along.`);
