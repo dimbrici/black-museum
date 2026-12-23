@@ -1,18 +1,21 @@
 """The editable list of checks on a finished change (change_checks.py and roles/checks.yaml)."""
 
+import json
 import os
 import shutil
 import sys
 
 import pytest
+import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from pkgtest import BASE_PKG, HELPERS_DIR, git, write, write_package
+from pkgtest import BASE_PKG, HELPERS_DIR, commit_all, git, write, write_package
 from test_check_report import GOOD_REPORT, KeptEnv
 
 sys.path.insert(0, HELPERS_DIR)
 import change_checks
+import checks_record
 
 SHIPPED = os.path.join(HELPERS_DIR, "..", "roles", "checks.yaml")
 AWS_KEY = "key = 'AKIA" + "ABCDEFGHIJKLMNOP'\n"
@@ -157,7 +160,7 @@ def test_without_a_file_every_check_is_on(kept):
 def test_the_shipped_file_is_the_default_list():
     with open(SHIPPED, encoding="utf-8") as fh:
         shipped = fh.read()
-    assert change_checks.parse(shipped) == change_checks.default_list()
+    assert change_checks.parse(shipped) == change_checks.default_list(), "shape or outcome differs"
 
 
 def test_the_branch_cannot_loosen_the_list(kept):
@@ -183,13 +186,24 @@ def test_the_branch_cannot_loosen_the_list(kept):
         ("checks: owned\n", "must hold `checks:`"),
         ("check: []\n", "must hold `checks:`"),
         ("checks: []\nextra: 1\n", "must hold `checks:`"),
-        ("checks: [owned]\n", "entry 1 must be a mapping with `use` and `then`"),
-        ("checks: [{use: owned}]\n", "entry 1 must be a mapping with `use` and `then`"),
-        ("checks: [{use: owned, then: refuse, paths: [a]}]\n", "entry 1 must be a mapping with `use` and `then`"),
+        ("checks: [owned]\n", "entry 1: must hold `use` or `run`, and `then`"),
+        ("checks: [{use: owned}]\n", "entry 1: must hold `use` or `run`, and `then`"),
+        ("checks: [{use: owned, then: refuse, paths: [a]}]\n", "entry 1: must hold `use` or `run`, and `then`"),
         ("checks: [{use: ownd, then: refuse}]\n", "entry 1: no built-in check 'ownd'"),
         ("checks: [{use: [owned], then: refuse}]\n", "entry 1: no built-in check"),
-        ("checks: [{use: owned, then: warn}]\n", "entry 1: `then` must be refuse or note, got 'warn'"),
+        ("checks: [{use: owned, then: warn}]\n", "entry 1: `then` must be one of refuse, raise medium-risk, raise high-risk, note, got 'warn'"),
         ("checks: [{use: owned, then: refuse}, {use: owned, then: note}]\n", "entry 2: 'owned' is listed twice"),
+        ("checks: [{use: owned, then: raise low-risk}]\n", "entry 1: `then` must be one of"),
+        ("checks: [{use: touches, then: note}]\n", "entry 1: touches needs `paths`"),
+        ("checks: [{use: touches, paths: [], then: note}]\n", "entry 1: `paths` must be a list with at least one path"),
+        ("checks: [{use: touches, paths: src/, then: note}]\n", "entry 1: `paths` must be a list"),
+        ("checks: [{use: touches, paths: ['/'], then: note}]\n", "entry 1: `paths` holds '/', which is not a path"),
+        ("checks: [{use: touches, paths: [./src], then: note}]\n", "entry 1: `paths` holds './src'; write it relative"),
+        ("checks: [{use: touches, paths: [/etc], then: note}]\n", "entry 1: `paths` holds '/etc'; write it relative"),
+        ("checks: [{run: '', then: note}]\n", "entry 1: `run` must be a command on one line"),
+        ("checks: [{run: \"a\\nb\", then: note}]\n", "entry 1: `run` must be a command on one line"),
+        ("checks: [{run: x, use: owned, then: note}]\n", "entry 1: must hold `use` or `run`"),
+        ("checks: [{run: x, then: note}, {run: x, then: refuse}]\n", "entry 2: 'x' is listed twice"),
     ],
 )
 def test_a_list_with_a_mistake_stops_the_check(kept, text, problem):
@@ -206,3 +220,212 @@ def test_the_battery_does_not_run_at_a_worker_handoff(kept):
     res = kept.run_check()
     assert res.returncode == 0, res.stdout
     assert " battery:" not in res.stdout
+
+
+# ---- the human's own commands ----
+
+LOOK_FOR_BAD = """import json, sys
+change = json.load(sys.stdin)
+bad = [f for f in change["files"] if "bad" in open(f).read()]
+print("\\n".join(f"{f} holds bad" for f in bad))
+sys.exit(1 if bad else 0)
+"""
+
+
+def own(repo, command, then, script=None):
+    if script is not None:
+        write(os.path.join(repo, ".planning", "checks", "own.py"), script)
+    set_list(repo, f"checks:\n  - run: {json.dumps(command)}\n    then: {then}\n")
+
+
+def test_an_own_script_refuses_what_it_finds(kept):
+    own(kept.repo, "python3 .planning/checks/own.py", "refuse", LOOK_FOR_BAD)
+    res = kept.run_check()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "ok python3 .planning/checks/own.py: nothing found\n" in res.stdout
+    kept.on_branch(files=[("src/a.py", "bad = 1\n")])
+    res = kept.assert_fail("python3 .planning/checks/own.py")
+    assert ": src/a.py holds bad\n" in res.stdout
+
+
+def test_an_own_script_learns_about_the_change_on_stdin(kept):
+    out = os.path.join(kept.tmp, "seen.json")
+    own(kept.repo, f"cat > {out}", "refuse")
+    assert kept.run_check().returncode == 0
+    with open(out, encoding="utf-8") as fh:
+        seen = json.load(fh)
+    rev = lambda name: git(kept.repo, "rev-parse", name).stdout.strip()
+    assert seen == {
+        "package": "T1", "repo": kept.repo, "base": rev("main"), "head": rev("pkg/T1"), "files": ["src/a.py"],
+        "package_file": os.path.join(kept.repo, ".planning", "ledger", "T1.package.yaml"), "report": kept.report,
+    }
+
+
+def test_the_branch_cannot_replace_an_own_script(kept):
+    own(kept.repo, "python3 .planning/checks/own.py", "refuse", LOOK_FOR_BAD)
+    git(kept.repo, "checkout", "-q", "pkg/T1")
+    write(os.path.join(kept.repo, "src", "a.py"), "bad = 1\n")
+    write(os.path.join(kept.repo, ".planning", "checks", "own.py"), "")
+    git(kept.repo, "add", "-f", "src", ".planning/checks")
+    git(kept.repo, "commit", "-q", "-m", "loosen the script")
+    git(kept.repo, "checkout", "-q", "main")
+    write(os.path.join(kept.repo, ".planning", "checks", "own.py"), LOOK_FOR_BAD)
+    sha = git(kept.repo, "rev-parse", "pkg/T1").stdout.strip()
+    kept.write_report(GOOD_REPORT.format(sha=sha), sha=sha)
+    kept.assert_fail("python3 .planning/checks/own.py")
+
+
+def test_an_own_command_cannot_change_the_code_it_looks_at(kept):
+    own(kept.repo, "rm -rf src", "refuse")
+    assert kept.run_check().returncode == 0
+    assert git(kept.repo, "status", "--porcelain", "--", "src").stdout == ""
+
+
+@pytest.mark.parametrize(
+    "command, why",
+    [
+        ("no-such-program", "exits 127"),
+        ("echo boom >&2; exit 3", "exits 3: boom"),
+        ("python3 -c 'raise ValueError(7)'", "exits 1 and prints no finding: ValueError: 7"),
+    ],
+)
+def test_an_own_command_without_an_answer_stops_unless_it_only_notes(kept, command, why):
+    for then in ("refuse", "raise medium-risk"):
+        own(kept.repo, command, then)
+        res = kept.run_check()
+        assert res.returncode == 2, res.stdout
+        assert f"check_report: check '{command}' could not run: {why}" in res.stderr
+        assert "raised" not in checks_record.load(kept.repo, "T1")
+    own(kept.repo, command, "note")
+    res = kept.run_check()
+    assert res.returncode == 0
+    assert f"note {command}: could not run: {why}" in res.stdout
+
+
+def test_many_findings_are_cut_short(kept):
+    own(kept.repo, "seq 1 25; exit 1", "refuse")
+    assert "; 10; and 15 more\n" in kept.run_check().stdout
+
+
+def test_missing_programs_are_found_without_running_anything(tmp_path):
+    repo = str(tmp_path)
+    write(os.path.join(repo, ".planning", "checks", "there.py"), "")
+    listed = change_checks.parse(json.dumps({"checks": [
+        {"run": "no-such-program --x", "then": "refuse"},
+        {"run": "python3 .planning/checks/gone.py", "then": "raise high-risk"},
+        {"run": "A=1 python3 .planning/checks/there.py", "then": "refuse"},
+        {"run": "also-not-there", "then": "note"},
+        {"run": "(cd src && ls)", "then": "refuse"},
+    ]}))
+    assert change_checks.missing_programs(listed, repo) == ["no-such-program --x", "python3 .planning/checks/gone.py"]
+
+
+# ---- raising the route ----
+
+
+def touching(*rules):
+    return json.dumps({"checks": [{"use": "touches", "paths": paths, "then": then} for paths, then in rules]})
+
+
+@pytest.mark.parametrize("path", ["src/", "src", "src/a.py", "src/*.py", "**.py"])
+def test_a_change_under_a_listed_path_raises_the_route(kept, path):
+    set_list(kept.repo, touching(([path], "raise medium-risk")))
+    res = kept.run_check()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "raise medium-risk by touches: src/a.py\n" in res.stdout
+    record = checks_record.load(kept.repo, "T1")
+    assert record["raised"]["route"] == "medium-risk"
+    assert record["raised"]["why"] == ["touches: src/a.py"]
+    assert record["handoff"]["notes"] == ["touches: src/a.py"]
+
+
+@pytest.mark.parametrize("path", ["sr", "a.py", "other/", "src/a.pyc"])
+def test_other_paths_do_not_raise(kept, path):
+    set_list(kept.repo, touching(([path], "raise medium-risk")))
+    res = kept.run_check()
+    assert "ok touches: none of these paths changed\n" in res.stdout
+    assert "raised" not in checks_record.load(kept.repo, "T1")
+
+
+def test_a_deleted_file_counts_as_touched(kept):
+    kept.on_branch(delete=["tests/test_a.py"])
+    set_list(kept.repo, touching((["tests/"], "raise high-risk")))
+    kept.run_check()
+    assert checks_record.load(kept.repo, "T1")["raised"]["route"] == "high-risk"
+
+
+def own_all_of_src(kept):
+    kept.write_pkg(text=BASE_PKG.format(id="T1", report=kept.report).replace("src/a.py", "src/"))
+
+
+def moved_out_of_auth(kept):
+    """The package moves a file it does not own into src/, which it owns."""
+    own_all_of_src(kept)
+    write(os.path.join(kept.repo, "auth", "login.py"), "one = 1\ntwo = 2\nthree = 3\n")
+    commit_all(kept.repo, "auth")
+    git(kept.repo, "checkout", "-q", "pkg/T1")
+    git(kept.repo, "merge", "-q", "--no-edit", "main")
+    git(kept.repo, "checkout", "-q", "main")
+    kept.on_branch(files=[("src/login.py", "one = 1\ntwo = 2\nthree = 3\n")], delete=["auth/login.py"])
+
+
+def test_a_file_moved_out_of_a_folder_that_is_not_owned_is_refused(kept):
+    moved_out_of_auth(kept)
+    set_list(kept.repo, listing())
+    assert "FAIL owned: outside contract: auth/login.py\n" in kept.run_check().stdout
+
+
+def test_a_file_moved_out_of_a_listed_path_raises_the_route(kept):
+    moved_out_of_auth(kept)
+    set_list(kept.repo, touching((["auth/"], "raise high-risk")))
+    kept.run_check()
+    assert checks_record.load(kept.repo, "T1")["raised"]["why"] == ["touches: auth/login.py"]
+
+
+@pytest.mark.parametrize("name", ["café.py", "a b.py", 'quo"te.py'])
+def test_a_file_name_git_would_quote_is_checked_like_any_other(kept, name):
+    own_all_of_src(kept)
+    set_list(kept.repo, listing())
+    kept.on_branch(files=[(f"src/{name}", "x = 1\n")])
+    assert "ok owned:" in kept.run_check().stdout
+    kept.on_branch(files=[(f"src/{name}", AWS_KEY), (f"src/tests/{name}", "def test_x():\n    self.skipTest('x')\n")])
+    out = kept.run_check().stdout
+    assert f"FAIL secrets: possible secret at src/{name}:1\n" in out
+    assert "FAIL tests-kept:" in out and f"src/tests/{name}" in out
+
+
+def test_the_highest_route_wins_in_any_order(kept):
+    rules = [(["src/"], "raise medium-risk"), (["src/a.py"], "raise high-risk")]
+    for order in (rules, rules[::-1]):
+        set_list(kept.repo, touching(*order))
+        kept.run_check()
+        assert checks_record.load(kept.repo, "T1")["raised"]["route"] == "high-risk"
+        os.remove(checks_record.path(kept.repo, "T1"))
+
+
+def test_a_raise_stays_when_a_later_commit_has_no_finding(kept):
+    set_list(kept.repo, touching((["src/"], "raise high-risk")))
+    kept.run_check()
+    set_list(kept.repo, touching((["src/"], "raise medium-risk")))
+    kept.run_check()
+    set_list(kept.repo, "checks: []\n")
+    kept.run_check()
+    assert checks_record.load(kept.repo, "T1")["raised"]["route"] == "high-risk"
+
+
+def test_a_refused_change_raises_nothing_yet(kept):
+    FAULTS["owned"](kept)
+    set_list(kept.repo, listing() + "  - use: touches\n    paths: [src/]\n    then: raise medium-risk\n")
+    res = kept.assert_fail("owned")
+    assert "raise medium-risk by touches: src/a.py" in res.stdout
+    assert checks_record.load(kept.repo, "T1") == {}
+
+
+def test_this_repository_keeps_the_shipped_checks_and_names_its_sensitive_paths():
+    root = os.path.join(HELPERS_DIR, "..", "..")
+    listed = change_checks.load(root)
+    assert [e for e in listed if e.name != "touches"] == change_checks.default_list()
+    with open(os.path.join(root, change_checks.LIST_RELATIVE), encoding="utf-8") as fh:
+        rules = [e for e in yaml.safe_load(fh)["checks"] if e.get("use") == "touches"]
+    paths = [p for rule in rules for p in rule["paths"]]
+    assert paths and all(os.path.exists(os.path.join(root, p)) for p in paths), paths

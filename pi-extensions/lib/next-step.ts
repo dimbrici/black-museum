@@ -91,8 +91,10 @@ function openLane(facts: PackageFacts): Step | null {
   return null;
 }
 
-function planCheck({ route, planChecked, readback }: PackageFacts): Step | null {
+function planCheck({ route, planChecked, readback, implementation: lane, handoffReady, fixCycles }: PackageFacts): Step | null {
   if (route !== "high-risk" || planChecked) return null;
+  // A check on the finished code can raise the route. A plan is only worth checking before there is code.
+  if (lane.state === "reported" || handoffReady || fixCycles > 0) return null;
   if (readback.state !== "reported") return { do: "start", work: "readback" };
   if (readback.outcome === "match") return { do: "record_plan_check" };
   if (readback.outcome === "mismatch") return decide("the read-back does not match the plan; a corrected contract is a new package");

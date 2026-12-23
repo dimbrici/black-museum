@@ -209,7 +209,7 @@ def w(tmp_path):
     os.makedirs(w.skills)
     os.makedirs(w.bin)
 
-    for helper in ("start-agent.sh", "routing_lookup.py", "resolve_skills.py", "check_family.py", "package_file.py"):
+    for helper in ("start-agent.sh", "routing_lookup.py", "resolve_skills.py", "check_family.py", "package_file.py", "choose_route.py", "checks_record.py"):
         src = os.path.join(HELPERS_DIR, helper)
         dst = os.path.join(w.roles, helper)
         with open(src, encoding="utf-8") as fh:

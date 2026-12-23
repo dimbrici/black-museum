@@ -29,7 +29,8 @@ Checks:
 These ask whether the work is finished, and always run. The checks on the change itself (owned
 paths, secrets, weakened tests, ...) come from the editable list, .planning/orch/roles/checks.yaml:
 change_checks.py describes the list and each check. Checks the list leaves out are named in a
-"note checks off" line. A mistake in the list, or a refusing check that cannot run, is exit 2.
+"note checks off" line. A finding of a check that may raise prints "raise <route> by <name>: <detail>".
+On "ready" the raise is saved (choose_route.py). A mistake in the list, or a refusing check that cannot run, is exit 2.
 """
 
 import json
@@ -41,6 +42,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import change_checks
 import checks_record
+import choose_route
 import package_file
 
 USAGE = "usage: check_report.py <repo> <ID> [--re-review] [--no-agent] [--own]"
@@ -144,6 +146,14 @@ def print_results(results):
     return sum(not ok for _, (ok, _) in results)
 
 
+def print_found(found):
+    """Print what the deciding checks found; returns how many of them refuse."""
+    for f in found:
+        said = "ok" if f.ok else "FAIL" if f.then == "refuse" else f"{f.then} by"
+        print(f"{said} {f.name}: {f.detail}")
+    return sum(not f.ok and f.then == "refuse" for f in found)
+
+
 def print_off(listed):
     off = change_checks.switched_off(listed)
     if off:
@@ -200,18 +210,23 @@ def main_handoff(pkg, repo, listed, flags):
     if "--re-review" in flags:
         results.append(("re-review", check_re_review(report_text)))
     change = change_checks.Change(pkg, repo, report_text, own="--own" in flags)
-    results += change_checks.refusals(listed, change)
+    found = change_checks.deciding(listed, change)
 
     print_off(listed)
-    failed = print_results(results)
+    failed = print_results(results) + print_found(found)
     if failed:
         print(f"check_report: not ready ({failed} failed)")
         return 1
     # Notes first: if they are cut off, no handoff record is left behind for the merge to trust.
     notes = change_checks.notes(listed, change)
     head = checks_record.branch_head(repo, pkg["branch"])
+    route, why = change_checks.raised(found)
     if head:
-        checks_record.record(repo, pkg["id"], "handoff", commit=head)
+        if route:
+            choose_route.raise_to(repo, pkg, route, why, head)
+        for_reviewer = [f"{f.name}: {f.detail}" for f in found if not f.ok]
+        for_reviewer += [f"{name}: {detail}" for name, detail in notes]
+        checks_record.record(repo, pkg["id"], "handoff", commit=head, notes=for_reviewer)
     print_notes(notes)
     print("check_report: ready")
     return 0

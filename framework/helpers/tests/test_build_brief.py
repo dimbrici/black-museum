@@ -696,3 +696,43 @@ def test_without_a_saved_request_the_brief_has_no_such_section(env):
 def test_an_unreadable_request_stops_the_brief(env):
     write(os.path.join(env.repo, ".planning", "ledger", "T1.request.json"), "{")
     env.refused("implementation", expect="T1.request.json")
+
+
+# ---- what the checks on the finished change found ----
+
+
+def raise_to(env, route):
+    checks_record.record(env.repo, "T1", "raised", route=route, why=["touches: src/a.py"], commit="c1")
+    checks_record.record(env.repo, "T1", "handoff", commit="c1", notes=["touches: src/a.py", "metrics: none"])
+
+
+def test_a_raised_low_risk_package_gets_a_reviewer_who_sees_why(env):
+    raise_to(env, "medium-risk")
+    text, info = env.ok("reviewer", report=os.path.join(env.tmp, "T1-review.md"))
+    assert info["route"] == "medium-risk"
+    assert "Route: medium-risk (raised from low-risk by touches: src/a.py)\n" in text
+    assert "## What the checks noted\n- touches: src/a.py\n- metrics: none\n" in text
+    assert "CHECKED T1" in text and "FULL review" not in text
+
+
+def test_a_raise_to_high_risk_gets_the_full_review(env):
+    raise_to(env, "high-risk")
+    text, _ = env.ok("reviewer", report=os.path.join(env.tmp, "T1-review.md"))
+    assert "FULL review" in text
+
+
+def test_a_fix_after_a_raise_to_high_risk_needs_no_plan_check(env):
+    raise_to(env, "high-risk")
+    env.ok("implementation", "--fix", "1", "--findings", env.findings)
+
+
+@pytest.mark.parametrize(
+    "listed, why",
+    [
+        ("checks: [{use: ownd, then: refuse}]\n", "checks.yaml: entry 1: no built-in check 'ownd'"),
+        ("checks: [{run: no-such-program, then: refuse}]\n", "runs a program that is not there: no-such-program"),
+    ],
+)
+def test_a_list_that_cannot_work_stops_before_coding(env, listed, why):
+    write(os.path.join(env.repo, ".planning", "orch", "roles", "checks.yaml"), listed)
+    env.refused("implementation", expect=why)

@@ -129,7 +129,10 @@ def hand_in(repo, pkg, shown):
     if not folder(repo, pkg):
         raise CannotRun(f"{pkg['id']} has no worktree yet")
     head = commit(repo, pkg)
-    files = must(repo, "diff", "--name-only", f"{pkg['base']}...{pkg['branch']}").splitlines()
+    delta = package_file.changed(repo, pkg["base"], pkg["branch"])
+    if delta is None:
+        raise CannotRun(f"cannot compare {pkg['base']} with {pkg['branch']}")
+    files = [f"{path} (deleted)" if status == "D" else path for status, path in delta]
     if not files:
         raise Refuse(f"nothing has changed in {folder(repo, pkg)}; edits made elsewhere do not count")
     report = os.path.join(repo, pkg["report"])

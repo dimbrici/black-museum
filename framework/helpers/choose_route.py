@@ -9,6 +9,10 @@ medium-risk; risk LOW -> low-risk. Shape metrics (check_metrics.py) are recorded
 read here: they measure shape, not correctness, so they do not move a package.
 Size no longer picks the route: models.yaml is still read, but its `size` is ignored. A
 package `route` can only raise the computed route.
+
+choose() is the route the package starts on. A check on the finished change can raise it
+(change_checks.py): raise_to() saves that in the check record, and current() is the route in force.
+A raise stays for good, also when a later commit no longer has the finding.
 """
 
 import os
@@ -17,6 +21,7 @@ import sys
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import checks_record
 import package_file
 
 USAGE = "usage: choose_route.py <models.yaml> <repo> <ID>"
@@ -60,6 +65,29 @@ def choose(pkg):
     )
 
 
+def raise_to(repo, pkg, route, why, commit):
+    """Save that a check asked for `route`. An earlier raise to the same or a higher route stays."""
+    earlier = checks_record.load(repo, pkg["id"]).get("raised")
+    if earlier and ROUTES.index(earlier["route"]) >= ROUTES.index(route):
+        return
+    checks_record.record(repo, pkg["id"], "raised", route=route, why=why, commit=commit)
+
+
+def current(repo, pkg):
+    """(route, reason) the package is on now: where it started, or higher when a check raised it."""
+    route, reason = choose(pkg)
+    raised = checks_record.load(repo, pkg["id"]).get("raised")
+    if not raised or ROUTES.index(raised["route"]) <= ROUTES.index(route):
+        return route, reason
+    return raised["route"], f"raised from {route} by {'; '.join(raised['why'])}"
+
+
+def needs_full_review(repo, pkg):
+    """HIGH risk, or a check found something that calls for the high-risk route."""
+    raised = checks_record.load(repo, pkg["id"]).get("raised")
+    return pkg["risk"] == "HIGH" or bool(raised) and raised["route"] == "high-risk"
+
+
 def main(argv):
     if len(argv) != 3:
         sys.stderr.write(USAGE + "\n")
@@ -68,7 +96,7 @@ def main(argv):
     try:
         load_models(models)
         pkg = package_file.load(package_file.find(repo, pkg_id))
-        route, reason = choose(pkg)
+        route, reason = current(repo, pkg)
     except package_file.PackageError as exc:
         for p in exc.problems:
             sys.stderr.write(f"choose_route: {p}\n")
