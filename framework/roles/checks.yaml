@@ -3,8 +3,20 @@
 #
 #   Turn a check off:               delete its two lines.
 #   Change what a finding leads to: set `then` to
-#     refuse   the change goes back until the finding is gone
-#     note     the finding is printed, and the work goes on
+#     refuse              the change goes back until the finding is gone
+#     raise medium-risk   the change goes on, but a fresh reviewer must pass it first
+#     raise high-risk     the same, with the full review by another model family
+#     note                the finding is printed, and the work goes on
+#   Name the paths where a mistake costs most, so that touching them brings in a reviewer:
+#     - use: touches
+#       paths: [.github/workflows/, src/auth/]
+#       then: raise medium-risk
+#   Add a check of your own, in any language. Keep its files in .planning/checks/:
+#     - run: python3 .planning/checks/migrations.py
+#       then: note
+#     It runs in a copy of the finished code and gets the change as JSON on stdin (package, repo,
+#     base, head, files, package_file, report). Exit 0: nothing found. Exit 1: findings, one per
+#     printed line. Anything else: it could not run, which stops the package unless it only notes.
 #
 # The order makes no difference. The merge has its own rules and does not read this file: it
 # still refuses files outside the promised paths and still runs the package's commands.

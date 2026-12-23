@@ -3,8 +3,8 @@
 
     check_family.py <models.yaml> <repo> <ID>
 
-A HIGH-risk package needs a reviewer from a different model family than the
-executor. Each of the `implementation` and `reviewer` routes in models.yaml
+A HIGH-risk package, or one that a check raised to the high-risk route, needs a
+reviewer from a different model family than the executor. Each of the `implementation` and `reviewer` routes in models.yaml
 carries a `family` string. Other risks may share a family.
 
 Exit 0 ok, 3 refused, 2 usage or package error.
@@ -16,6 +16,7 @@ import sys
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import choose_route
 import package_file
 
 USAGE = "usage: check_family.py <models.yaml> <repo> <ID>"
@@ -41,7 +42,7 @@ def main(argv):
             sys.stderr.write(f"check_family: {p}\n")
         return 2
     risk = pkg.get("risk")
-    if risk != "HIGH":
+    if not choose_route.needs_full_review(repo, pkg):
         print(f"check_family: ok (risk {risk}, same family allowed)")
         return 0
     try:

@@ -116,3 +116,36 @@ def test_bad_models_exit_2(cli):
 def test_unknown_package_and_usage(cli):
     assert run_script("choose_route.py", cli.models, cli.repo, "NOPE").returncode == 2
     assert run_script("choose_route.py", cli.models).returncode == 2
+
+
+# ---- raised by a check on the finished change ----
+
+
+def raise_to(repo, route, risk="LOW", why="touches: a"):
+    choose_route.raise_to(repo, pkg(risk), route, [why], "c1")
+
+
+def test_nothing_raised_is_the_starting_route(repo):
+    assert choose_route.current(repo, pkg("MEDIUM")) == ("medium-risk", "risk tier MEDIUM")
+
+
+def test_a_raise_moves_the_route_up(repo):
+    raise_to(repo, "medium-risk")
+    assert choose_route.current(repo, pkg()) == ("medium-risk", "raised from low-risk by touches: a")
+
+
+def test_a_raise_never_lowers_the_route(repo):
+    raise_to(repo, "medium-risk")
+    assert choose_route.current(repo, pkg("HIGH")) == ("high-risk", "risk tier HIGH")
+    raise_to(repo, "high-risk")
+    raise_to(repo, "medium-risk", why="later")
+    assert choose_route.current(repo, pkg())[0] == "high-risk"
+
+
+def test_the_full_review_is_for_high_risk_and_for_a_raise_to_it(repo):
+    assert choose_route.needs_full_review(repo, pkg("HIGH"))
+    assert not choose_route.needs_full_review(repo, pkg(plan="p.md"))
+    raise_to(repo, "medium-risk")
+    assert not choose_route.needs_full_review(repo, pkg())
+    raise_to(repo, "high-risk")
+    assert choose_route.needs_full_review(repo, pkg(plan="p.md"))

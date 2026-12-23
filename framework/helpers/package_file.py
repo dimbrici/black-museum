@@ -26,11 +26,14 @@ owns(owned_paths, relpath): an entry ending in "/" is a directory prefix; an
 entry with "**" matches across directories; otherwise a glob on the whole path
 where "*" and "?" never cross "/".
 
+changed(repo, base, branch): the files a branch changed; a moved file counts under both names.
+
 spec_refs(pkg): list of (path, heading or None) from specs; [] for specs_none.
 """
 
 import os
 import re
+import subprocess
 import sys
 
 import yaml
@@ -224,6 +227,17 @@ def owns(owned_paths, relpath):
         elif _glob_regex(entry).match(relpath):
             return True
     return False
+
+
+def changed(repo, base, branch):
+    """[(status letter, path)] for base...branch, or None when git cannot tell. `--no-renames` gives
+    a moved file as one deleted and one added; `-z` gives names as they are, not quoted."""
+    cmd = ["git", "-C", repo, "diff", "--name-status", "--no-renames", "-z", f"{base}...{branch}"]
+    res = subprocess.run(cmd, capture_output=True, check=False)
+    if res.returncode != 0:
+        return None
+    fields = res.stdout.decode("utf-8", errors="replace").split("\0")
+    return [(status[:1], path) for status, path in zip(fields[::2], fields[1::2])]
 
 
 def main(argv):

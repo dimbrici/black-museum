@@ -2,17 +2,24 @@
 """The checks on a finished change, and the list that says which ones run.
 
 The list is .planning/orch/roles/checks.yaml. It is seeded once from framework/roles/checks.yaml
-and is then the human's to edit: delete a line to turn a check off, change its `then` to change
-what a finding leads to. The guard refuses edits to it by agents, and it is read from the main
-tree, so a branch cannot loosen the checks that judge it. Without the file every check is on.
+and is then the human's to edit. The guard refuses edits to it by agents, and it is read from the
+main tree, so a branch cannot loosen the checks that judge it. Without the file every built-in
+check is on.
 
     checks:
-      - use: owned        # a check named below
-        then: refuse      # refuse: the change is not ready; note: the finding is only printed
+      - use: owned                                 # a check named below
+        then: refuse
+      - use: touches                               # the paths where a mistake costs most
+        paths: [.github/workflows/, src/auth/]
+        then: raise medium-risk
+      - run: python3 .planning/checks/sql.py       # the human's own command
+        then: note
 
-A check reports what it found and never decides what that leads to; no check reads another's
-result, so their order does not matter. The checks marked `refuse` all run, even after one
-fails. Those marked `note` run only when nothing was refused, because a refused change comes back.
+`then` is what a finding leads to. refuse: the change is not ready. raise <route>: the package goes
+on, on at least that route. note: the finding is only printed. A check reports what it found and
+never decides what that leads to; no check reads another's result, so their order does not matter.
+The checks that refuse or raise all run, even after one fails. Those marked `note` run only when
+nothing was refused, because a refused change comes back.
 
   claims    every contract id appears in the report as a whole word
   specs     specs_none is ok. Otherwise each spec ref's file exists in the repo,
@@ -40,12 +47,23 @@ fails. Those marked `note` run only when nothing was refused, because a refused 
             staged tree. A worker's battery runs at the merge.
   metrics   check_metrics.py records the CRAP and duplication deltas; a finding is new CRAP
             above 10 or new duplication. Shape, not correctness, so it ships as a note.
+  touches   (listed with `paths`, any number of times) finds every changed file under those
+            paths: a folder, a file, or a glob as in owned_paths
+
+A `run` command is run with bash in a copy of the finished code, without its Git history, and gets
+one JSON object on stdin: package, repo (the main folder), base and head (commits), files (changed,
+deleted ones included), package_file, and report (null for a staged change). Exit 0 means nothing
+found, 1 means findings, one per line of output, and anything else means it could not run. The
+command's own files belong in .planning/checks/: the copy gets the main tree's version of that
+folder, never the branch's.
 
 claims and specs read the worker's report, so they do not run on a staged change.
 """
 
+import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -60,7 +78,10 @@ import check_metrics
 import package_file
 
 LIST_RELATIVE = os.path.join(".planning", "orch", "roles", "checks.yaml")
-OUTCOMES = ("refuse", "note")
+SCRIPTS_RELATIVE = os.path.join(".planning", "checks")
+RAISES = {f"raise {route}": route for route in package_file.ROUTES[1:]}
+OUTCOMES = ("refuse", *RAISES, "note")
+MAX_FINDINGS = 10
 SECRET_LINE = [
     re.compile(p)
     for p in (
@@ -144,10 +165,8 @@ def check_specs(pkg, repo, report_text):
 
 
 def delta_files(pkg, repo):
-    res = git(repo, "diff", "--name-only", f"{pkg['base']}...{pkg['branch']}")
-    if res.returncode != 0:
-        return None
-    return [line for line in res.stdout.splitlines() if line]
+    rows = package_file.changed(repo, pkg["base"], pkg["branch"])
+    return None if rows is None else [path for _, path in rows]
 
 
 TEST_NAME_RE = re.compile(r"(^test_.*\.py|_test\.py|_test\.go|\.test\.[^/]*|\.spec\.[^/]*)\Z")
@@ -165,15 +184,25 @@ def is_test_path(path):
     return bool(TEST_NAME_RE.search(parts[-1])) or any(d in TEST_DIRS for d in parts[:-1])
 
 
+def _header_path(line):
+    """The path in a "--- a/x" or "+++ b/x" line of a diff, None for /dev/null. Git ends a name
+    that holds a space with a tab, and writes one with other special characters as "b/caf\\303\\251"."""
+    name = line[4:].rstrip("\t")
+    if name.startswith('"'):
+        raw = name[1:-1].encode("latin-1", "backslashreplace").decode("unicode_escape")
+        name = raw.encode("latin-1", "replace").decode("utf-8", errors="replace")
+    return name[2:] if name.startswith(("a/", "b/")) else None
+
+
 def _diff_lines(pkg, repo):
     """Yield (path, lineno, sign, text) for each added or removed line."""
-    diff = git(repo, "diff", "-U0", "--no-color", "--no-renames", f"{pkg['base']}...{pkg['branch']}")
+    diff = git(repo, "-c", "core.quotePath=true", "diff", "-U0", "--no-color", "--no-renames", f"{pkg['base']}...{pkg['branch']}")
     if diff.returncode != 0:
         return None
     out, cur, old, new = [], None, 0, 0
     for line in diff.stdout.splitlines():
-        if line.startswith(("+++ b/", "--- a/")):
-            cur = line[6:]
+        if line.startswith(("+++ ", "--- ")) and _header_path(line):
+            cur = _header_path(line)
         elif line.startswith("@@"):
             m = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", line)
             old, new = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
@@ -186,20 +215,8 @@ def _diff_lines(pkg, repo):
     return out
 
 
-def _name_status(pkg, repo):
-    res = git(repo, "diff", "--name-status", "--no-renames", f"{pkg['base']}...{pkg['branch']}")
-    if res.returncode != 0:
-        return None
-    rows = []
-    for line in res.stdout.splitlines():
-        status, _, path = line.partition("\t")
-        if path:
-            rows.append((status[:1], path))
-    return rows
-
-
 def check_tests_kept(pkg, repo):
-    rows = _name_status(pkg, repo)
+    rows = package_file.changed(repo, pkg["base"], pkg["branch"])
     lines = _diff_lines(pkg, repo)
     if rows is None or lines is None:
         return False, f"cannot diff {pkg['base']}...{pkg['branch']}"
@@ -258,7 +275,7 @@ def _regression_row(pkg, repo, row, tests):
 
 
 def check_regression(pkg, repo):
-    rows = _name_status(pkg, repo)
+    rows = package_file.changed(repo, pkg["base"], pkg["branch"])
     if rows is None:
         return False, f"cannot diff {pkg['base']}...{pkg['branch']}"
     tests = [p for st, p in rows if st in ("A", "M") and is_test_path(p)]
@@ -292,11 +309,11 @@ def check_secrets(pkg, repo):
     if files is None:
         return False, f"cannot diff {pkg['base']}...{pkg['branch']}"
     hits = [f"{f} (secret file name)" for f in files if is_secret_path(f)]
-    diff = git(repo, "diff", "-U0", "--no-color", f"{pkg['base']}...{pkg['branch']}")
+    diff = git(repo, "-c", "core.quotePath=true", "diff", "-U0", "--no-color", f"{pkg['base']}...{pkg['branch']}")
     cur, lineno = None, 0
     for line in diff.stdout.splitlines():
         if line.startswith("+++ "):
-            cur = line[6:] if line.startswith("+++ b/") else None
+            cur = _header_path(line)
         elif line.startswith("@@"):
             m = re.search(r"\+(\d+)", line)
             lineno = int(m.group(1)) if m else 0
@@ -368,12 +385,96 @@ BUILT_IN = {
 }
 
 
+# One line of the list. `name` is what a report calls it; `check` is what it runs.
+Entry = namedtuple("Entry", "name then check command", defaults=(None,))
+
+# What one check found, and the outcome its entry gives a finding.
+Finding = namedtuple("Finding", "name ok detail then")
+
+
+def touches(paths):
+    folders = tuple(p.rstrip("/") + "/" for p in paths)
+
+    def run(change):
+        files = delta_files(change.pkg, change.repo)
+        if files is None:
+            raise CannotRun(f"cannot diff {change.pkg['base']}...{change.pkg['branch']}")
+        hits = [f for f in files if f.startswith(folders) or package_file.owns(paths, f)]
+        return not hits, _listed(hits) if hits else "none of these paths changed"
+
+    return Check(run, None)
+
+
+def _listed(lines):
+    more = len(lines) - MAX_FINDINGS
+    return "; ".join(lines[:MAX_FINDINGS]) + (f"; and {more} more" if more > 0 else "")
+
+
+def own_command(command):
+    return Check(lambda change: _run_command(command, change), None)
+
+
+def _facts(change):
+    """What a command is told about the change, as the JSON object it reads on stdin."""
+    pkg, repo = change.pkg, change.repo
+    base = git(repo, "merge-base", pkg["base"], pkg["branch"])
+    head = git(repo, "rev-parse", "--verify", "-q", f"{pkg['branch']}^{{commit}}")
+    files = delta_files(pkg, repo)
+    if base.returncode or head.returncode or files is None:
+        raise CannotRun(f"cannot compare {pkg['base']} with {pkg['branch']}")
+    return {
+        "package": pkg["id"],
+        "repo": repo,
+        "base": base.stdout.strip(),
+        "head": head.stdout.strip(),
+        "files": files,
+        "package_file": package_file.find(repo, pkg["id"]),
+        "report": None if change.staged else os.path.normpath(os.path.join(repo, pkg["report"])),
+    }
+
+
+def _run_command(command, change):
+    facts = _facts(change)
+    copy = tempfile.mkdtemp(prefix="check-")
+    try:
+        if not check_baseline.export_tree(change.repo, facts["head"], copy):
+            raise CannotRun(f"cannot export {facts['head']}")
+        _use_main_scripts(change.repo, copy)
+        res = subprocess.run(
+            ["bash", "-c", command], cwd=copy, input=json.dumps(facts), capture_output=True,
+            text=True, errors="replace", check=False, timeout=check_baseline.RUN_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CannotRun(f"no answer after {check_baseline.RUN_TIMEOUT} s") from exc
+    finally:
+        shutil.rmtree(copy, ignore_errors=True)
+    if res.returncode == 0:
+        return True, "nothing found"
+    said = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+    if res.returncode == 1 and said:
+        return False, _listed(said)
+    # A crash in many languages also exits 1, but prints no finding: that is not an answer.
+    errors = [line.strip() for line in res.stderr.splitlines() if line.strip()]
+    raise CannotRun(f"exits {res.returncode}" + (" and prints no finding" if res.returncode == 1 else "")
+                    + (f": {errors[-1]}" if errors else ""))
+
+
+def _use_main_scripts(repo, copy):
+    """Put the main tree's scripts in the copy, in place of any the branch brought along."""
+    ours, theirs = os.path.join(repo, SCRIPTS_RELATIVE), os.path.join(copy, SCRIPTS_RELATIVE)
+    if os.path.islink(theirs) or os.path.isfile(theirs):
+        os.remove(theirs)
+    shutil.rmtree(theirs, ignore_errors=True)
+    if os.path.isdir(ours):
+        shutil.copytree(ours, theirs)
+
+
 def default_list():
-    return [(name, check.then) for name, check in BUILT_IN.items()]
+    return [Entry(name, check.then, check) for name, check in BUILT_IN.items()]
 
 
 def parse(text):
-    """The list as [(name, then)]; ListError names the first mistake."""
+    """The list as entries; ListError names the first mistake."""
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
@@ -381,22 +482,59 @@ def parse(text):
     if not isinstance(data, dict) or set(data) != {"checks"} or not isinstance(data["checks"], list):
         raise ListError("must hold `checks:` with a list, and nothing else")
     listed = []
-    for number, entry in enumerate(data["checks"], 1):
-        if not isinstance(entry, dict) or set(entry) != {"use", "then"}:
-            raise ListError(f"entry {number} must be a mapping with `use` and `then`, and nothing else")
-        name, then = entry["use"], entry["then"]
-        if not isinstance(name, str) or name not in BUILT_IN:
-            raise ListError(f"entry {number}: no built-in check {name!r} (there are {', '.join(BUILT_IN)})")
-        if then not in OUTCOMES:
-            raise ListError(f"entry {number}: `then` must be {' or '.join(OUTCOMES)}, got {then!r}")
-        if name in dict(listed):
-            raise ListError(f"entry {number}: {name!r} is listed twice")
-        listed.append((name, then))
+    for number, item in enumerate(data["checks"], 1):
+        try:
+            entry = _entry(item)
+            # touches may repeat, because each set of paths can lead to another route.
+            if entry.name != "touches" and entry.name in [e.name for e in listed]:
+                raise ListError(f"{entry.name!r} is listed twice")
+        except ListError as exc:
+            raise ListError(f"entry {number}: {exc}") from exc
+        listed.append(entry)
     return listed
 
 
+def _entry(item):
+    keys = set(item) if isinstance(item, dict) else set()
+    if keys == {"use", "paths", "then"} and item["use"] == "touches":
+        name, check, command = "touches", touches(_paths(item["paths"])), None
+    elif keys == {"run", "then"}:
+        name = command = _command(item["run"])
+        check = own_command(command)
+    elif keys == {"use", "then"}:
+        name, command = item["use"], None
+        if name == "touches":
+            raise ListError("touches needs `paths`")
+        if not isinstance(name, str) or name not in BUILT_IN:
+            raise ListError(f"no built-in check {name!r} (there are {', '.join([*BUILT_IN, 'touches'])})")
+        check = BUILT_IN[name]
+    else:
+        raise ListError("must hold `use` or `run`, and `then` (and `paths` for touches), and nothing else")
+    if item["then"] not in OUTCOMES:
+        raise ListError(f"`then` must be one of {', '.join(OUTCOMES)}, got {item['then']!r}")
+    return Entry(name, item["then"], check, command)
+
+
+def _paths(value):
+    """Paths that could never match a changed file are a mistake, not a rule that finds nothing."""
+    if not isinstance(value, list) or not value:
+        raise ListError("`paths` must be a list with at least one path")
+    for path in value:
+        if not isinstance(path, str) or not path.strip("/") or path != path.strip():
+            raise ListError(f"`paths` holds {path!r}, which is not a path")
+        if path.startswith("/") or {".", ".."} & set(path.split("/")):
+            raise ListError(f"`paths` holds {path!r}; write it relative to the repository, without . or ..")
+    return value
+
+
+def _command(value):
+    if not isinstance(value, str) or not value.strip() or len(value.strip().splitlines()) > 1:
+        raise ListError("`run` must be a command on one line")
+    return value.strip()
+
+
 def load(repo):
-    """The repo's list, or every check with its shipped outcome when it has no file."""
+    """The repo's list, or every built-in check with its shipped outcome when it has no file."""
     try:
         with open(os.path.join(repo, LIST_RELATIVE), encoding="utf-8") as fh:
             text = fh.read()
@@ -408,30 +546,63 @@ def load(repo):
 
 
 def switched_off(listed):
-    return [name for name in BUILT_IN if name not in dict(listed)]
+    names = [entry.name for entry in listed]
+    return [name for name in BUILT_IN if name not in names]
 
 
-def _applying(listed, outcome, change):
-    return [(name, BUILT_IN[name]) for name, then in listed if then == outcome and BUILT_IN[name].applies(change)]
+def missing_programs(listed, repo):
+    """Listed commands whose program is not there, so that this shows before anyone codes. A
+    noting check is left out: when it cannot run, that is only a note."""
+    return [e.name for e in listed if e.command and e.then != "note" and not _is_there(e.command, repo)]
 
 
-def refusals(listed, change):
-    """[(name, (ok, detail))] of the refusing checks. CannotRun carries the check's name."""
+def _is_there(command, repo):
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    for word in words:
+        if word.startswith(SCRIPTS_RELATIVE + "/") and not os.path.exists(os.path.join(repo, word)):
+            return False
+    program = next((w for w in words if not re.match(r"[A-Za-z_]\w*=", w)), "")
+    if re.search(r"[^\w./+-]", program):
+        return True  # shell syntax, such as a subshell: only running it can tell
+    if "/" in program:
+        return os.path.exists(os.path.join(repo, program))
+    found = subprocess.run(["bash", "-c", 'command -v -- "$1"', "bash", program], capture_output=True, check=False)
+    return found.returncode == 0
+
+
+def deciding(listed, change):
+    """What the checks that refuse or raise found. CannotRun carries the check's name."""
     results = []
-    for name, check in _applying(listed, "refuse", change):
+    for entry in listed:
+        if entry.then == "note" or not entry.check.applies(change):
+            continue
         try:
-            results.append((name, check.run(change)))
+            results.append(Finding(entry.name, *entry.check.run(change), entry.then))
         except CannotRun as exc:
-            raise CannotRun(f"check '{name}' could not run: {exc}") from exc
+            raise CannotRun(f"check '{entry.name}' could not run: {exc}") from exc
     return results
+
+
+def raised(findings):
+    """(route, reasons) of the highest route the findings ask for, or (None, [])."""
+    asked = [(RAISES[f.then], f) for f in findings if not f.ok and f.then in RAISES]
+    if not asked:
+        return None, []
+    route = max((r for r, _ in asked), key=package_file.ROUTES.index)
+    return route, [f"{f.name}: {f.detail}" for r, f in asked if r == route]
 
 
 def notes(listed, change):
     """[(name, detail)] of the noting checks; one that cannot run is a note too."""
     found = []
-    for name, check in _applying(listed, "note", change):
+    for entry in listed:
+        if entry.then != "note" or not entry.check.applies(change):
+            continue
         try:
-            found.append((name, check.run(change)[1]))
+            found.append((entry.name, entry.check.run(change)[1]))
         except CannotRun as exc:
-            found.append((name, str(exc)))
+            found.append((entry.name, f"could not run: {exc}" if entry.command else str(exc)))
     return found

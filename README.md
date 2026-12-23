@@ -24,7 +24,7 @@ One-off use without installing globally:
 npx -y https://github.com/dimbrici/black-museum/releases/latest/download/bm.tgz init
 ```
 
-After `bm init`, edit `.planning/orch/roles/models.yaml` with your provider/model assignments (keeping `implementation` and `reviewer` on different model families). `checks.yaml` beside it lists the checks that run on a finished change; delete a line to turn one off. For version pinning, what the install sets up, and troubleshooting, see [docs/installation.md](docs/installation.md).
+After `bm init`, edit `.planning/orch/roles/models.yaml` with your provider/model assignments (keeping `implementation` and `reviewer` on different model families). `checks.yaml` beside it lists the checks that run on a finished change; delete a line to turn one off, or add your own. For version pinning, what the install sets up, and troubleshooting, see [docs/installation.md](docs/installation.md).
 
 ## How it fits together
 

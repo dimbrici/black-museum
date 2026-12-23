@@ -174,7 +174,7 @@ def test_ready_records_the_branch_head(env):
     head = git(env.repo, "rev-parse", "pkg/T1").stdout.strip()
     with open(os.path.join(env.repo, ".planning", "ledger", "T1.checks.json")) as fh:
         record = json.load(fh)
-    assert record["handoff"] == {"commit": head}
+    assert record["handoff"] == {"commit": head, "notes": ["metrics: no new CRAP above 10, no new duplication"]}
     assert record["metrics"]["result"] == "MEASURED"
 
 

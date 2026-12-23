@@ -96,7 +96,7 @@ def ledger_state_and_auth(repo, pkg):
 def route_of(repo, pkg):
     models = os.path.join(repo, ".planning", "orch", "roles", "models.yaml")
     choose_route.load_models(models)
-    return choose_route.choose(pkg)
+    return choose_route.current(repo, pkg)
 
 
 def missing_check(repo, pkg, head):
@@ -217,10 +217,10 @@ def main(argv):
 
     if git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}").returncode != 0:
         fail(3, f"branch {branch} does not exist")
-    diff = git(repo, "diff", "--name-only", f"{base}...{branch}")
-    if diff.returncode != 0:
+    changed = package_file.changed(repo, base, branch)
+    if changed is None:
         fail(3, f"cannot diff {base}...{branch}")
-    files = [l for l in diff.stdout.splitlines() if l]
+    files = [path for _, path in changed]
     protected = pkg.get("protected_paths") or []
     bad = [f for f in files if not package_file.owns(pkg["owned_paths"], f) or package_file.owns(protected, f)]
     if bad:
