@@ -11,7 +11,8 @@ file is hashed. The package's report path is left out.
 
 compare: exit 0 and "review_snapshot: unchanged (<n> files)", or exit 1 with
 one line per difference (HEAD moved, status changed, changed: / added: /
-removed: <path>). Exit 2 for usage, package or snapshot file errors.
+removed: <path>). When the package has its own worktree, merges of other packages into the
+main tree (merge_package.py commits) are not differences. Exit 2 for usage, package or snapshot file errors.
 """
 
 import hashlib
@@ -89,6 +90,32 @@ def snapshot(repo, pkg):
     }
 
 
+def merged_files(root, old_head, new_head):
+    """The files that merge_package.py's merges brought from old_head to new_head, or None when
+    anything else moved HEAD there."""
+    try:
+        git(root, "merge-base", "--is-ancestor", old_head, new_head)
+        commits = git(root, "log", "--first-parent", "--format=%P%x09%s", f"{old_head}..{new_head}").splitlines()
+        names = git(root, "diff", "--name-only", "--no-renames", "-z", old_head, new_head)
+    except SnapshotError:
+        return None
+    for commit in commits:
+        parents, subject = commit.split("\t", 1)
+        if len(parents.split()) != 2 or not subject.startswith("merge("):
+            return None
+    return {n for n in names.split("\0") if n}
+
+
+def without_merges(root, old, new):
+    """Both states of the main tree without what the merges of other packages did to it. A merge
+    needs a clean tree, so an edit to a merged file still shows as a changed status."""
+    merged = merged_files(root, old["head"], new["head"])
+    if merged is None:
+        return old, new
+    kept = [{rel: sha for rel, sha in state["files"].items() if rel not in merged} for state in (old, new)]
+    return {**old, "head": new["head"], "files": kept[0]}, {**new, "files": kept[1]}
+
+
 def _label(roots, root, rel):
     return rel if root == roots[0] else os.path.join(root, rel)
 
@@ -101,6 +128,8 @@ def diff(old, new):
         if a is None:
             problems.append(f"added tree: {root}")
             continue
+        if root == roots[0] and len(roots) > 1 and a["head"] != b["head"]:
+            a, b = without_merges(root, a, b)
         if a["head"] != b["head"]:
             problems.append(f"HEAD moved: {_label(roots, root, '.')} {a['head'][:7]} -> {b['head'][:7]}")
         if a["status"] != b["status"]:

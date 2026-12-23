@@ -543,7 +543,8 @@ Before `orch_run` starts a reviewer, it
 runs `check_family.py`: for a HIGH-risk package it refuses when the `reviewer` and
 `implementation` routes in `models.yaml` share a `family` (or either lacks one). It then runs
 `review_snapshot.py take`, recording `HEAD`, status and the hashes of the owned files (every file
-for HIGH risk) under the relay directory as `<relayTask>.snapshot.json`.
+for HIGH risk) under the relay directory as `<relayTask>.snapshot.json`. When the package has its own worktree,
+merging another package into the main tree meanwhile is not a change.
 
 The reviewer no longer writes its own before-and-after proof.
 
