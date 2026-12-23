@@ -34,7 +34,7 @@ The planner partitions the settled specification (`.planning/specs`, produced by
 
 ## Briefs
 
-Workers do not read this skill. `orch_run` builds each implementation and review brief from the package file and the worker text in `fragments/`: the package fields first, with the human's own messages above the contract, then `fragments/implementation.md` (with `fragments/implementation-fix.md` in a fix cycle) or, by delivery route, `fragments/review-checked.md` (medium risk) or `fragments/review.md` (high risk, with `fragments/review-full.md` for risk tier HIGH). A low-risk package gets no review brief: the build refuses one. Nobody hand-writes a task or review brief, and the build refuses a package with a missing or invalid field. This covers execution-lane briefs only; the Planner brief keeps its template (`templates/plan-brief.md`), and decision-side briefs are unchanged.
+Workers do not read this skill. `orch_run` builds each implementation and review brief from the package file and the worker text in `fragments/`: the package fields first, with the human's own messages above the contract, then `fragments/implementation.md` (with `fragments/implementation-fix.md` in a fix cycle) or, for a review, `fragments/review-cases.md` and by delivery route `fragments/review-checked.md` (medium risk) or `fragments/review.md` (high risk, with `fragments/review-full.md` for risk tier HIGH). A low-risk package gets no review brief: the build refuses one. Nobody hand-writes a task or review brief, and the build refuses a package with a missing or invalid field. This covers execution-lane briefs only; the Planner brief keeps its template (`templates/plan-brief.md`), and decision-side briefs are unchanged.
 
 **Authorship.** When the trigger in `house-rules`, Classify and route holds, the Planner authors the package files, one per package, with the plan report. Otherwise the Orchestrator opens the package itself with `orch_open`, and may still call a Planner when the contract is hard to get right. Short duration or small effort never overrides the trigger.
 
@@ -95,7 +95,7 @@ A worker that stops is done, and code checks what that means: an implementation 
 | Kind | Roles | By stopping | With `orch_report` |
 | --- | --- | --- | --- |
 | `implementation` | Executor (`fragments/implementation.md`) | `ready` | `blocked`, `brief_rejected`, `question` |
-| `review` | Reviewer (`fragments/review.md`, `fragments/review-checked.md`) | – | `pass`, `fail`, `insufficient`, `question` |
+| `review` | Reviewer (`fragments/review-cases.md`, then `review-checked.md` or `review.md`) | – | `pass`, `fail` (with `cases`), `insufficient`, `question` |
 | `readback` | Reviewer (`fragments/readback.md`) | – | `match`, `mismatch`, `insufficient`, `question` |
 | `other` | Planner, Researcher (`check-drift`) | `done` | `blocked`, `question` |
 

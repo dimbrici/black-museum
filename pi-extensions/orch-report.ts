@@ -11,6 +11,10 @@
  * if it stops again the hook records `no_report` with what is missing, so the Orchestrator
  * always hears back. A provider error or an abort is not a stop: the relay reports it.
  *
+ * A review's pass or fail comes with the reviewer's own cases. The tool runs them in a clean copy
+ * of the branch (review_cases.py) and refuses a verdict they do not bear out, while the reviewer
+ * is still there to add or correct one. orch_run runs them again before it records the verdict.
+ *
  * The `orch_report` tool is for what code cannot know: a verdict, a question, a block. It
  * writes the same result file and ends the run (`terminate: true`).
  */
@@ -19,17 +23,38 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { Type } from "typebox";
 
 import {
   OPEN_OUTCOMES,
   TOOL_OUTCOMES,
   checkReport,
+  isVerdict,
   judgeStop,
   readResult,
   reportPathFor,
   writeResult,
 } from "./lib/orch-report.mjs";
+
+const REVIEW_CASES_RELATIVE = ".planning/orch/roles/review_cases.py";
+const REVIEW_CASES_MS = 60 * 60_000;
+
+const CASES = Type.Array(
+  Type.Object({
+    claim: Type.String({ description: "The contract id this case is about, such as C1" }),
+    quote: Type.String({ description: "The sentence it tests, copied exactly from the human's words, the contract or a cited spec section" }),
+    run: Type.Optional(
+      Type.String({
+        description:
+          "Command that exits 0 when the sentence holds. It runs at the root of a clean copy of the branch, with your <report>.cases folder there as review_cases/",
+      }),
+    ),
+    not_tested: Type.Optional(Type.String({ description: "Instead of run: why this cannot be tested" })),
+    at: Type.Optional(Type.String({ description: "With not_tested: the path:line you read instead" })),
+  }),
+  { description: "For pass and fail: your own cases. A pass needs one for every contract id, all passing; a fail needs one that fails" },
+);
 
 function git(cwd: string, args: string[]): string | null {
   try {
@@ -81,6 +106,11 @@ export default function (pi: ExtensionAPI) {
     type: "string",
     default: "",
   });
+  pi.registerFlag("orch-package", {
+    description: "The package an orchestrated reviewer judges",
+    type: "string",
+    default: "",
+  });
   pi.registerFlag("orch-kind", {
     description: "What the orchestrated worker was dispatched to do: implementation, review, readback or other",
     type: "string",
@@ -91,6 +121,13 @@ export default function (pi: ExtensionAPI) {
     const value = pi.getFlag(name);
     return typeof value === "string" ? value.trim() : "";
   };
+
+  /** Throws what the reviewer has to change before its verdict counts. */
+  async function casesAgree(cwd: string, result: object): Promise<void> {
+    const args = [join(cwd, REVIEW_CASES_RELATIVE), cwd, flag("orch-package"), reportPathFor(resultPath), JSON.stringify(result)];
+    const res = await pi.exec("python3", args, { timeout: REVIEW_CASES_MS });
+    if (res.code !== 0) throw new Error(`orch_report refused: your cases do not bear out this verdict.\n${(res.stdout + res.stderr).trim()}`);
+  }
 
   let resultPath = "";
   let kind = "";
@@ -126,10 +163,12 @@ export default function (pi: ExtensionAPI) {
         }),
         reason: Type.Optional(Type.String({ description: "Why (for blocked, brief_rejected or insufficient), or the question itself (for question)" })),
         summary: Type.String({ description: "Two or three sentences for the Orchestrator" }),
+        ...(kind === "review" ? { cases: Type.Optional(CASES) } : {}),
       }),
-      async execute(_id: string, params: any) {
+      async execute(_id: string, params: any, _signal: any, _onUpdate: any, ctx: any) {
         const checked = checkReport(kind, params, { reportExists: reportWrittenAt(resultPath) !== null });
         if (!checked.ok) throw new Error(`orch_report refused: ${checked.problem}`);
+        if (isVerdict(kind, params.outcome)) await casesAgree(ctx.cwd, checked.result);
         writeResult(resultPath, checked.result);
         reported = true;
         return {

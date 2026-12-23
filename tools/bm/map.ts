@@ -58,7 +58,7 @@ export const OWNED_ROOTS: OwnedRoot[] = [
         from: 'framework/roles',
         depth: 'recursive',
       },
-      { from: 'framework/helpers', files: ['start-agent.sh', 'routing_lookup.py', 'resolve_skills.py', 'package_file.py', 'check_report.py', 'change_checks.py', 'check_family.py', 'merge_package.py', 'review_snapshot.py', 'build_brief.py', 'choose_route.py', 'checks_record.py', 'record_review.py', 'open_package.py', 'own_work.py', 'prepare_worktree.py', 'check_plan.py', 'check_baseline.py', 'check_spec_refs.py', 'check_metrics.py'] },
+      { from: 'framework/helpers', files: ['start-agent.sh', 'routing_lookup.py', 'resolve_skills.py', 'package_file.py', 'check_report.py', 'change_checks.py', 'check_family.py', 'merge_package.py', 'review_snapshot.py', 'build_brief.py', 'choose_route.py', 'checks_record.py', 'record_review.py', 'review_cases.py', 'open_package.py', 'own_work.py', 'prepare_worktree.py', 'check_plan.py', 'check_baseline.py', 'check_spec_refs.py', 'check_metrics.py'] },
     ],
   },
   {

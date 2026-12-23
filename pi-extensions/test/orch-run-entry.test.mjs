@@ -131,6 +131,7 @@ function fakeCommand(cmd, args) {
     const model = args[args.indexOf("--model") + 1].split("/")[1];
     writeFileSync(fake("session.jsonl"), JSON.stringify({ model }));
     writeFileSync(agentFile(name), "idle");
+    writeFileSync(fake("last-start"), args.join(" "));
   }
   if (verb === "prompt") {
     writeFileSync(agentFile(name), "working");
@@ -175,10 +176,11 @@ test("a medium-risk package goes from its package file to the merge, one call pe
   const review = await call();
   assert.equal(review.outcome, "started", review.text);
   assert.match(review.text, /dispatched t1_review role=reviewer/);
+  assert.match(readFileSync(fake("last-start"), "utf8"), /--orch-package T1/);
   assert.match(readFileSync(fake("last-prompt"), "utf8"), /> make a work, and print `2\.0s`/);
 
   const reviewFile = join(root, "home", "T1-review1.md");
-  report("t1_review", reviewFile, "OK\n", { kind: "review", outcome: "pass" });
+  report("t1_review", reviewFile, "OK\n", { kind: "review", outcome: "pass", cases: [{ claim: "C1", quote: "make a work", run: "grep -q 'x = 1' src/a.py" }] });
   const waiting = await call();
   assert.equal(waiting.outcome, "needs_approval", waiting.text);
 

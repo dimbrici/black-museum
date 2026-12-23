@@ -32,6 +32,10 @@ def repo(tmp_path):
     return repo
 
 
+def case(command):
+    return {"claim": "C1", "quote": "a works", "run": command}
+
+
 def review(repo, text, result=None):
     review_path = os.path.join(repo, "rev.md")
     write(review_path, text)
@@ -47,14 +51,14 @@ def review(repo, text, result=None):
 
 
 def test_pass_is_recorded_at_the_branch_head(repo):
-    res = review(repo, "all rows ok\nOK\n", {"kind": "review", "outcome": "pass", "summary": "ok"})
+    res = review(repo, "all rows ok\nOK\n", {"kind": "review", "outcome": "pass", "summary": "ok", "cases": [case("true")]})
     assert res.returncode == 0, res.stderr
     head = checks_record.branch_head(repo, "pkg/T1")
-    assert checks_record.current(repo, "T1", "review", head) == {"commit": head, "result": "PASS"}
+    assert checks_record.current(repo, "T1", "review", head) == {"commit": head, "result": "PASS", "failed": []}
 
 
 def test_fail_is_recorded_as_fail(repo):
-    res = review(repo, "finding\n", {"kind": "review", "outcome": "fail", "summary": "1 finding"})
+    res = review(repo, "finding\n", {"kind": "review", "outcome": "fail", "summary": "1 finding", "cases": [case("false")]})
     assert res.returncode == 0, res.stderr
     assert checks_record.load(repo, "T1")["review"]["result"] == "FAIL"
 

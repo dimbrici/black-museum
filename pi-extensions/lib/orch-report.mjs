@@ -41,6 +41,9 @@ export const TOOL_OUTCOMES = Object.freeze(
 /** Outcomes that need a reason; for a question, the reason is the question. */
 const NEEDS_REASON = new Set(["blocked", "brief_rejected", "insufficient", "question"]);
 
+/** A review's pass or fail counts only when its cases bear it out (review_cases.py). */
+export const isVerdict = (kind, outcome) => kind === "review" && (outcome === "pass" || outcome === "fail");
+
 /** Outcomes that leave the lane open: the worker is waiting for an answer, or never reported. */
 export const OPEN_OUTCOMES = Object.freeze(["question", "no_report"]);
 
@@ -60,7 +63,7 @@ export function reportPathFor(resultPath) {
  * Decide whether a worker's `orch_report` call can be accepted.
  *
  * @param {string} kind one of KINDS
- * @param {{outcome: string, reason?: string, summary?: string}} params the tool arguments
+ * @param {{outcome: string, reason?: string, summary?: string, cases?: object[]}} params the tool arguments
  * @param {{reportExists: boolean}} facts read from disk
  * @returns {{ok: true, result: object} | {ok: false, problem: string}}
  */
@@ -81,7 +84,10 @@ export function checkReport(kind, params, facts) {
 
   return {
     ok: true,
-    result: { kind, outcome, head_sha: null, reason, summary: params.summary?.trim() ?? "", by: "orch_report" },
+    result: {
+      kind, outcome, head_sha: null, reason, summary: params.summary?.trim() ?? "", by: "orch_report",
+      ...(isVerdict(kind, outcome) ? { cases: params.cases ?? [] } : {}),
+    },
   };
 }
 

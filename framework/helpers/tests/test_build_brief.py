@@ -14,6 +14,7 @@ import checks_record
 FRAGMENTS = {
     "implementation.md": "EXEC {{id}} report={{report}}\n",
     "implementation-fix.md": "FIX cycle {{fix_cycle}} findings={{findings}}\n",
+    "review-cases.md": "CASES {{id}} in={{report}}.cases\n",
     "review-checked.md": "CHECKED {{id}} write={{report}}\n",
     "review.md": "REVIEW {{id}} write={{report}}\n",
     "review-full.md": "FULL review of {{id}}\n",
@@ -252,7 +253,7 @@ def test_reviewer_brief(env):
     assert "Risk: MEDIUM\nRoute: medium-risk (risk tier MEDIUM)\n" in text
     assert info["route"] == "medium-risk"
     assert f"Executor report: {env.report}" in text
-    assert f"CHECKED T1 write={review}" in text
+    assert text.index(f"CASES T1 in={review}.cases") < text.index(f"CHECKED T1 write={review}")
     assert "REVIEW T1" not in text
     assert "FULL review" not in text
     assert "RE-REVIEW" not in text
@@ -264,7 +265,7 @@ def test_reviewer_high_and_rereview(env):
     review = os.path.join(env.tmp, "T1-review.md")
     env.pkg(env.report, **{"risk: LOW": "risk: HIGH"})
     text, _ = env.ok("reviewer", "--findings", env.findings, report=review)
-    order = [text.index(s) for s in ("RE-REVIEW T1", "REVIEW T1", "FULL review")]
+    order = [text.index(s) for s in ("RE-REVIEW T1", "CASES T1", "\nREVIEW T1", "FULL review")]
     assert order == sorted(order)
     assert f"from {env.findings}" in text
 

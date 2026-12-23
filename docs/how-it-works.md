@@ -74,7 +74,7 @@ Different permissions, ownership, security boundaries, objectives, or unresolved
 Settled work comes in two weights, chosen by risk.
 Settled work runs on one of three delivery routes, named for the risk the delivery is run at, and picked at dispatch from the package's risk tier, whether it is one of several packages, and the size of the implementation model.
 Low risk: one worker does it, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a reviewer.
-Medium risk: one fresh reviewer reads the package, the report and the diff, and answers with reproducible findings or OK; one fix cycle at most.
+Medium risk: one fresh reviewer writes its own tests from the human's words and the contract, then reads the diff, and answers with findings that each carry a failing test, or OK; one fix cycle at most.
 High risk (risk tier HIGH, several packages, or raised by the human) follows the steps below, and starts with a plan check: code checks the package's paths and commands, and a fresh reviewer reads the plan back before any code is written.
 The route is never below the risk tier, so LOW-tier work on a small model runs on the medium-risk route.
 
@@ -91,13 +91,13 @@ Each package file names the spec sections it implements, or says why there are n
 The Executor implements only its brief, records checks and assumptions, and reports its committed work.
 An impossible or contradictory brief stops work; it is not permission to redesign.
 The Orchestrator checks report completeness, commit existence, clean worktree, and worker state before review dispatch.
-The Independent Reviewer checks required behavior, evidence, scope, authorization, and maintainability against the contract.
+The Independent Reviewer writes its own small tests (cases) before it reads the code, each with the sentence it comes from: the human's request, the contract or a cited spec section. Code runs them in a clean copy of the branch and refuses an OK while a contract row has no case or a case fails.
 A reliable verdict is `pass` or `fail`; inability to provide one is `insufficient` (reported via `orch_report`).
 The Orchestrator can make one replacement review assignment within an existing route; a route change returns to the human.
 
 A correctable same-scope failure may enter a bounded correction loop.
-First, the Orchestrator records a concrete reproduction of every blocking finding; an unsupported finding cannot start a cycle.
-A cycle uses a fresh implementation assignment, limited to recorded blocking findings and direct consequences, then re-runs each recorded reproduction. A fresh independent review follows only for HIGH risk or findings that could not be reproduced mechanically.
+A failure counts only with a failing case that quotes the sentence it breaks; any other concern is a note and cannot start a cycle.
+A cycle uses a fresh implementation assignment, limited to recorded blocking findings and direct consequences. A fresh review follows, and code runs the cases that failed again.
 The fix-cycle brief is the same built brief plus [a short fix fragment](../framework/skills/deliver-task/fragments/implementation-fix.md) that points at the recorded findings; it adds no instructions or scope.
 Tests and invariants must not be weakened to obtain a passing result.
 The limit is three revision cycles, not a target.

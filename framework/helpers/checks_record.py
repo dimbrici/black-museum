@@ -7,7 +7,8 @@ Orchestrator writes; this file is what the checks themselves said.
 
     {"handoff": {"commit": "<sha>", "notes": ["touches: src/auth/login.py"]},
      "raised": {"commit": "<sha>", "route": "medium-risk", "why": ["touches: src/auth/login.py"]},
-     "review": {"commit": "<sha>", "result": "PASS"}}
+     "review": {"commit": "<sha>", "result": "PASS",
+      "failed": [<every case that failed a review of this package, see review_cases.py>]}}
 
 `notes` are for the reviewer. `raised` is the one entry that a later commit does not make stale.
 """

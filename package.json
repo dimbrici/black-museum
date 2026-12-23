@@ -56,6 +56,7 @@
     "framework/helpers/choose_route.py",
     "framework/helpers/checks_record.py",
     "framework/helpers/record_review.py",
+    "framework/helpers/review_cases.py",
     "framework/helpers/open_package.py",
     "framework/helpers/own_work.py",
     "framework/helpers/prepare_worktree.py",

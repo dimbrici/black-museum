@@ -60,7 +60,7 @@ describe("OUTCOMES", () => {
 describe("checkReport", () => {
   test("accepts a review verdict", () => {
     const r = checkReport("review", { outcome: "pass", summary: "done" }, facts());
-    assert.deepEqual(r, { ok: true, result: { kind: "review", outcome: "pass", head_sha: null, reason: null, summary: "done", by: "orch_report" } });
+    assert.deepEqual(r, { ok: true, result: { kind: "review", outcome: "pass", head_sha: null, reason: null, summary: "done", by: "orch_report", cases: [] } });
   });
 
   test("refuses ready: code decides that when the worker stops", () => {
@@ -202,13 +202,17 @@ describe("orch-report.ts entry", () => {
     return jiti.import(entry, { default: true });
   }
 
-  function fakePi(flags) {
+  /** `cases` is what review_cases.py answers. */
+  function fakePi(flags, cases = { code: 0, stdout: "", stderr: "" }) {
     const tools = [];
     const handlers = {};
+    const ran = [];
     return {
+      ran,
       tools,
       handlers,
       registerFlag() {},
+      exec: async (cmd, args) => (ran.push([cmd, ...args]), cases),
       getFlag: (name) => flags[name] ?? "",
       registerTool: (tool) => tools.push(tool),
       on: (event, fn) => (handlers[event] = fn),
@@ -253,6 +257,31 @@ describe("orch-report.ts entry", () => {
     assert.equal(out.terminate, true);
     assert.equal(readResult(resultPathFor(report)).outcome, "pass");
     assert.equal(await pi.handlers.agent_before_settle({ entries: [] }, { cwd: dir }), undefined);
+  });
+
+  test("a verdict its cases do not bear out is refused, and nothing is written", async (t) => {
+    const register = await load();
+    if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
+    const dir = makeTemp();
+    const report = join(dir, "review.md");
+    writeFileSync(report, "OK", "utf8");
+    const flags = { "orch-result": resultPathFor(report), "orch-kind": "review", "orch-package": "T1" };
+    const pi = fakePi(flags, { code: 1, stdout: "C2 has no case\n", stderr: "" });
+    register(pi);
+    await pi.handlers.session_start?.({}, { cwd: dir });
+    const tool = pi.tools.find((x) => x.name === "orch_report");
+    const cases = [{ claim: "C1", quote: "a works", run: "true" }];
+    const say = (params) => tool.execute("id", { summary: "", ...params }, undefined, undefined, { cwd: dir });
+    await assert.rejects(say({ outcome: "pass", cases }), /C2 has no case/);
+    assert.equal(existsSync(resultPathFor(report)), false);
+    const [[cmd, script, repo, id, reviewed, result]] = pi.ran;
+    assert.deepEqual([cmd, script, repo, id, reviewed], ["python3", join(dir, ".planning/orch/roles/review_cases.py"), dir, "T1", report]);
+    assert.deepEqual(JSON.parse(result).cases, cases);
+
+    // Without a verdict there is nothing to bear out.
+    await say({ outcome: "insufficient", reason: "no tool" });
+    assert.equal(pi.ran.length, 1);
+    assert.equal(readResult(resultPathFor(report)).outcome, "insufficient");
   });
 
   test("an executor that just stops is judged by its work", async (t) => {
