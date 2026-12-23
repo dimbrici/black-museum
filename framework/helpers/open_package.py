@@ -17,7 +17,7 @@ Code fills in the rest:
 
 `replaces: <ID>` starts from that package instead: its fields are copied, those in the request
 are changed, and the new branch starts from the old one's commits, with edits not yet committed
-in its worktree committed first. A route raised by a check stays raised. The old file is not touched. A package that another one
+in its worktree committed first. The old file is not touched. A package that another one
 replaces is closed (package_file.replaced_by).
 
 The commands are tried in an export of the base before anything is written, so a command that
@@ -42,7 +42,6 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_baseline
-import checks_record
 import choose_route
 import merge_package
 import own_work
@@ -210,13 +209,6 @@ def continue_branch(repo, pkg, old):
         raise Refuse(f"cannot start {pkg['branch']} from {old['branch']}: {res.stderr.strip()}")
 
 
-def keep_raise(repo, pkg, old):
-    """A route that a check raised stays raised: replacing the package is no way around a reviewer."""
-    raised = checks_record.load(repo, old["id"]).get("raised")
-    if raised:
-        choose_route.raise_to(repo, pkg, raised["route"], raised["why"], raised["commit"])
-
-
 def write_new(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "x", encoding="utf-8") as fh:
@@ -230,16 +222,14 @@ def open_package(repo, request):
     problem = package_file.base_problem(repo, pkg["base"])
     if problem:
         raise Refuse(problem)
-    choose_route.choose(pkg)  # refuses a route below the risk
+    route, reason = choose_route.choose(pkg)
     notes = try_on_base(repo, pkg)
     if old:
         continue_branch(repo, pkg, old)
-        keep_raise(repo, pkg, old)
     try:
         write_new(path, yaml.safe_dump(pkg, sort_keys=False, allow_unicode=True, width=100))
     except FileExistsError as exc:
         raise Refuse(f"{pkg['id']} was opened by someone else meanwhile; call again") from exc
-    route, reason = choose_route.current(repo, pkg)
     return {
         **{k: pkg[k] for k in ("id", "branch", "base", "report", "checks")},
         "commit": git(repo, "rev-parse", pkg["base"]).stdout.strip(),

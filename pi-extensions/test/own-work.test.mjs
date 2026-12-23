@@ -310,7 +310,7 @@ describe("replacing a package", () => {
     const done = await finish("T2");
     assert.equal(done.outcome, "integrated", done.text);
   });
-  test("a route raised by a check stays raised", async () => {
+  test("the check that asked for a reviewer asks again for the replacement", async () => {
     const checks = join(repo, ".planning/orch/roles/checks.yaml");
     writeFileSync(checks, `${readFileSync(checks, "utf8")}\n  - use: touches\n    paths: [calc.py]\n    then: raise medium-risk\n`);
     const { id, folder } = await begin();
@@ -323,8 +323,11 @@ describe("replacing a package", () => {
     const { review, ...rest } = JSON.parse(readFileSync(lanes, "utf8"));
     writeFileSync(lanes, JSON.stringify(rest));
     const next = await open({ replaces: id, objective: "the same, smaller" });
-    assert.match(next.text, /medium-risk \(raised from low-risk by touches: calc\.py\)/);
-    assert.equal((await run(next.id, { self: true })).outcome, "blocked");
+    await run(next.id, { self: true });
+    const again = await runPackage({ cwd: repo, id: next.id, shown: SHOWN }, { ...deps(next.id), start: async (a) => (reviewer.push(a.work), "dispatched") });
+    assert.equal(again.outcome, "started", again.text);
+    assert.deepEqual(reviewer, ["review", "review"]);
+    assert.ok(!states(next.id).includes("INTEGRATED"));
   });
 
   test("edits not yet handed in go along too", async () => {
