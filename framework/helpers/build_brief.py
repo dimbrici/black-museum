@@ -5,7 +5,9 @@
                    [--fix N] [--findings PATH] [--readback] [--roles-dir DIR] [--skills-dir DIR]
 
 The brief is a header written from the package fields (no placeholder
-substitution there), the role's fragments from <skills-dir>/deliver-task/fragments
+substitution there), with the human's own messages above the contract
+(package_file.request; past REQUEST_LIMIT characters only the newest), the
+role's fragments from <skills-dir>/deliver-task/fragments
 ({{id}}, {{report}}, {{fix_cycle}}, {{findings}} are the only placeholders), then
 the sections the role card lists in `brief_sections` (`<skill-id>#<heading>`).
 
@@ -48,6 +50,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROLES = ("implementation", "reviewer")
 FENCE_RE = re.compile(r"^\s*```")
 HEADING_RE = re.compile(r"^(#+)\s+(.*?)\s*$")
+REQUEST_LIMIT = 12000
+REQUEST_INTRO = ("Every message they wrote before this package was opened, oldest first. The package may cover only "
+                 "part of it; the objective and the contract say which part.")
 PLACEHOLDER_RE = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
 
 
@@ -182,7 +187,32 @@ def bullets(items):
     return "\n".join(f"- {i}" for i in items)
 
 
-def header(pkg, role, route, readback=False):
+def newest(messages):
+    """The newest messages that fit in REQUEST_LIMIT, and always the last one."""
+    kept, size = [], 0
+    for message in reversed(messages):
+        size += len(message)
+        if kept and size > REQUEST_LIMIT:
+            break
+        kept.insert(0, message)
+    return kept
+
+
+def request_block(repo, pkg_id):
+    """The header block with the human's messages, or none when no request was saved."""
+    messages = package_file.request(repo, pkg_id)
+    if not messages:
+        return []
+    kept = newest(messages)
+    parts = [REQUEST_INTRO]
+    if len(kept) < len(messages):
+        path = os.path.relpath(package_file.request_path(repo, pkg_id), repo)
+        parts.append(f"{len(messages) - len(kept)} earlier message(s) are left out here. Read them first: {path} in {repo}.")
+    parts += ["\n".join(f"> {line}" if line else ">" for line in m.strip("\n").splitlines()) for m in kept]
+    return [("What the human asked for, in their own words", "\n\n".join(parts))]
+
+
+def header(pkg, role, route, request, readback=False):
     kind = "implementation" if role == "implementation" else "read-back" if readback else "review"
     lines = [f"# Package {pkg['id']}: {kind} brief", ""]
     lines += [f"Objective: {pkg['objective']}", f"Risk: {pkg['risk']}", f"Route: {route}", f"Base: {pkg['base']}", f"Branch: {pkg['branch']}"]
@@ -197,7 +227,7 @@ def header(pkg, role, route, readback=False):
             row += f" Regression test: `{c['regression_test']}`"
         rows.append(row)
     specs = bullets(pkg["specs"]) if "specs" in pkg else f"None: {pkg['specs_none']}"
-    blocks = [
+    blocks = request + [
         ("Owned paths", bullets(pkg["owned_paths"])),
         ("Protected paths", bullets(pkg.get("protected_paths") or ["none"])),
         ("Contract", bullets(rows)),
@@ -250,6 +280,7 @@ def build(args):
         raise Refuse(f"role must be one of {', '.join(ROLES)}, got {args.role!r}")
     try:
         pkg = package_file.load(package_file.find(args.repo, args.package))
+        request = request_block(args.repo, pkg["id"])
     except package_file.PackageError as exc:
         raise Refuse("; ".join(exc.problems))
     check_flags(args, pkg)
@@ -272,7 +303,7 @@ def build(args):
 
     values = {"id": pkg["id"], "report": args.report, "findings": args.findings,
               "fix_cycle": None if args.fix is None else str(args.fix)}
-    parts = [header(pkg, args.role, f"{route} ({reason})", args.readback)]
+    parts = [header(pkg, args.role, f"{route} ({reason})", request, args.readback)]
     if args.role == "reviewer" and not args.readback:
         noted = checks_record.load(args.repo, pkg["id"]).get("handoff", {}).get("notes")
         if noted:

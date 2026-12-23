@@ -667,6 +667,37 @@ def test_real_refactor_fragments(real):
     assert "This package is a refactor" not in real.brief("reviewer", "--readback", risk="HIGH", refactor=refactor)
 
 
+def said(env, *messages):
+    write(os.path.join(env.repo, ".planning", "ledger", "T1.request.json"), json.dumps(messages))
+
+
+@pytest.mark.parametrize("role", ["implementation", "reviewer"])
+def test_the_request_comes_word_for_word_above_the_contract(env, role):
+    env.pkg(env.report, **MEDIUM)
+    said(env, "print `in 2.0s`\n\n## keep  this", "and that")
+    text, _ = env.ok(role, report=env.report if role == "implementation" else "review.md")
+    quoted = "> print `in 2.0s`\n>\n> ## keep  this\n\n> and that\n"
+    assert 0 < text.index(quoted) < text.index("## Contract")
+
+
+def test_a_long_history_keeps_the_newest_words_and_names_the_rest(env):
+    said(env, "a" * 9000, "b" * 9000, "c" * 9000)
+    text, _ = env.ok("implementation")
+    assert "aaa" not in text and "bbb" not in text
+    assert "c" * 9000 in text
+    assert "2 earlier message(s) are left out here" in text
+    assert ".planning/ledger/T1.request.json" in text
+
+
+def test_without_a_saved_request_the_brief_has_no_such_section(env):
+    assert "in their own words" not in env.ok("implementation")[0]
+
+
+def test_an_unreadable_request_stops_the_brief(env):
+    write(os.path.join(env.repo, ".planning", "ledger", "T1.request.json"), "{")
+    env.refused("implementation", expect="T1.request.json")
+
+
 # ---- what the checks on the finished change found ----
 
 
