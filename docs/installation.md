@@ -47,7 +47,7 @@ bm init
 
 - links for `roles/*` (except `models.yaml` and `checks.yaml`), `skills`, `relay-lib.sh` and `relay-template.sh`, so upgrading the CLI upgrades every repository at once;
 - `roles/models.yaml`, a real file seeded once and never overwritten, because it is yours;
-- `roles/checks.yaml`, seeded the same way: the checks that run on a finished change. Delete a line to turn a check off, name your sensitive paths, or add a command of your own;
+- `roles/checks.yaml`, seeded the same way: the checks that run on a finished change, and under `commands` the ones every package has to pass, such as your test command. Delete a line to turn a check off, name your sensitive paths, or add a command of your own;
 - a managed block in `.gitignore` for the links and for `.planning/ledger/`, so machine-local files stay out of commits. Specs, decisions and docs under `.planning/` stay committable.
 
 A repository an older `bm init` copied into is migrated: the copies it listed are replaced by links and its `init-record.json` is removed. A file under `.planning/orch/` that is neither a link nor listed there stops the run (exit 5) until you pass `--overwrite`. Files git already tracks stay tracked; untrack them with `git rm --cached`.
@@ -78,6 +78,9 @@ Other upgrade options:
 
 `bm upgrade` checks the latest GitHub Release redirect, delegates the in-place install to `npm i -g` in the prefix where `bm` is installed, and verifies the resulting version.
 Upgrading the CLI installs a new package, whose install step runs `bm update` again. Repositories follow through their links, so there is nothing to run inside them.
+
+When a new version no longer ships a file, `bm update` removes the old copy. It does so only for files that it installed itself and that nobody changed since; it keeps their names and hashes in `install-record.json`, in the framework folder. Any other file in a folder that `bm` manages stops the update with `blocked (foreign)`, and nothing is written. A machine set up before that list existed can stop this way once: if you did not add the file it names, delete it and run `bm update` again.
+
 If you are upgrading from a release before `bm upgrade` existed (or from a broken install), rerun the `npm i -g` install command above.
 
 Uninstall with:

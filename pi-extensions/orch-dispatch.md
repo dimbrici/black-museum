@@ -421,8 +421,8 @@ leaving labelled human layout panes untouched:
 | Who | Fields |
 | --- | --- |
 | The Orchestrator gives | `objective`, `risk`, `owned_paths`, `contract` (`claim`, `evidence`, `regression_test` for a bug fix), `specs` or `specs_none` |
-| when needed | `checks`, `refactor`, `tests_may_change`, `protected_paths`, `route`, `plan`, `skills`, `id`, `replaces` |
-| Code fills in | `id` (next free `T<n>`), claim ids, `base` (the branch checked out in the main tree), `branch` (`pkg/<id>`), `report`, `checks` (those of the package merged last), and the `READY` ledger section with route, commit and time |
+| when needed | `checks` (beyond the repository's own), `refactor`, `tests_may_change`, `protected_paths`, `route`, `plan`, `skills`, `id`, `replaces` |
+| Code fills in | `id` (next free `T<n>`), claim ids, `base` (the branch checked out in the main tree), `branch` (`pkg/<id>`), `report`, `checks` (the `commands` of `checks.yaml`, before those the Orchestrator adds; when there are none at all, those of the package merged last), and the `READY` ledger section with route, commit and time |
 
 Before it writes anything it tries the commands in an export of the base. A check that cannot run at all is
 refused, and for a refactor so is any command that fails, since old and new could not be compared. A check that
@@ -498,6 +498,10 @@ must set them up themselves. On a merge conflict the base is merged into the fol
 
 **Workers** are named `<id>_executor`, `<id>_review`, `<id>_readback`, with a number from the second one on. A review goes to
 `<report>-review<n>.md`. A worker that vanished without a result is replaced.
+
+**The report in a fix cycle** (`lib/earlier-report.ts`). The fixing worker writes only about its fix. When it starts, the
+report from before is moved to `<report>-before-fix<n>.md`. When it hands in, that text is put back under the new one,
+so the handoff check and the reviewer find every claim answered in one file.
 
 **The handoff check** (`check_report.py`) first asks whether the work is finished, and that part is fixed: a `ready` result (`<report>.result.json`), its `head_sha` matching the branch head, clean worktree, executor idle or gone.
 

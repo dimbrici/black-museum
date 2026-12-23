@@ -520,6 +520,11 @@ def test_specs_section_title_case_insensitive(env):
     assert env.run_check().returncode == 0
 
 
+def test_specs_named_across_two_sections(env):
+    env.write_report(head(env.sha) + "## Spec coverage\n\nnothing new\n\n# Before\n\n## Spec coverage\n\nFeature A\n")
+    assert env.run_check().returncode == 0
+
+
 def test_specs_section_missing_ref(env):
     env.set_specs('specs: [".planning/specs/s.md#Feature A", ".planning/specs/s.md"]')
     res = env.assert_fail("specs")

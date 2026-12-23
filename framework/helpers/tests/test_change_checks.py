@@ -163,6 +163,11 @@ def test_the_shipped_file_is_the_default_list():
     assert change_checks.parse(shipped) == change_checks.default_list(), "shape or outcome differs"
 
 
+def test_the_shipped_file_names_no_command_yet():
+    with open(SHIPPED, encoding="utf-8") as fh:
+        assert change_checks.parse_commands(fh.read()) == []
+
+
 def test_the_branch_cannot_loosen_the_list(kept):
     kept.on_branch(files=[("other.txt", "x\n")])
     git(kept.repo, "checkout", "-q", "pkg/T1")
@@ -186,6 +191,10 @@ def test_the_branch_cannot_loosen_the_list(kept):
         ("checks: owned\n", "must hold `checks:`"),
         ("check: []\n", "must hold `checks:`"),
         ("checks: []\nextra: 1\n", "must hold `checks:`"),
+        ("commands: [make test]\n", "must hold `checks:`"),
+        ("commands: make test\nchecks: []\n", "`commands` must be a list of commands, each on one line"),
+        ("commands: ['']\nchecks: []\n", "`commands` must be a list of commands, each on one line"),
+        ("commands: [1]\nchecks: []\n", "`commands` must be a list of commands, each on one line"),
         ("checks: [owned]\n", "entry 1: must hold `use` or `run`, and `then`"),
         ("checks: [{use: owned}]\n", "entry 1: must hold `use` or `run`, and `then`"),
         ("checks: [{use: owned, then: refuse, paths: [a]}]\n", "entry 1: must hold `use` or `run`, and `then`"),

@@ -21,6 +21,7 @@ from pkgtest import (
 )
 
 sys.path.insert(0, HELPERS_DIR)
+import change_checks
 import open_package
 import own_work
 import package_file
@@ -63,8 +64,58 @@ def test_checks_come_from_the_package_merged_last(repo):
     merged(repo, "T1", "true", 200)
     merged(repo, "T2", "test -d .", 100)
     write_package(repo, "T3", text=BASE_PKG.format(id="T3", report="r.md").replace('["true"]', '["exit 9"]'))
-    got = open_package.open_package(repo, {k: v for k, v in REQUEST.items() if k != "checks"})
+    got = open_package.open_package(repo, without_checks())
     assert (got["id"], got["checks"], got["checks_from"]) == ("T4", ["true"], "T1")
+
+
+def without_checks():
+    return {k: v for k, v in REQUEST.items() if k != "checks"}
+
+
+def set_commands(repo, commands):
+    write(os.path.join(repo, change_checks.LIST_RELATIVE), f"commands: {json.dumps(commands)}\nchecks: []\n")
+
+
+def test_the_first_package_gets_the_commands_of_the_repository(repo):
+    set_commands(repo, ["true"])
+    got = open_package.open_package(repo, without_checks())
+    assert (got["checks"], got["checks_from"]) == (["true"], None)
+    assert package_file.load(package_file.find(repo, "T1"))["checks"] == ["true"]
+
+
+def test_the_commands_of_the_repository_run_beside_those_of_the_package(repo):
+    set_commands(repo, ["true", "test -d ."])
+    got = open_package.open_package(repo, {**REQUEST, "checks": ["test -d src", "true"]})
+    assert got["checks"] == ["true", "test -d .", "test -d src"]
+
+
+def test_the_extra_checks_of_an_earlier_package_are_not_taken_over(repo):
+    merged(repo, "T1", "test -d src", 100)
+    set_commands(repo, ["true"])
+    assert open_package.open_package(repo, without_checks())["checks"] == ["true"]
+
+
+def test_a_correction_keeps_its_extra_checks_and_takes_the_commands_of_the_repository(repo):
+    open_package.open_package(repo, {**REQUEST, "checks": ["test -d src"]})
+    set_commands(repo, ["true"])
+    got = open_package.open_package(repo, {"replaces": "T1", "risk": "MEDIUM"})
+    assert got["checks"] == ["true", "test -d src"]
+
+
+def test_without_any_command_the_refusal_says_where_one_can_come_from(repo):
+    request = {k: v for k, v in without_checks().items() if k != "specs_none"}
+    res = run_script("open_package.py", repo, json.dumps(request))
+    assert res.returncode == 2
+    assert "missing required field: checks (name the commands" in res.stderr
+    assert f"{change_checks.LIST_RELATIVE} lists no `commands`" in res.stderr
+    assert "specs" in res.stderr, "the other problems are named in the same answer"
+
+
+def test_a_mistake_in_the_list_stops_the_opening(repo):
+    write(os.path.join(repo, change_checks.LIST_RELATIVE), "commands: true\nchecks: []\n")
+    res = run_script("open_package.py", repo, json.dumps(REQUEST))
+    assert res.returncode == 2
+    assert f"open_package: {change_checks.LIST_RELATIVE}: `commands`" in res.stderr
 
 
 def test_an_id_whose_branch_or_ledger_is_left_over_is_not_used_again(repo):
