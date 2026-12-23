@@ -525,6 +525,9 @@ The rules stay in the helpers installed beside `start-agent.sh`:
   fails after aborts the merge. It never pushes, resets, or deletes a branch. Changes under
   `.planning/` never count as a dirty tree. Preparing an Executor's worktree also adds
   `__pycache__/` to the repo's `info/exclude`, so Python's cache folders do not either.
+  A merge that is stopped halfway undoes itself. One that is killed is undone by the next merge,
+  unless something else changed in the main tree since; then it says so and changes nothing. An
+  approval that a later ledger section supersedes does not count.
 
 ## Tool 7 — `orch_check_spec_refs`
 

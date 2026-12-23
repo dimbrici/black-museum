@@ -13,7 +13,8 @@ Run in the main tree. Steps, stopping at the first failure:
   1. load .planning/ledger/<ID>.package.yaml
   2. ledger <ID>.md: the last "## <STATE>" section must be ACCEPTED or
      AWAITING_INTEGRATION (INTEGRATED: say so, exit 0, change nothing), and a
-     "## Merge authorized" section must hold the line "scope: <branch> -> <base>"
+     "## Merge authorized" section must hold the line "scope: <branch> -> <base>".
+     A section that a later one supersedes ("Supersedes: <heading>") does not count
   3. the checks recorded a pass at the branch head (checks_record.py): the handoff
      check, and a PASS review when the route is medium or high risk
   4. repo is on <base> with a clean tree
@@ -23,13 +24,19 @@ Run in the main tree. Steps, stopping at the first failure:
   8. run the checks again; a check that passed before and fails now: abort
   9. commit "merge(<ID>): <branch> into <base>"
 
+A merge that is stopped (SIGTERM, SIGINT) stops its running check, undoes the merge and
+exits 3. One that is killed cannot undo anything, so the next merge does it first; if
+something else changed in the tree since, it refuses instead.
+
 Exit codes: 0 merged or already integrated, 2 usage or package error, 3 not
 authorized or a precondition failed, 4 conflict, 5 regression after merge.
 Never pushes, resets or deletes branches.
 """
 
+import fcntl
 import json
 import os
+import signal
 import subprocess
 import sys
 
@@ -63,6 +70,16 @@ def sections(text):
     return out
 
 
+def live_sections(text):
+    """The sections that no later one supersedes; ledger-update.ts reads the ledger the same way."""
+    secs = sections(text)
+    superseded = [
+        first.removeprefix("Supersedes: ").strip() if first.startswith("Supersedes: ") else None
+        for first in (next((l for l in body if l.strip()), "") for _, body in secs)
+    ]
+    return [sec for i, sec in enumerate(secs) if sec[0] not in superseded[i + 1:]]
+
+
 def state_of(heading):
     for s in STATES:
         if heading == s or heading.startswith(s + " "):
@@ -78,7 +95,7 @@ def ledger_state_and_auth(repo, pkg):
     """The last recorded state, whether this merge is authorized, and the scope line that says so."""
     try:
         with open(ledger_path(repo, pkg), encoding="utf-8") as fh:
-            secs = sections(fh.read())
+            secs = live_sections(fh.read())
     except OSError:
         secs = []
     state = None
@@ -171,11 +188,95 @@ def dirty(repo, unstaged_only=False):
     return res.returncode != 0 or bool(res.stdout.strip())
 
 
-def run_checks(repo, checks):
-    codes = {}
-    for cmd in checks:
-        codes[cmd] = subprocess.run(["bash", "-c", cmd], cwd=repo, capture_output=True, check=False).returncode
-    return codes
+class Checks:
+    """Runs the package's checks, and stops them when this process is told to stop.
+
+    Only a check is cut off: a git command always finishes, so it leaves no lock behind.
+    """
+
+    def __init__(self):
+        self.stopped = False
+        self._running = None
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, self._stop)
+
+    def _stop(self, *_):
+        self.stopped = True
+        self._kill()
+
+    def _kill(self):
+        if self._running and self._running.returncode is None:
+            try:
+                os.killpg(self._running.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    def run(self, repo, commands):
+        codes = {}
+        for cmd in commands:
+            if self.stopped:
+                break
+            self._running = subprocess.Popen(
+                ["bash", "-c", cmd], cwd=repo, start_new_session=True,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            if self.stopped:  # told to stop while the check was starting
+                self._kill()
+            codes[cmd] = self._running.wait()
+        return codes
+
+
+class MergeNote:
+    """What this script is merging, in <git dir>/bm-merge.json, so that the next run can
+    undo a merge that was killed. The file is locked while a merge runs; the lock goes
+    away with the process."""
+
+    def __init__(self, repo):
+        self.repo = repo
+        path = git(repo, "rev-parse", "--path-format=absolute", "--git-path", "bm-merge.json").stdout.strip()
+        self.file = open(path, "a+", encoding="utf-8")  # noqa: SIM115 - open, and so locked, until the process ends
+        try:
+            fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            fail(3, "another merge is running in this repository; wait for it to finish")
+
+    def clear(self):
+        self.file.seek(0)
+        self.file.truncate()
+        self.file.flush()
+
+    def write(self, pkg_id):
+        self.clear()
+        json.dump({"id": pkg_id, **self._merge_in_tree()}, self.file)
+        self.file.flush()
+
+    def _merge_in_tree(self):
+        return {
+            "head": git(self.repo, "rev-parse", "-q", "--verify", "MERGE_HEAD").stdout.strip(),
+            "tree": git(self.repo, "write-tree").stdout.strip(),
+        }
+
+    def undo_cut_off(self):
+        """Undo the merge a killed run left in the tree, unless anything else changed there."""
+        self.file.seek(0)
+        try:
+            note = json.load(self.file)
+        except ValueError:
+            return
+        found = self._merge_in_tree()
+        if found["head"] and found["head"] == note["head"]:
+            if found["tree"] != note["tree"] or dirty(self.repo, unstaged_only=True):
+                fail(3, f"the merge of {note['id']} was cut off and is still in the main tree, together with "
+                        "changes made since: save those, run git merge --abort, then merge again")
+            self.abort()
+            sys.stderr.write(f"merge_package: undid the merge of {note['id']} that was cut off\n")
+        self.clear()
+
+    def abort(self):
+        res = git(self.repo, "merge", "--abort")
+        if res.returncode != 0:
+            fail(3, f"could not undo the merge, it is still in the main tree: {(res.stderr or res.stdout).strip()}")
+        self.clear()
 
 
 def main(argv):
@@ -217,6 +318,9 @@ def main(argv):
     cur = git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     if cur != base:
         fail(3, f"main tree is on branch {cur}, need {base}")
+    note = None if dry else MergeNote(repo)
+    if note:
+        note.undo_cut_off()
     if dirty(repo):
         fail(3, "main tree is not clean")
 
@@ -239,25 +343,34 @@ def main(argv):
         print(f"  would commit: merge({pkg_id}): {branch} into {base}")
         return 0
 
-    pre = run_checks(repo, pkg["checks"])
+    checks = Checks()
+    pre = checks.run(repo, pkg["checks"])
+    if checks.stopped:
+        fail(3, "stopped before it was done; nothing was merged")
     # A check that writes files would mix its output into the merge commit.
     if dirty(repo):
         fail(3, "the checks changed the tree before the merge; make them leave it clean")
     merge = git(repo, "merge", "--no-ff", "--no-commit", branch)
     if merge.returncode != 0:
         conflicted = [l for l in git(repo, "diff", "--name-only", "--diff-filter=U").stdout.splitlines() if l]
-        git(repo, "merge", "--abort")
+        if git(repo, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
+            note.abort()
         if conflicted:
             fail(4, f"CONFLICT {pkg_id}: {', '.join(conflicted)} -- hand back to the executor")
         fail(3, f"git merge failed: {(merge.stderr or merge.stdout).strip()}")
 
-    post = run_checks(repo, pkg["checks"])
+    note.write(pkg_id)
+
+    post = checks.run(repo, pkg["checks"])
+    if checks.stopped:
+        note.abort()
+        fail(3, "stopped before it was done; the merge was undone and main is as it was")
     if dirty(repo, unstaged_only=True):
-        git(repo, "merge", "--abort")
+        note.abort()
         fail(3, "the checks changed the tree after the merge; merge aborted, make them leave it clean")
     for cmd in pkg["checks"]:
         if pre[cmd] == 0 and post[cmd] != 0:
-            git(repo, "merge", "--abort")
+            note.abort()
             fail(5, f"regression after merge: check passed before and fails now: {cmd}")
     for cmd in pkg["checks"]:
         if pre[cmd] != 0 and post[cmd] != 0:
@@ -265,8 +378,9 @@ def main(argv):
 
     done = git(repo, "commit", "--no-edit", "-m", f"merge({pkg_id}): {branch} into {base}")
     if done.returncode != 0:
-        git(repo, "merge", "--abort")
+        note.abort()
         fail(3, f"commit failed: {(done.stderr or done.stdout).strip()}")
+    note.clear()
     sha = git(repo, "rev-parse", "HEAD").stdout.strip()
     print(f"MERGED: {pkg_id} COMMIT={sha}")
     return 0

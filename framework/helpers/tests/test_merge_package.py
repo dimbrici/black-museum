@@ -1,7 +1,10 @@
 import json
 import os
 import re
+import signal
+import subprocess
 import sys
+import time
 
 import pytest
 
@@ -10,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import checks_record
 from pkgtest import (
     BASE_PKG,
+    HELPERS_DIR,
     commit_all,
     git,
     make_repo,
@@ -350,6 +354,110 @@ CACHE = "mkdir -p tests/__pycache__ && touch tests/__pycache__/a.pyc"
 def prepare(env):
     res = run_script("prepare_worktree.py", env.repo, "T1")
     assert res.returncode == 0, res.stdout + res.stderr
+
+
+def merge_head(env):
+    return os.path.exists(os.path.join(env.repo, ".git", "MERGE_HEAD"))
+
+
+@pytest.fixture
+def slow_merge(env):
+    """A merge whose check is running on the merged tree, with the check's process id."""
+    pid_file = os.path.join(env.tmp, "check.pid")
+    env.write_pkg(checks='["test ! -f src/a.py || { echo $$ > ../check.pid; sleep 30; }"]')
+    proc = subprocess.Popen(
+        [sys.executable, os.path.join(HELPERS_DIR, "merge_package.py"), env.repo, "T1"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    deadline = time.time() + 20
+    while not (check_pid := read_pid(pid_file)):
+        assert proc.poll() is None and time.time() < deadline, "the check never ran on the merged tree"
+        time.sleep(0.02)
+    proc.check_pid = check_pid
+    yield proc
+    proc.kill()
+    proc.communicate()
+    if is_running(proc.check_pid):
+        os.kill(proc.check_pid, signal.SIGKILL)
+
+
+def read_pid(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return int(fh.read())
+    except (OSError, ValueError):
+        return None
+
+
+def is_running(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def kill_and_go_on(env, proc):
+    proc.kill()
+    proc.wait()
+    assert merge_head(env)
+    env.write_pkg()
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+def test_a_merge_that_is_stopped_leaves_main_as_it_was(env, slow_merge, sig):
+    before = env.head()
+    slow_merge.send_signal(sig)
+    _, err = slow_merge.communicate(timeout=4)  # pi kills for good after 5 seconds
+    assert slow_merge.returncode == 3, err
+    assert "stopped before it was done" in err
+    assert (env.head(), env.status(), merge_head(env)) == (before, "", False)
+    assert not is_running(slow_merge.check_pid)
+
+
+def test_a_merge_that_was_killed_is_undone_by_the_next_one(env, slow_merge):
+    kill_and_go_on(env, slow_merge)
+    res = env.run_merge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "undid the merge of T1 that was cut off" in res.stderr
+
+
+@pytest.mark.parametrize("staged", [True, False])
+def test_work_added_after_a_killed_merge_is_not_thrown_away(env, slow_merge, staged):
+    kill_and_go_on(env, slow_merge)
+    write(os.path.join(env.repo, "mine.txt"), "mine\n")
+    if staged:
+        git(env.repo, "add", "mine.txt")
+    res = env.run_merge()
+    assert res.returncode == 3
+    assert "the merge of T1 was cut off" in res.stderr
+    assert merge_head(env)
+    assert os.path.exists(os.path.join(env.repo, "mine.txt"))
+
+
+def test_a_merge_that_still_runs_is_not_undone_by_another(env, slow_merge):
+    res = env.run_merge()
+    assert res.returncode == 3
+    assert "another merge is running" in res.stderr
+    assert merge_head(env)
+    assert slow_merge.poll() is None
+
+
+def test_a_merge_the_human_started_is_left_alone(env):
+    git(env.repo, "merge", "--no-ff", "--no-commit", "pkg/T1")
+    res = env.run_merge()
+    assert res.returncode == 3
+    assert "main tree is not clean" in res.stderr
+    assert merge_head(env)
+
+
+def test_a_withdrawn_approval_does_not_count(env):
+    withdrawn = "## ACCEPTED\n\nx\n\n" + AUTH + "\n## Merge withdrawn\n\nSupersedes: Merge authorized\n\nstop\n"
+    env.ledger(withdrawn)
+    assert status_of(env)["authorized"] is False
+    env.assert_refused(3, "not authorized")
+    env.ledger(withdrawn + "\n" + AUTH)
+    assert status_of(env)["authorized"] is True
 
 
 def test_python_cache_left_by_the_checks_does_not_block_the_merge(env):
