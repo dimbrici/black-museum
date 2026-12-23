@@ -252,7 +252,7 @@ def request(repo, pkg_id):
         return []
     except (OSError, ValueError) as exc:
         raise PackageError([f"cannot read {path}: {exc}"])
-    if not _str_list(messages):
+    if not is_str_list(messages):
         raise PackageError([f"{path} must be a list of messages"])
     return messages
 
