@@ -16,13 +16,14 @@ const ENTRY = join(import.meta.dirname, "..", "orch-dispatch.ts");
 const HELPERS = join(import.meta.dirname, "..", "..", "framework", "helpers");
 
 let tool;
+let openTool;
 let missing;
 let root;
 let repo;
 const savedHome = process.env.ORCH_HOME;
 const savedPath = process.env.PATH;
 
-async function loadTool() {
+async function loadTools() {
   const jitiStatic = jitiStaticPath();
   const piNodeModules = resolve(dirname(jitiStatic), "..", "..");
   const { createJiti } = await import(jitiStatic);
@@ -46,7 +47,7 @@ async function loadTool() {
       return { stdout: r.stdout, stderr: r.stderr, code: r.status };
     },
   });
-  return tools.find((definition) => definition.name === "orch_run");
+  return ["orch_run", "orch_open"].map((name) => tools.find((definition) => definition.name === name));
 }
 
 const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
@@ -58,7 +59,7 @@ function put(path, text) {
 
 before(async () => {
   try {
-    tool = await loadTool();
+    [tool, openTool] = await loadTools();
   } catch (cause) {
     missing = `pi loader not available (${cause.message})`;
   }
@@ -178,4 +179,26 @@ test("a medium-risk package goes from its package file to the merge, one call pe
   assert.equal(git("log", "-1", "--format=%P").split(" ")[1], head);
   const states = readFileSync(join(repo, ".planning", "ledger", "T1.md"), "utf8").match(/^## .*/gm);
   assert.deepEqual(states, ["## IMPLEMENTING", "## REVIEWING", "## ACCEPTED", "## AWAITING_INTEGRATION", "## Merge authorized", "## INTEGRATED"]);
+});
+
+test("the orchestrator opens a package and does the work itself, in three calls", async (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  const ctx = [undefined, undefined, { cwd: repo }];
+  const opened = await openTool.execute("id", {
+    objective: "add b",
+    risk: "LOW",
+    owned_paths: ["src/b.py"],
+    contract: [{ claim: "b is there", evidence: "test -f src/b.py" }],
+    checks: ["true"],
+    specs_none: "no spec covers it",
+  }, ...ctx);
+  const { id } = opened.details;
+  const began = await tool.execute("id", { id, self: true }, ...ctx);
+  assert.equal(began.details.outcome, "own_work", began.content[0].text);
+  const { own } = JSON.parse(readFileSync(join(repo, ".planning", "ledger", `${id}.lanes.json`), "utf8")).implementation;
+  writeFileSync(join(own, "src", "b.py"), "b = 1\n");
+  const done = await tool.execute("id", { id, shown: { C1: "the file is there" }, mergeApproval: "add b and merge it" }, ...ctx);
+  assert.equal(done.details.outcome, "integrated", done.content[0].text);
+  assert.equal(readFileSync(join(repo, "src", "b.py"), "utf8"), "b = 1\n");
+  assert.ok(existsSync(join(root, "home", "reports", `${id}.md`)));
 });
