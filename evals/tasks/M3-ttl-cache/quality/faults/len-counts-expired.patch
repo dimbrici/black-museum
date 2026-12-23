@@ -1,0 +1,8 @@
+--- a/geo/lookup.py
++++ b/geo/lookup.py
+@@ -49,5 +49,4 @@
+         return self._cache.pop(normalize_key(key), None) is not None
+ 
+     def __len__(self) -> int:
+-        self._purge()
+         return len(self._cache)

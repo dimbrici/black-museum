@@ -1,0 +1,21 @@
+--- a/shipdesk/worker.py
++++ b/shipdesk/worker.py
+@@ -27,12 +27,13 @@
+             return "idle"
+         try:
+             if self.limiter is not None:
+-                self.limiter.acquire(f"worker:{job['kind']}")
++                try:
++                    self.limiter.acquire(f"worker:{job['kind']}")
++                except RateLimited as exc:
++                    self.queue.push_front(job)
++                    self.retry_after = exc.retry_after
++                    return "deferred"
+             self.results.append(self._dispatch(job))
+-        except RateLimited as exc:
+-            self.queue.push_front(job)
+-            self.retry_after = exc.retry_after
+-            return "deferred"
+         except ShipDeskError as exc:
+             self.failures.append((job, exc))
+         return "done"

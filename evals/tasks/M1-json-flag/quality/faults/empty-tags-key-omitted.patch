@@ -1,0 +1,11 @@
+--- a/inventory/cli.py
++++ b/inventory/cli.py
+@@ -32,6 +32,8 @@
+ def item_json(item: Item) -> dict:
+     rec = item.to_record()
+     rec["value"] = item.value
++    if not rec["tags"]:
++        del rec["tags"]
+     return rec
+ 
+ 

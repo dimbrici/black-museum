@@ -9,3 +9,5 @@
 5. `sched.planner.runs_between(rule, start, end)` returns every run `r` with `start < r <= end` comparing instants. `start` and `end` may be in the rule's own zone (comparison must not be confused by two datetimes sharing a tzinfo object).
 
 Standard-library `zoneinfo` only; the public names and signatures (`DailyRule`, `parse_rule`, `upcoming`, `runs_between`, `resolve`) stay the same. Existing tests must still pass.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

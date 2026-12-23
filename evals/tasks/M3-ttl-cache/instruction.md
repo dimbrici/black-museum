@@ -17,3 +17,5 @@ Resolver(backend, ttl=60.0, max_size=128, clock=time.monotonic)
 7. Invalid configuration raises `ValueError` at construction: `ttl` not `None` and `<= 0`, or `max_size < 1`.
 
 `geo.config` already defines `DEFAULT_TTL` and `DEFAULT_MAX_SIZE`; use them for the defaults. `geo.service` must keep working unchanged. Existing tests must still pass.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

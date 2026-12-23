@@ -1,0 +1,20 @@
+--- a/workpool/pool.py
++++ b/workpool/pool.py
+@@ -80,16 +80,7 @@
+         (in input order) if there was one.
+         """
+         handles = [self.submit(fn, item) for item in iterable]
+-        first_error = None
+-        results = []
+-        for h in handles:
+-            err = h.exception()
+-            if err is not None and first_error is None:
+-                first_error = err
+-            results.append(None if err is not None else h.result())
+-        if first_error is not None:
+-            raise first_error
+-        return results
++        return [h.result() for h in handles]
+ 
+     def stats(self):
+         """Return a snapshot of the pool counters as a dict."""

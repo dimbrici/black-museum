@@ -1,0 +1,11 @@
+--- a/tasklog/cli.py
++++ b/tasklog/cli.py
+@@ -37,7 +37,7 @@
+         return 0
+     page = 1 if args.page is None else args.page
+     size = 10 if args.page_size is None else args.page_size
+-    if size < 1 or size > 100:
++    if size < 1 or size >= 100:
+         return _usage_error("--page-size must be between 1 and 100")
+     if page < 1:
+         return _usage_error("--page must be >= 1")

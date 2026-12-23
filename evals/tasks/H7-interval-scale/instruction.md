@@ -15,3 +15,5 @@ Behaviour must stay exactly as documented in the docstrings and as the existing 
 - Outputs are lists of `(start, end)` tuples sorted by `(start, end)`; the input collections are never modified; `overlapping` keeps duplicate intervals.
 
 Standard library only. Keep the public API and imports (`from spans import ...`) unchanged.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

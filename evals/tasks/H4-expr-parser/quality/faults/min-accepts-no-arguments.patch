@@ -1,0 +1,11 @@
+--- a/calc/evaluator.py
++++ b/calc/evaluator.py
+@@ -117,7 +117,7 @@
+ 
+ _ARITY = {
+     "abs": (1, 1, "abs() takes exactly 1 argument"),
+-    "min": (1, None, "min() takes at least 1 argument"),
++    "min": (0, None, "min() takes at least 1 argument"),
+     "max": (1, None, "max() takes at least 1 argument"),
+     "round": (1, 2, "round() takes 1 or 2 arguments"),
+ }

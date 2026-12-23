@@ -10,3 +10,5 @@ Required change:
 - Positive quantities work as before, including the default `quantity=1` and adding to an existing SKU.
 
 Make the change so the behaviour above holds. The tests in `tests/` must pass with `pytest`.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface: `from shop import Cart` and its methods.

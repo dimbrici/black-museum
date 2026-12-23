@@ -1,0 +1,11 @@
+--- a/httpwrap/retry.py
++++ b/httpwrap/retry.py
+@@ -20,7 +20,7 @@
+             raise ValueError("max_delay must be >= 0")
+ 
+     def delay(self, retry_number: int) -> float:
+-        delay = self.base * self.factor ** (retry_number - 1)
++        delay = self.base * self.factor ** retry_number
+         if self.max_delay is not None:
+             delay = min(delay, self.max_delay)
+         return delay

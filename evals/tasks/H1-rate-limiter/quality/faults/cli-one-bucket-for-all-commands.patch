@@ -1,0 +1,11 @@
+--- a/shipdesk/cli.py
++++ b/shipdesk/cli.py
+@@ -28,7 +28,7 @@
+     client = client or ApiClient(FakeTransport())
+     if limiter is not None:
+         try:
+-            limiter.acquire(f"cli:{args.command}")
++            limiter.acquire("cli")
+         except RateLimited as exc:
+             print(f"rate limited: retry after {exc.retry_after:.1f}s", file=err)
+             return 75

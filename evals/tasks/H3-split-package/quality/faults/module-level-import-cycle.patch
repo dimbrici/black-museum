@@ -1,0 +1,19 @@
+--- a/lib/models.py
++++ b/lib/models.py
+@@ -1,6 +1,7 @@
+ """Domain objects."""
+ from ._constants import DEFAULT_DELIMITER, MAX_MINUTES_PER_ENTRY
+ from .errors import ValidationError
++from .parsing import parse_entry
+ from .util import clamp, slugify
+ 
+ 
+@@ -29,8 +30,6 @@
+ 
+     @classmethod
+     def from_line(cls, line, delimiter=DEFAULT_DELIMITER):
+-        from .parsing import parse_entry
+-
+         return parse_entry(line, delimiter)
+ 
+     @property

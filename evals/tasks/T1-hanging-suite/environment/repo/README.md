@@ -42,7 +42,9 @@ with Pool(workers=4, queue_size=16) as pool:
    exception object (every time it is called). If `timeout` seconds pass first it raises `TimeoutError`.
 3. `exception(timeout=None)` returns the exception the task raised, or `None` if it returned; `TimeoutError` as above.
 4. Exceptions raised by tasks are stored in the handle. They are never lost and never take down a worker thread.
-5. `add_done_callback(fn)` arranges for `fn(handle)` to be called once the handle is done.
+5. A handle is resolved exactly once: a later attempt to resolve it again, with a value or an exception, is
+   ignored. The first outcome stays and no callback is called a second time.
+6. `add_done_callback(fn)` arranges for `fn(handle)` to be called once the handle is done.
    - Every callback is called exactly once, in the order the callbacks were registered.
    - A callback registered while the task is unfinished runs in the pool thread that ran the task, right after the
      handle is resolved and before that thread takes another task.
@@ -51,6 +53,9 @@ with Pool(workers=4, queue_size=16) as pool:
      thread that is running the callbacks.)
    - A callback that raises `Exception` is ignored: later callbacks still run, the handle keeps its result,
      and the worker keeps working. For callbacks run by a pool thread, `stats()["callback_errors"]` counts it.
+   - A callback that raises a `BaseException` which is not an `Exception` (for example `SystemExit`) is treated
+     exactly the same way: it is ignored and counted, later callbacks still run, callbacks registered afterwards
+     still run, and the worker keeps working.
    - `done()` is already true and `result()` already works inside a callback.
 
 ### Shutdown

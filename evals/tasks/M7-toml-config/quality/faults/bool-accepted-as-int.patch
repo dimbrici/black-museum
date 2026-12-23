@@ -1,0 +1,10 @@
+--- a/appconf/toml_loader.py
++++ b/appconf/toml_loader.py
+@@ -30,6 +30,6 @@
+     expected = type(default)
+     if expected is float and isinstance(value, int) and not isinstance(value, bool):
+         return float(value)
+-    if type(value) is not expected:
++    if not isinstance(value, expected):
+         raise ConfigError(f"{where}: expected {expected.__name__}, got {type(value).__name__}")
+     return value

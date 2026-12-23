@@ -10,3 +10,5 @@ Required behaviour:
 - Keep the existing `ValueError` when `page < 1` or `size < 1`.
 
 Fix the bug so the behaviour above holds. Keep the signature `paginate(items, page, size)`. The tests in `tests/` must pass with `pytest`.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface: `from pager import paginate`.

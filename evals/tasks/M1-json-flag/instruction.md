@@ -21,3 +21,5 @@ Requirements:
 - Without `--json`, output must be byte-for-byte what it is today.
 - Non-ASCII names must round-trip through the JSON output.
 - Existing tests under `tests/` must still pass. The `add` command is not affected.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

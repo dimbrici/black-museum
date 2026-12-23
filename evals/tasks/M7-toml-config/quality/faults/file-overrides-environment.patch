@@ -1,0 +1,19 @@
+--- a/appconf/loader.py
++++ b/appconf/loader.py
+@@ -28,13 +28,13 @@
+ def load_config(path=None, environ=None) -> dict:
+     """Defaults, then the file at `path` (TOML if *.toml, else INI), then environment."""
+     cfg = fresh_defaults()
++    if environ is None:
++        environ = os.environ
++    _apply(cfg, env_overrides(environ), "env ")
+     if path is not None:
+         path = os.fspath(path)
+         if path.lower().endswith(".toml"):
+             _apply_typed(cfg, read_toml(path))
+         else:
+             _apply(cfg, read_ini(path), "")
+-    if environ is None:
+-        environ = os.environ
+-    _apply(cfg, env_overrides(environ), "env ")
+     return cfg

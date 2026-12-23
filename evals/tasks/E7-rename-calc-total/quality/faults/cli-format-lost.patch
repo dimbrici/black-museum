@@ -1,0 +1,11 @@
+--- a/billing/cli.py
++++ b/billing/cli.py
+@@ -10,7 +10,7 @@
+     for arg in args:
+         price, qty = arg.split(":")
+         items.append({"price": float(price), "qty": int(qty)})
+-    print(f"{compute_total(items):.2f}")
++    print(compute_total(items))
+     return 0
+ 
+ 

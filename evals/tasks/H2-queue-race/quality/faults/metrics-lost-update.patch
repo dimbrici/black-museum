@@ -1,0 +1,14 @@
+--- a/jobqueue/metrics.py
++++ b/jobqueue/metrics.py
+@@ -10,9 +10,9 @@
+         self._yield = lambda point: None
+ 
+     def incr(self, name, by=1):
++        current = self.counts.get(name, 0)
++        self._yield("metrics:incr")
+         with self._lock:
+-            current = self.counts.get(name, 0)
+-            self._yield("metrics:incr")
+             self.counts[name] = current + by
+             return self.counts[name]
+ 

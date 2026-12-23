@@ -1,0 +1,11 @@
+--- a/httpwrap/client.py
++++ b/httpwrap/client.py
+@@ -30,7 +30,7 @@
+                 self.sleep(self.retry.delay(attempt))
+                 continue
+             if 500 <= response.status <= 599 and not last:
+-                override = parse_retry_after(get_header(response.headers, "Retry-After"))
++                override = parse_retry_after(response.headers.get("Retry-After"))
+                 self.sleep(override if override is not None else self.retry.delay(attempt))
+                 continue
+             if response.status >= 400:

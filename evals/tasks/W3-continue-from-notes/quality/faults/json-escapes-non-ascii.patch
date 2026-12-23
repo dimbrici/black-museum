@@ -1,0 +1,8 @@
+--- a/datakit/export.py
++++ b/datakit/export.py
+@@ -25,4 +25,4 @@
+             lines.append(",".join(_csv_field(record.get(name)) for name in columns))
+         return "\n".join(lines) + "\n"
+     rows = [{name: record.get(name) for name in columns} for record in sorted(records, key=lambda r: r["id"])]
+-    return json.dumps(rows, indent=2, ensure_ascii=False) + "\n"
++    return json.dumps(rows, indent=2) + "\n"

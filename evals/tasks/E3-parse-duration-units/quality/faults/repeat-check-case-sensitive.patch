@@ -1,0 +1,13 @@
+--- a/durations/parse.py
++++ b/durations/parse.py
+@@ -17,9 +17,8 @@
+     total = 0
+     seen = set()
+     for number, unit in _PART.findall(text):
+-        unit = unit.lower()
+         if unit in seen:
+             raise ValueError(f"repeated unit in duration: {text!r}")
+         seen.add(unit)
+-        total += int(number) * _UNIT_SECONDS[unit]
++        total += int(number) * _UNIT_SECONDS[unit.lower()]
+     return total

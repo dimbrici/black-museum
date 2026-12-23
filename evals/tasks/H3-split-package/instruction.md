@@ -16,3 +16,5 @@ Requirements:
 3. **No circular imports.** Every submodule must be importable on its own in a fresh interpreter, in any order (`python -c "import lib.parsing"`, `import lib.formatting`, `import lib.models`, `import lib.errors`), and the graph of *module-level* imports between `lib.*` submodules must be acyclic (imports done inside a function body don't count towards that graph). `lib.errors` must not import anything else from `lib`.
 4. Behaviour is unchanged: parsing, validation, formatting, error messages and `str(Entry)` / `Entry.from_line` / `Timesheet.render` all keep working exactly as before. Existing tests and `scripts/report.py` must still pass/run.
 5. You may add further private modules (e.g. for constants) if you want to.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

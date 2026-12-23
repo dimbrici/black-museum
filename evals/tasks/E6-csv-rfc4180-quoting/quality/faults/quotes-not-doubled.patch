@@ -1,0 +1,11 @@
+--- a/tabular/csv_out.py
++++ b/tabular/csv_out.py
+@@ -6,7 +6,7 @@
+ def _field(value) -> str:
+     text = str(value)
+     if any(ch in _NEEDS_QUOTES for ch in text):
+-        return '"' + text.replace('"', '""') + '"'
++        return '"' + text + '"'
+     return text
+ 
+ 

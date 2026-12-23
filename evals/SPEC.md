@@ -44,3 +44,13 @@ echo 0 > /logs/verifier/reward.txt; exit 1
 ```
 
 Dockerfile for tasks with `setup.sh`: as in the other tasks, then `RUN bash /app/environment_setup.sh` is wrong, so use: `COPY environment/setup.sh /tmp/setup.sh` before `COPY repo/ /app/`, then `RUN cd /app && bash /tmp/setup.sh` instead of the `git init` lines (setup.sh itself does `git init`, the starting commit and any branches).
+
+## Addendum: code quality scores
+
+Quality is scored after a run, from the saved `/app`. It never changes `reward.txt`. The scorer lives in anyeval; this folder holds only per-task data.
+
+- `tasks/<id>/quality/edge/test_*.py`: extra hidden tests for behaviour the instruction (or a file the agent is told to read) implies and a hidden test does not cover. Score: share passed on the agent's `/app`. They pass on the reference.
+- `tasks/<id>/quality/faults/<name>.patch`: one realistic bug each, a `patch -p1` diff against starting repo + reference overlay. 3 to 5 per task.
+- Code tasks ask the agent to add pytest tests under `agent_tests/`, using only the public interface the instruction names. Score: run each agent test on the reference; tests that fail there are invalid. A fault is caught when a valid test fails on reference + patch. Score is caught / total faults (0 with no valid test).
+- `validate.sh` checks that edge tests pass on the reference and that each patch applies and fails at least one hidden or edge test.
+- Tasks without `quality/` get no quality score.

@@ -1,0 +1,11 @@
+--- a/datakit/export.py
++++ b/datakit/export.py
+@@ -16,7 +16,7 @@
+     """Return the records as a string in the given format."""
+     if fmt not in ("csv", "json"):
+         raise ValueError(f"unknown format: {fmt}")
+-    columns = field_names(records)
++    columns = list(records[0]) if records else []
+     if fmt == "csv":
+         if not records:
+             return ""

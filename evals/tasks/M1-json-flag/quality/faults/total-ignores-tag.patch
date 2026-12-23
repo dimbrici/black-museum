@@ -1,0 +1,11 @@
+--- a/inventory/cli.py
++++ b/inventory/cli.py
+@@ -40,7 +40,7 @@
+     if args.json:
+         doc = {
+             "count": len(items),
+-            "total_value": round(sum(i.value for i in items), 2),
++            "total_value": round(sum(i.value for i in store.all()), 2),
+             "items": [item_json(i) for i in items],
+         }
+         print(json.dumps(doc, ensure_ascii=False))

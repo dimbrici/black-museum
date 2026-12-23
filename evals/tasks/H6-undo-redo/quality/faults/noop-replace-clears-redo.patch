@@ -1,0 +1,10 @@
+--- a/texted/editor.py
++++ b/texted/editor.py
+@@ -86,6 +86,7 @@
+         removed = self.text[start:end]
+         before = self.cursor
+         if removed == new:
++            self._redo.clear()
+             self.cursor = cursor_after
+             self._typing_end = None
+             return False

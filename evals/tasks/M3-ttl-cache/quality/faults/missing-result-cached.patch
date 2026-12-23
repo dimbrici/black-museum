@@ -1,0 +1,11 @@
+--- a/geo/lookup.py
++++ b/geo/lookup.py
+@@ -38,8 +38,6 @@
+                 return entry[1]
+             del self._cache[key]
+         record = self.backend.fetch(key)
+-        if record is None:
+-            return None
+         if len(self._cache) >= self.max_size:
+             del self._cache[next(iter(self._cache))]
+         self._cache[key] = (self.clock(), record)

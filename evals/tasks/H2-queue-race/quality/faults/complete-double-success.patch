@@ -1,0 +1,18 @@
+--- a/jobqueue/queue.py
++++ b/jobqueue/queue.py
+@@ -50,11 +50,11 @@
+         return self._get(job_id)
+ 
+     def complete(self, job_id):
++        job = self._get(job_id)
++        if job.status != RUNNING:
++            raise InvalidState(f"job {job_id} is {job.status}, not running")
++        self._yield("complete:check")
+         with self._lock:
+-            job = self._get(job_id)
+-            if job.status != RUNNING:
+-                raise InvalidState(f"job {job_id} is {job.status}, not running")
+-            self._yield("complete:check")
+             job.status = DONE
+ 
+     def fail(self, job_id):

@@ -40,3 +40,5 @@ Ordering rules:
 1. The whole text is tokenized first: an illegal character anywhere is reported (as above) even if a syntax error occurs earlier in the text. So `* $` fails at position 2 with `unexpected character '$'`.
 2. The whole text is then parsed before anything is evaluated: syntax errors win over evaluation errors (`1/0 +` is `unexpected end of input` at position 5).
 3. Evaluation errors (unknown function, undefined variable, arity, `round` digits, arithmetic errors) are then reported for the first failing step in evaluation order: operands left to right and before their operator; for a call, the function name is checked (unknown function, then arity) before the arguments are evaluated, and the arguments are evaluated left to right before the function is applied.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

@@ -14,3 +14,5 @@ Make it accept:
 Anything else raises `ValueError`: the empty string, a number with no unit (`"10"`), a unit other than h/m/s (`"1x"`), a decimal (`"1.5h"`), or a space (`"1 h"`).
 
 Return an `int`. Fix the function so the behaviour above holds, keeping the name `parse_duration(text)`. The tests in `tests/` must pass with `pytest`.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface: `from durations import parse_duration`.
