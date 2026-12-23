@@ -404,7 +404,7 @@ def kill_and_go_on(env, proc):
     env.write_pkg()
 
 
-@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
 def test_a_merge_that_is_stopped_leaves_main_as_it_was(env, slow_merge, sig):
     before = env.head()
     slow_merge.send_signal(sig)
