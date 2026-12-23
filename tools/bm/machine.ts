@@ -7,7 +7,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { apply } from './apply.ts';
+import { apply, writeInstallRecord } from './apply.ts';
 import { expectedFromPayload, inspectHome, type CheckIdentity } from './inspect.ts';
 import { localPayload } from './local-source.ts';
 import { applyProviderOverrides, readProviderOverrides } from './overrides.ts';
@@ -75,6 +75,8 @@ function applyFiles(options: MachineOptions, payload: Payload): { lines: string[
     return { lines, code: plan.exitCode, changed: false };
   }
   if (plan.kind === 'no-op') {
+    // A machine set up by an earlier bm version has no list of installed files yet.
+    writeInstallRecord(options.home, options.project, expectedFromPayload(payload, context));
     return { lines, code: 0, changed: false };
   }
   const faultRoot = options.fault?.startsWith('after-root:') ? options.fault.slice('after-root:'.length) : undefined;

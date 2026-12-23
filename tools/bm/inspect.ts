@@ -148,6 +148,8 @@ export type RootCheck = {
   modeDrift: string[];
   foreign: string[];
   foreignDirs: string[];
+  // Files and folders an earlier run installed and this payload no longer ships.
+  retired: string[];
   missingSeed: string[];
 };
 
@@ -169,6 +171,9 @@ export type SeedCheck = {
   sourceSha: string;
 };
 
+// Per root id: the sha256 of each installed file, by its path in that root.
+export type InstalledFiles = Record<string, Record<string, string>>;
+
 export type RecordCheck = {
   path: string;
   exists: boolean;
@@ -180,6 +185,8 @@ export type RecordCheck = {
   sha: string | null;
   shortSha: string | null;
   installedAt: string | null;
+  // What the last run installed. Empty for a record of an earlier bm version.
+  files: InstalledFiles;
 };
 
 export type DuplicateCheck = {
@@ -206,6 +213,23 @@ export type Report = {
   stale: { recordedSha: string; currentSha: string; isStale: boolean } | null;
 };
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+// Anything that is not a path with its sha is dropped: such a file counts as not ours.
+function installedFiles(raw: unknown): InstalledFiles {
+  if (!isObject(raw)) return {};
+  const out: InstalledFiles = {};
+  for (const [rootId, files] of Object.entries(raw)) {
+    if (!isObject(files)) continue;
+    out[rootId] = Object.fromEntries(
+      Object.entries(files).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+    );
+  }
+  return out;
+}
+
 export function readInstallRecord(home: string): RecordCheck {
   const recordPath = installRecordPath(home);
   const raw = readJsonIfExists(recordPath);
@@ -218,6 +242,7 @@ export function readInstallRecord(home: string): RecordCheck {
     sha: typeof asRecord?.sha === 'string' ? asRecord.sha : null,
     shortSha: typeof asRecord?.shortSha === 'string' ? asRecord.shortSha : null,
     installedAt: typeof asRecord?.installedAt === 'string' ? asRecord.installedAt : null,
+    files: installedFiles(asRecord?.files),
   };
 }
 
@@ -243,10 +268,21 @@ export function checkPrerequisites(home: string, env: PrerequisiteEnv): Prerequi
   return { missing, present, checked };
 }
 
+function parentDirs(rels: Iterable<string>): Set<string> {
+  const dirs = new Set<string>();
+  for (const rel of rels) {
+    const parts = rel.split('/');
+    for (let i = 1; i < parts.length; i += 1) dirs.add(parts.slice(0, i).join('/'));
+  }
+  return dirs;
+}
+
 // One owned root, compared file by file against the payload. A path present on
 // disk that neither the payload nor the seed table explains is foreign: folder
-// replacement would delete it, so it is a stop condition, reported by name.
-function checkRoot(root: ExpectedRoot): RootCheck {
+// replacement would delete it, so it is a stop condition, reported by name. The
+// exception is a file an earlier run installed and nobody edited since: it is
+// retired, and the replacement may drop it.
+function checkRoot(root: ExpectedRoot, installed: Record<string, string>): RootCheck {
   const base: RootCheck = {
     id: root.id,
     destAbs: root.destAbs,
@@ -260,6 +296,7 @@ function checkRoot(root: ExpectedRoot): RootCheck {
     modeDrift: [],
     foreign: [],
     foreignDirs: [],
+    retired: [],
     missingSeed: [],
   };
   if (base.symlink) return { ...base, status: 'symlink' };
@@ -276,11 +313,8 @@ function checkRoot(root: ExpectedRoot): RootCheck {
   const expectedRels = new Set(root.files.map((file) => file.rel));
   const seedRels = new Set(root.seedRels);
 
-  const expectedDirs = new Set<string>();
-  for (const rel of expectedRels) {
-    const parts = rel.split('/');
-    for (let i = 1; i < parts.length; i += 1) expectedDirs.add(parts.slice(0, i).join('/'));
-  }
+  const expectedDirs = parentDirs(expectedRels);
+  const installedDirs = parentDirs(Object.keys(installed));
 
   for (const file of root.files) {
     const entry = actual.get(file.rel);
@@ -309,13 +343,17 @@ function checkRoot(root: ExpectedRoot): RootCheck {
 
   for (const entry of actual.values()) {
     if (expectedRels.has(entry.rel) || seedRels.has(entry.rel)) continue;
-    base.foreign.push(entry.rel);
+    const untouched = entry.kind === 'file' && installed[entry.rel] === sha256OfFile(entry.abs);
+    (untouched ? base.retired : base.foreign).push(entry.rel);
   }
   for (const dir of snapshotDirs(root.destAbs)) {
-    if (!expectedDirs.has(dir)) base.foreignDirs.push(dir);
+    if (expectedDirs.has(dir)) continue;
+    // A file of someone else in there is foreign itself, so it still stops the run.
+    (installedDirs.has(dir) ? base.retired : base.foreignDirs).push(dir);
   }
   base.foreign.sort();
   base.foreignDirs.sort();
+  base.retired.sort();
 
   const clean =
     base.missing.length === 0 &&
@@ -323,6 +361,7 @@ function checkRoot(root: ExpectedRoot): RootCheck {
     base.modeDrift.length === 0 &&
     base.foreign.length === 0 &&
     base.foreignDirs.length === 0 &&
+    base.retired.length === 0 &&
     base.missingSeed.length === 0;
   return { ...base, status: clean ? 'match' : 'drift' };
 }
@@ -373,7 +412,8 @@ export type InspectOptions = {
 
 export function inspectHome(expected: Expected, options: InspectOptions = {}): Report {
   const env = options.env ?? process.env;
-  const roots = expected.roots.map(checkRoot);
+  const record = readInstallRecord(expected.home);
+  const roots = expected.roots.map((root) => checkRoot(root, record.files[root.id] ?? {}));
   const extensionRoot = expected.roots.find((root) => root.id === 'extensions');
   const extensionCheck = roots.find((root) => root.id === 'extensions');
   const globalExtensionRoot = extensionRoot?.destAbs ?? '';
@@ -406,7 +446,7 @@ export function inspectHome(expected: Expected, options: InspectOptions = {}): R
       present: extensionCheck?.present ?? false,
     },
     duplicates,
-    record: readInstallRecord(expected.home),
+    record,
     stale:
       options.stale === undefined || options.stale === null
         ? null
