@@ -186,6 +186,35 @@ def test_unowned_file_in_delta(env):
     assert not os.path.exists(os.path.join(env.repo, "src", "a.py"))
 
 
+def own_all_of_src(env):
+    write_package(env.repo, "T1", text=BASE_PKG.format(id="T1", report=env.report).replace("src/a.py", "src/"))
+
+
+def test_a_file_moved_out_of_a_folder_that_is_not_owned(env):
+    own_all_of_src(env)
+    policy = os.path.join(env.repo, "legal", "POLICY.txt")
+    write(policy, "one\ntwo\nthree\n")
+    commit_all(env.repo)
+    git(env.repo, "checkout", "-q", "pkg/T1")
+    git(env.repo, "merge", "-q", "--no-edit", "main")
+    git(env.repo, "mv", "legal/POLICY.txt", "src/POLICY.txt")
+    commit_all(env.repo)
+    git(env.repo, "checkout", "-q", "main")
+    env.record("handoff")
+    env.assert_refused(3, "files outside the package contract: legal/POLICY.txt")
+    assert os.path.exists(policy)
+
+
+def test_an_owned_file_name_with_an_accent_merges(env):
+    own_all_of_src(env)
+    git(env.repo, "checkout", "-q", "pkg/T1")
+    write(os.path.join(env.repo, "src", "café.py"), "1\n")
+    commit_all(env.repo)
+    git(env.repo, "checkout", "-q", "main")
+    env.record("handoff")
+    assert env.run_merge().returncode == 0
+
+
 def test_protected_file_in_delta(env):
     text = BASE_PKG.format(id="T1", report=env.report) + "protected_paths: [src/a.py]\n"
     write_package(env.repo, "T1", text=text)

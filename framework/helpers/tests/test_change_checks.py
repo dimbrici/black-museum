@@ -10,7 +10,7 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from pkgtest import BASE_PKG, HELPERS_DIR, git, write, write_package
+from pkgtest import BASE_PKG, HELPERS_DIR, commit_all, git, write, write_package
 from test_check_report import GOOD_REPORT, KeptEnv, StagedEnv
 
 sys.path.insert(0, HELPERS_DIR)
@@ -373,6 +373,46 @@ def test_a_deleted_file_counts_as_touched(kept):
     set_list(kept.repo, touching((["tests/"], "raise high-risk")))
     kept.run_check()
     assert checks_record.load(kept.repo, "T1")["raised"]["route"] == "high-risk"
+
+
+def own_all_of_src(kept):
+    kept.write_pkg(text=BASE_PKG.format(id="T1", report=kept.report).replace("src/a.py", "src/"))
+
+
+def moved_out_of_auth(kept):
+    """The package moves a file it does not own into src/, which it owns."""
+    own_all_of_src(kept)
+    write(os.path.join(kept.repo, "auth", "login.py"), "one = 1\ntwo = 2\nthree = 3\n")
+    commit_all(kept.repo, "auth")
+    git(kept.repo, "checkout", "-q", "pkg/T1")
+    git(kept.repo, "merge", "-q", "--no-edit", "main")
+    git(kept.repo, "checkout", "-q", "main")
+    kept.on_branch(files=[("src/login.py", "one = 1\ntwo = 2\nthree = 3\n")], delete=["auth/login.py"])
+
+
+def test_a_file_moved_out_of_a_folder_that_is_not_owned_is_refused(kept):
+    moved_out_of_auth(kept)
+    set_list(kept.repo, listing())
+    assert "FAIL owned: outside contract: auth/login.py\n" in kept.run_check().stdout
+
+
+def test_a_file_moved_out_of_a_listed_path_raises_the_route(kept):
+    moved_out_of_auth(kept)
+    set_list(kept.repo, touching((["auth/"], "raise high-risk")))
+    kept.run_check()
+    assert checks_record.load(kept.repo, "T1")["raised"]["why"] == ["touches: auth/login.py"]
+
+
+@pytest.mark.parametrize("name", ["café.py", "a b.py", 'quo"te.py'])
+def test_a_file_name_git_would_quote_is_checked_like_any_other(kept, name):
+    own_all_of_src(kept)
+    set_list(kept.repo, listing())
+    kept.on_branch(files=[(f"src/{name}", "x = 1\n")])
+    assert "ok owned:" in kept.run_check().stdout
+    kept.on_branch(files=[(f"src/{name}", AWS_KEY), (f"src/tests/{name}", "def test_x():\n    self.skipTest('x')\n")])
+    out = kept.run_check().stdout
+    assert f"FAIL secrets: possible secret at src/{name}:1\n" in out
+    assert "FAIL tests-kept:" in out and f"src/tests/{name}" in out
 
 
 def test_the_highest_route_wins_in_any_order(kept):

@@ -165,10 +165,8 @@ def check_specs(pkg, repo, report_text):
 
 
 def delta_files(pkg, repo):
-    res = git(repo, "diff", "--name-only", f"{pkg['base']}...{pkg['branch']}")
-    if res.returncode != 0:
-        return None
-    return [line for line in res.stdout.splitlines() if line]
+    rows = package_file.changed(repo, pkg["base"], pkg["branch"])
+    return None if rows is None else [path for _, path in rows]
 
 
 TEST_NAME_RE = re.compile(r"(^test_.*\.py|_test\.py|_test\.go|\.test\.[^/]*|\.spec\.[^/]*)\Z")
@@ -186,15 +184,25 @@ def is_test_path(path):
     return bool(TEST_NAME_RE.search(parts[-1])) or any(d in TEST_DIRS for d in parts[:-1])
 
 
+def _header_path(line):
+    """The path in a "--- a/x" or "+++ b/x" line of a diff, None for /dev/null. Git ends a name
+    that holds a space with a tab, and writes one with other special characters as "b/caf\\303\\251"."""
+    name = line[4:].rstrip("\t")
+    if name.startswith('"'):
+        raw = name[1:-1].encode("latin-1", "backslashreplace").decode("unicode_escape")
+        name = raw.encode("latin-1", "replace").decode("utf-8", errors="replace")
+    return name[2:] if name.startswith(("a/", "b/")) else None
+
+
 def _diff_lines(pkg, repo):
     """Yield (path, lineno, sign, text) for each added or removed line."""
-    diff = git(repo, "diff", "-U0", "--no-color", "--no-renames", f"{pkg['base']}...{pkg['branch']}")
+    diff = git(repo, "-c", "core.quotePath=true", "diff", "-U0", "--no-color", "--no-renames", f"{pkg['base']}...{pkg['branch']}")
     if diff.returncode != 0:
         return None
     out, cur, old, new = [], None, 0, 0
     for line in diff.stdout.splitlines():
-        if line.startswith(("+++ b/", "--- a/")):
-            cur = line[6:]
+        if line.startswith(("+++ ", "--- ")) and _header_path(line):
+            cur = _header_path(line)
         elif line.startswith("@@"):
             m = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", line)
             old, new = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
@@ -207,20 +215,8 @@ def _diff_lines(pkg, repo):
     return out
 
 
-def _name_status(pkg, repo):
-    res = git(repo, "diff", "--name-status", "--no-renames", f"{pkg['base']}...{pkg['branch']}")
-    if res.returncode != 0:
-        return None
-    rows = []
-    for line in res.stdout.splitlines():
-        status, _, path = line.partition("\t")
-        if path:
-            rows.append((status[:1], path))
-    return rows
-
-
 def check_tests_kept(pkg, repo):
-    rows = _name_status(pkg, repo)
+    rows = package_file.changed(repo, pkg["base"], pkg["branch"])
     lines = _diff_lines(pkg, repo)
     if rows is None or lines is None:
         return False, f"cannot diff {pkg['base']}...{pkg['branch']}"
@@ -279,7 +275,7 @@ def _regression_row(pkg, repo, row, tests):
 
 
 def check_regression(pkg, repo):
-    rows = _name_status(pkg, repo)
+    rows = package_file.changed(repo, pkg["base"], pkg["branch"])
     if rows is None:
         return False, f"cannot diff {pkg['base']}...{pkg['branch']}"
     tests = [p for st, p in rows if st in ("A", "M") and is_test_path(p)]
@@ -313,11 +309,11 @@ def check_secrets(pkg, repo):
     if files is None:
         return False, f"cannot diff {pkg['base']}...{pkg['branch']}"
     hits = [f"{f} (secret file name)" for f in files if is_secret_path(f)]
-    diff = git(repo, "diff", "-U0", "--no-color", f"{pkg['base']}...{pkg['branch']}")
+    diff = git(repo, "-c", "core.quotePath=true", "diff", "-U0", "--no-color", f"{pkg['base']}...{pkg['branch']}")
     cur, lineno = None, 0
     for line in diff.stdout.splitlines():
         if line.startswith("+++ "):
-            cur = line[6:] if line.startswith("+++ b/") else None
+            cur = _header_path(line)
         elif line.startswith("@@"):
             m = re.search(r"\+(\d+)", line)
             lineno = int(m.group(1)) if m else 0
