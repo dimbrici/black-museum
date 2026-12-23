@@ -24,3 +24,5 @@ Every operation that **changes the text** (`insert`, `backspace`, `delete`, `rep
   - Undoing a merged group undoes all its characters at once and puts the cursor where it was before the first one; redoing puts it after the last one.
 - **History limit**: at most `max_history` undo steps are kept; when a new step would exceed this, the oldest step is dropped (a merged typing group counts as one step, merging into an existing group never drops anything). `max_history=0` disables undo entirely (`undo()` is always `False`, `undo_depth` is 0). The redo history never exceeds the limit either.
 - **Bulk replace**: `texted.search.replace_all(editor, ...)` must be a **single** undo step no matter how many matches it replaces (and zero matches records nothing). Undoing it restores the original text and the cursor from before the call; redoing re-applies it with the cursor where the call originally left it. `replace_all` keeps returning the number of replacements.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

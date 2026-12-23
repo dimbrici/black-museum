@@ -24,3 +24,5 @@ Behaviour of `Client.request` (hence `get`/`post`/`get_json`) when `retry` is se
 7. `RetryPolicy` validates on construction: `ValueError` if `max_attempts < 1`, `base < 0`, `factor < 1`, or `max_delay` is not `None` and `< 0`.
 
 Existing tests must still pass.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

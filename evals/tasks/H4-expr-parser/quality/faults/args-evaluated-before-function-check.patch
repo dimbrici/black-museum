@@ -1,0 +1,16 @@
+--- a/calc/evaluator.py
++++ b/calc/evaluator.py
+@@ -162,12 +162,12 @@
+         b = _eval(node[4], variables)
+         return _binop(node[1], node[2], a, b)
+     name, pos, args = node[1], node[2], node[3]
++    vals = [_eval(a, variables) for _, a in args]
+     if name not in _FUNCS:
+         raise ParseError(pos, f"unknown function {name!r}")
+     lo, hi, msg = _ARITY[name]
+     if len(args) < lo or (hi is not None and len(args) > hi):
+         raise ParseError(pos, msg)
+-    vals = [_eval(a, variables) for _, a in args]
+     if name == "round" and len(vals) == 2 and type(vals[1]) is not int:
+         raise ParseError(args[1][0], "round() digits must be an integer")
+     if name in ("min", "max"):

@@ -12,3 +12,5 @@ def slugify(text: str, max_len: int = 60, sep: str = "-", empty: str = "untitled
 - `contentkit.handles.product_handle(name, max_len=40)` keeps its public signature and its current behaviour for every input (underscore separator, placeholder `"item"`, default max length 40), but must now only delegate to `slugify`: its body is a single `return slugify(...)` statement, and `contentkit/handles.py` must no longer import `re` or `unicodedata`.
 - After the change, the ASCII-folding code (`unicodedata.normalize`) must appear in exactly one module of the package.
 - `contentkit.blog` and `contentkit.catalog` must keep working unchanged for their callers. Existing tests must still pass.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

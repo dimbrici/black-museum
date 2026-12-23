@@ -1,0 +1,9 @@
+--- a/workpool/handle.py
++++ b/workpool/handle.py
+@@ -88,5 +88,5 @@
+                 fn = self._callbacks.pop(0)
+             try:
+                 fn(self)
+-            except BaseException:
++            except Exception:
+                 errors += 1

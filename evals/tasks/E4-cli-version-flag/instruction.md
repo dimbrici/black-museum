@@ -10,3 +10,5 @@ Required behaviour:
 - The existing `hello` subcommand (`python -m tinytool hello NAME`) and `--help` keep working.
 
 Add the flag so the behaviour above holds. The tests in `tests/` must pass with `pytest`.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface: `tinytool.cli.main`, `tinytool.__version__` and `python -m tinytool`.

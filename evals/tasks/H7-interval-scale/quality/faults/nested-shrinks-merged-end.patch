@@ -1,0 +1,12 @@
+--- a/spans/intervals.py
++++ b/spans/intervals.py
+@@ -12,8 +12,7 @@
+     result = []
+     for start, end in items:
+         if result and start <= result[-1][1]:
+-            if end > result[-1][1]:
+-                result[-1] = (result[-1][0], end)
++            result[-1] = (result[-1][0], end)
+         else:
+             result.append((start, end))
+     return result

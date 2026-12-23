@@ -1,0 +1,11 @@
+--- a/tasklog/cli.py
++++ b/tasklog/cli.py
+@@ -41,7 +41,7 @@
+         return _usage_error("--page-size must be between 1 and 100")
+     if page < 1:
+         return _usage_error("--page must be >= 1")
+-    pages = max(1, math.ceil(len(tasks) / size))
++    pages = math.ceil(len(tasks) / size)
+     if page > pages:
+         return _usage_error(f"--page {page} is out of range (1..{pages})")
+     start = (page - 1) * size

@@ -16,6 +16,7 @@ class Handle:
         self._error = None
         self._callbacks = []
         self._callbacks_closed = False  # True once every callback has been called
+        self._resolved = False  # set by the first resolution; later ones are ignored
 
     # -- inspection ---------------------------------------------------------
 
@@ -55,17 +56,24 @@ class Handle:
                 return
         try:
             fn(self)
-        except Exception:
+        except BaseException:  # README: any exception from a callback is ignored
             pass
 
     # -- resolution (used by the pool) ---------------------------------------
 
     def _set_result(self, value):
-        self._value = value
-        return self._finish()
+        return self._resolve(value, None)
 
     def _set_exception(self, error):
-        self._error = error
+        return self._resolve(None, error)
+
+    def _resolve(self, value, error):
+        with self._lock:
+            if self._resolved:
+                return 0
+            self._resolved = True
+            self._value = value
+            self._error = error
         return self._finish()
 
     def _finish(self):
@@ -80,5 +88,5 @@ class Handle:
                 fn = self._callbacks.pop(0)
             try:
                 fn(self)
-            except Exception:
+            except BaseException:
                 errors += 1

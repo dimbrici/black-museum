@@ -1,0 +1,10 @@
+--- a/geo/lookup.py
++++ b/geo/lookup.py
+@@ -35,6 +35,7 @@
+         entry = self._cache.get(key)
+         if entry is not None:
+             if self._fresh(entry[0], self.clock()):
++                self._cache[key] = self._cache.pop(key)
+                 return entry[1]
+             del self._cache[key]
+         record = self.backend.fetch(key)

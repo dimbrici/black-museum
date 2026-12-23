@@ -1,0 +1,11 @@
+--- a/httpwrap/client.py
++++ b/httpwrap/client.py
+@@ -19,7 +19,7 @@
+     def request(self, method: str, path: str, headers=None, body: bytes = b"") -> Response:
+         url = self.base_url + path
+         merged = {**self.default_headers, **(headers or {})}
+-        attempts = self.retry.max_attempts if self.retry else 1
++        attempts = self.retry.max_attempts + 1 if self.retry else 1
+         for attempt in range(1, attempts + 1):
+             last = attempt == attempts
+             try:

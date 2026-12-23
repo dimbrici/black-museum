@@ -1,0 +1,11 @@
+--- a/tasklog/cli.py
++++ b/tasklog/cli.py
+@@ -35,7 +35,7 @@
+     if args.page is None and args.page_size is None:
+         print(format_tasks(tasks))
+         return 0
+-    page = 1 if args.page is None else args.page
++    page = args.page or 1
+     size = 10 if args.page_size is None else args.page_size
+     if size < 1 or size > 100:
+         return _usage_error("--page-size must be between 1 and 100")

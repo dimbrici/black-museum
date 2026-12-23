@@ -1,0 +1,11 @@
+--- a/inventory/cli.py
++++ b/inventory/cli.py
+@@ -31,7 +31,7 @@
+ 
+ def item_json(item: Item) -> dict:
+     rec = item.to_record()
+-    rec["value"] = item.value
++    rec["value"] = item.qty * item.price
+     return rec
+ 
+ 

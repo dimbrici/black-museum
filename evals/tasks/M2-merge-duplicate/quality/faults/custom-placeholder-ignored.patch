@@ -1,0 +1,8 @@
+--- a/contentkit/slug.py
++++ b/contentkit/slug.py
+@@ -11,4 +11,4 @@
+         slug = slug[:max_len]
+         while slug.endswith(sep):
+             slug = slug[: -len(sep)]
+-    return slug or empty
++    return slug or "untitled"

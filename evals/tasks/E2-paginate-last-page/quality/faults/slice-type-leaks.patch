@@ -1,0 +1,8 @@
+--- a/pager/core.py
++++ b/pager/core.py
+@@ -13,4 +13,4 @@
+     if page > total_pages:
+         return []
+     start = (page - 1) * size
+-    return list(items[start:start + size])
++    return items[start:start + size]

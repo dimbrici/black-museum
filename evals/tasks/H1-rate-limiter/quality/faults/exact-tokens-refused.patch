@@ -1,0 +1,11 @@
+--- a/shipdesk/ratelimit.py
++++ b/shipdesk/ratelimit.py
+@@ -37,7 +37,7 @@
+         if cost <= 0 or cost > self.capacity:
+             raise ValueError("cost must be in (0, capacity]")
+         b = self._refill(key)
+-        if b[0] >= cost:
++        if b[0] > cost:
+             b[0] -= cost
+             return None
+         raise RateLimited((cost - b[0]) / self.refill_rate)

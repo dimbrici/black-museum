@@ -13,6 +13,7 @@ graph TD
   E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
   E --> OP["lib/open-package.ts<br/><i>orch_open: judgments -> open package</i>"]
   OP --> LA
+  E --> RQ["lib/request.ts<br/><i>saves what the human typed</i>"]
   E --> RP["lib/run-package.ts<br/><i>orch_run: carries out the open step</i>"]
   RP --> NS["lib/next-step.ts<br/>record -> the one open step"]
   RP --> LA["lib/lanes.ts<br/>worker names + what became of them"]
@@ -429,6 +430,12 @@ only fails today is told in the answer.
 
 `replaces: <id>` corrects an open package. The other fields are copied, the new branch starts from the old
 one's work, the old file stays as it is, and the old package is closed: `orch_run` and the merge refuse it.
+It also saves what the human typed in this session, word for word, in `.planning/ledger/<id>.request.json`
+(`lib/request.ts`). `orch_run` does the same for a package file that a Planner wrote. The file is written once:
+a later message does not change what the package was opened for. Messages from relays (`RELAY_EVENT:`) are left
+out, and a correction keeps the words of the package it replaces. `build_brief.py` prints them above the contract
+for the worker and the reviewer; past 12,000 characters it prints the newest and names the file for the rest.
+
 Whether a package was replaced is read from the package files (`replaces`), so there is no second record.
 
 ## Tool 6 — `orch_run`

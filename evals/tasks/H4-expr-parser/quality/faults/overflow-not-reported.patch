@@ -1,0 +1,11 @@
+--- a/calc/evaluator.py
++++ b/calc/evaluator.py
+@@ -139,8 +139,6 @@
+         r = a ** b
+     except ZeroDivisionError:
+         raise ParseError(pos, "division by zero") from None
+-    except OverflowError:
+-        raise ParseError(pos, "numeric overflow") from None
+     if isinstance(r, complex):
+         raise ParseError(pos, "result is not a real number")
+     return r

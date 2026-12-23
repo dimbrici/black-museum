@@ -1,0 +1,27 @@
+--- a/jobqueue/queue.py
++++ b/jobqueue/queue.py
+@@ -29,15 +29,16 @@
+     def claim(self, worker="w"):
+         """Return the oldest pending job, marked running, or None."""
+         with self._lock:
+-            for job_id in sorted(self._jobs):
+-                job = self._jobs[job_id]
+-                if job.status == PENDING:
+-                    self._yield("claim:found")
+-                    job.status = RUNNING
+-                    job.worker = worker
+-                    job.attempts += 1
+-                    return job
++            pending = [j for _, j in sorted(self._jobs.items()) if j.status == PENDING]
++        if not pending:
+             return None
++        job = pending[0]
++        self._yield("claim:found")
++        with self._lock:
++            job.status = RUNNING
++            job.worker = worker
++            job.attempts += 1
++            return job
+ 
+     def _get(self, job_id):
+         with self._lock:

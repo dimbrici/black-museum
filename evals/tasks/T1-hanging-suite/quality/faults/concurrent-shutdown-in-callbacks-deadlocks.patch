@@ -1,0 +1,11 @@
+--- a/workpool/pool.py
++++ b/workpool/pool.py
+@@ -122,7 +122,7 @@
+                     self._waiting += 1
+                     self._cv.notify_all()
+                     try:
+-                        while not self._queue and self._running > self._waiting:
++                        while not self._queue and self._running > 1:
+                             self._cv.wait()
+                     finally:
+                         self._waiting -= 1

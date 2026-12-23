@@ -1,0 +1,11 @@
+--- a/texted/editor.py
++++ b/texted/editor.py
+@@ -43,7 +43,7 @@
+         if self.max_history <= 0:
+             return
+         self._undo.append(step)
+-        del self._undo[:-self.max_history]
++        del self._undo[:-self.max_history - 1]
+ 
+     def begin_group(self):
+         self._typing_end = None

@@ -1,0 +1,11 @@
+--- a/jobqueue/pool.py
++++ b/jobqueue/pool.py
+@@ -23,7 +23,7 @@
+             try:
+                 self.handler(job)
+             except Exception:
+-                self.queue.fail(job.id)
++                self.queue.complete(job.id)
+                 self.metrics.incr("failed")
+             else:
+                 self.queue.complete(job.id)

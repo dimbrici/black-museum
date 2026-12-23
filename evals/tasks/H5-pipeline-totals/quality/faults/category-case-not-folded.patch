@@ -1,0 +1,11 @@
+--- a/ledgerflow/normalise.py
++++ b/ledgerflow/normalise.py
+@@ -8,7 +8,7 @@
+ 
+ 
+ def normalise_category(name):
+-    return " ".join(name.split()).lower() or "uncategorised"
++    return " ".join(name.split()) or "uncategorised"
+ 
+ 
+ def normalise(txns, base=BASE):

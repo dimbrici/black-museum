@@ -1,0 +1,11 @@
+--- a/texted/editor.py
++++ b/texted/editor.py
+@@ -112,7 +112,7 @@
+         return True
+ 
+     def _typing_flag(self, s):
+-        return len(s) == 1 and s != "\n"
++        return len(s) == 1
+ 
+     def insert(self, s):
+         """Insert ``s`` at the cursor; the cursor ends up after it."""

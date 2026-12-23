@@ -8,3 +8,5 @@ Do the whole rename:
 - Keep these names and their behaviour unchanged: `TAX_RATE`, `build_invoice`, `daily_report` and `main`.
 
 The tests in `tests/` must pass with `pytest`.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface: `compute_total` from `billing.pricing`, `build_invoice`, `daily_report` and `billing.cli.main`.

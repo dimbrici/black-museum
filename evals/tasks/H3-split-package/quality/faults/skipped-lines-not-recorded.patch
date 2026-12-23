@@ -1,0 +1,10 @@
+--- a/lib/parsing.py
++++ b/lib/parsing.py
+@@ -68,7 +68,6 @@
+             sheet.add(parse_entry(line, delimiter))
+         except LibError as exc:
+             if skip_invalid:
+-                sheet.skipped.append((line_no, str(exc)))
+                 continue
+             if isinstance(exc, ParseError):
+                 exc.line_no = line_no

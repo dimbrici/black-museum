@@ -46,7 +46,7 @@ def test_import_module_and_visible_tests_unchanged():
 
 def test_no_unexpected_new_files():
     extra = set(current_files()) - (set(MANIFEST) | set(EXCLUDED))
-    allowed = {n for n in extra if n.startswith("tests/test_export") and n.endswith(".py")}
+    allowed = {n for n in extra if n.startswith(("tests/test_export", "agent_tests/")) and n.endswith(".py")}
     assert extra <= allowed, extra - allowed
 
 

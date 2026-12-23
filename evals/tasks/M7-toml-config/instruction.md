@@ -8,3 +8,5 @@
 - **Errors.** A missing file raises `ConfigError("config file not found: <path>")` as today for INI. Invalid TOML syntax raises `ConfigError` whose message contains the path (do not leak `tomllib.TOMLDecodeError`).
 - **Precedence is unchanged:** defaults < file < environment variables, whichever file format is used. Environment values are still strings coerced by the default's type with their existing error messages.
 - Keep the code organised sensibly (e.g. a new `appconf/toml_loader.py`); `load_config`'s signature and the existing tests must keep working.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

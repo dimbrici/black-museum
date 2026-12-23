@@ -1,0 +1,11 @@
+--- a/inventory/cli.py
++++ b/inventory/cli.py
+@@ -52,7 +52,7 @@
+ def cmd_show(args, store: Store) -> int:
+     item = store.get(args.sku)
+     if item is None:
+-        print(f"error: no such item: {args.sku}", file=sys.stderr)
++        print(f"error: no such item: {args.sku}", file=sys.stdout if args.json else sys.stderr)
+         return 1
+     if args.json:
+         print(json.dumps(item_json(item), ensure_ascii=False))

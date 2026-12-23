@@ -30,12 +30,15 @@ owns(owned_paths, relpath): an entry ending in "/" is a directory prefix; an
 entry with "**" matches across directories; otherwise a glob on the whole path
 where "*" and "?" never cross "/".
 
+request_path(repo, id), request(repo, id): the human's own messages, a JSON list in
+.planning/ledger/<ID>.request.json that orch_open or orch_run saved; [] without that file.
 changed(repo, base, branch): the files a branch changed; a moved file counts under both names.
 
 spec_refs(pkg): list of (path, heading or None) from specs; [] for specs_none.
 """
 
 import glob
+import json
 import os
 import re
 import subprocess
@@ -234,6 +237,24 @@ def find(repo, pkg_id):
     if not os.path.isfile(path):
         raise PackageError([f"no package file for {pkg_id}: {path}"])
     return path
+
+
+def request_path(repo, pkg_id):
+    return os.path.join(repo, ".planning", "ledger", f"{pkg_id}.request.json")
+
+
+def request(repo, pkg_id):
+    path = request_path(repo, pkg_id)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            messages = json.load(fh)
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as exc:
+        raise PackageError([f"cannot read {path}: {exc}"])
+    if not _str_list(messages):
+        raise PackageError([f"{path} must be a list of messages"])
+    return messages
 
 
 def _glob_regex(pattern):

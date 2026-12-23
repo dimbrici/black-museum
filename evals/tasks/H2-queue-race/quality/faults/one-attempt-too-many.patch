@@ -1,0 +1,11 @@
+--- a/jobqueue/queue.py
++++ b/jobqueue/queue.py
+@@ -63,7 +63,7 @@
+             if job.status != RUNNING:
+                 raise InvalidState(f"job {job_id} is {job.status}, not running")
+             self._yield("fail:check")
+-            job.status = DEAD if job.attempts >= self.max_attempts else PENDING
++            job.status = DEAD if job.attempts > self.max_attempts else PENDING
+             job.worker = None
+ 
+     def stats(self):

@@ -1,0 +1,31 @@
+--- a/calc/evaluator.py
++++ b/calc/evaluator.py
+@@ -65,23 +65,23 @@
+         return node
+ 
+     def term(self):
+-        node = self.unary()
++        node = self.power()
+         while self.is_op("*", "/", "%"):
+             op = self.next()
+-            node = ("bin", op[1], op[2], node, self.unary())
++            node = ("bin", op[1], op[2], node, self.power())
+         return node
+ 
+     def unary(self):
+         if self.is_op("+", "-"):
+             op = self.next()
+             return ("un", op[1], op[2], self.unary())
+-        return self.power()
++        return self.atom()
+ 
+     def power(self):
+-        base = self.atom()
++        base = self.unary()
+         if self.is_op("**"):
+             op = self.next()
+-            return ("bin", "**", op[2], base, self.unary())
++            return ("bin", "**", op[2], base, self.power())
+         return base
+ 
+     def atom(self):
