@@ -655,6 +655,20 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
     );
   }
 
+  const existing = await agentLookup(pi, params.agent);
+  if (existing.state === "found") {
+    throw new Error(
+      `an agent named '${params.agent}' already exists (state ${existing.agent.agent_status ?? "?"}); ` +
+        "refusing to replace it. Stop it first, or pick another name.",
+    );
+  }
+  if (existing.state === "unknown") {
+    throw new Error(
+      `could not confirm that no agent named '${params.agent}' exists (${existing.detail}); ` +
+        "refusing to start one that might replace it. Check herdr and dispatch again.",
+    );
+  }
+
   let pane = params.pane?.trim() ?? "";
   let tab: string | undefined;
   if (!pane) {
@@ -684,20 +698,6 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
     pane = parsed?.result?.root_pane?.pane_id ?? "";
     tab = parsed?.result?.tab?.tab_id ?? parsed?.result?.tab;
     if (!pane) throw new Error("could not read the new tab's root pane id from herdr");
-  }
-
-  const existing = await agentLookup(pi, params.agent);
-  if (existing.state === "found") {
-    throw new Error(
-      `an agent named '${params.agent}' already exists (state ${existing.agent.agent_status ?? "?"}); ` +
-        "refusing to replace it. Stop it first, or pick another name.",
-    );
-  }
-  if (existing.state === "unknown") {
-    throw new Error(
-      `could not confirm that no agent named '${params.agent}' exists (${existing.detail}); ` +
-        "refusing to start one that might replace it. Check herdr and dispatch again.",
-    );
   }
 
   const startArgs = [

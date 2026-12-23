@@ -99,7 +99,8 @@ directory name, so two projects never share a `/tmp` namespace:
 ```
 
 Resolution order, highest first: `ORCH_HOME` → a one-line
-`.planning/orch/orch-home` pin file in the repo → `/tmp/orch/<basename(cwd)>`.
+`.planning/orch/orch-home` pin file in the repo → `/tmp/orch/<basename(cwd)>`. A worker in `<repo>.worktrees/<ID>`
+uses the state of `<repo>`, so its events reach the Orchestrator's inbox.
 Per-consumer overrides still win over the shared root: `ORCH_RELAY_DIR`,
 `ORCH_EVENTS_DIR`, `RUN_COMMAND_RUNS_DIR`.
 
