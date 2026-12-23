@@ -123,9 +123,9 @@ Narrow ledger and Architect bookkeeping permission plus exactly approved batch i
 
 Fresh implementation then independent review for recorded blocking findings; maximum three cycles per package.
 
-### Finding and reproduction
+### Finding and case
 
-Findings name defects or opportunities; reproductions supply concrete evidence for actionable blocking findings.
+A case is one small test a reviewer writes, with the sentence it comes from. A finding blocks only when a case shows it; any other concern is a note.
 
 ### Invariant
 

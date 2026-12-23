@@ -5,7 +5,8 @@ PASS verdict), and read by the merge step. Each entry names the branch head it w
 made at, so a later commit makes the record stale. The ledger text is prose the
 Orchestrator writes; this file is what the checks themselves said.
 
-    {"handoff": {"commit": "<sha>"}, "review": {"commit": "<sha>", "result": "PASS"}}
+    {"handoff": {"commit": "<sha>"}, "review": {"commit": "<sha>", "result": "PASS",
+     "failed": [<every case that failed a review of this package, see review_cases.py>]}}
 """
 
 import json

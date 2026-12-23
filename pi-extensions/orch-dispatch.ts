@@ -718,6 +718,7 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
     resultPath,
     "--orch-kind",
     plan.kind,
+    ...(params.package ? ["--orch-package", params.package.trim()] : []),
     // The session carries the agent's name, so records such as pi-meter's can be told apart.
     "--name",
     params.agent,
@@ -843,7 +844,7 @@ function runDeps(pi: ExtensionAPI, ctx: ExtensionContext, id: string): RunDeps {
     status: () => runHelper(pi, ctx, MERGE_BACK_RELATIVE, [id, "--status"]),
     handoff: (args) => runHelper(pi, ctx, HANDOFF_CHECK_RELATIVE, [id, ...args], PACKAGE_CHECK_MS),
     compareReview: ([task]) => runHelper(pi, ctx, REVIEW_SNAPSHOT_RELATIVE, [id, "compare", snapshotPath(cwd, task)]),
-    recordReview: ([reviewFile]) => runHelper(pi, ctx, RECORD_REVIEW_RELATIVE, [id, reviewFile]),
+    recordReview: ([reviewFile]) => runHelper(pi, ctx, RECORD_REVIEW_RELATIVE, [id, reviewFile], PACKAGE_CHECK_MS),
     merge: () => runHelper(pi, ctx, MERGE_BACK_RELATIVE, [id], MERGE_BACK_MS),
     prepareFolder: () => runHelper(pi, ctx, PREPARE_WORKTREE_RELATIVE, [id]),
     ownWork: (args) => runHelper(pi, ctx, OWN_WORK_RELATIVE, [id, ...args]),

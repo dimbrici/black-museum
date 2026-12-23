@@ -70,7 +70,7 @@ The call returns as soon as the brief is submitted and the first state change is
 A worker that stops is done, and `orch-report.ts` decides what that means. It writes `<report>.result.json` atomically (`{ kind, outcome, head_sha, reason, summary, by, at }`), by one of two ways:
 
 - **The worker stops** (`by: "settle_hook"`). An implementation is `ready` when its report is written, its worktree is clean, and something is new since the last prompt. `head_sha` is read from git. A plan or decision is `done` when its report is written.
-- **The worker calls `orch_report`** (`by: "orch_report"`), for what code cannot know: a review's or read-back's verdict, `blocked`, `brief_rejected`, `insufficient`, `question`. The tool checks that the outcome is legal for `--orch-kind`, that the report file exists (except for `question`), and that `reason` is filled when required.
+- **The worker calls `orch_report`** (`by: "orch_report"`), for what code cannot know: a review's or read-back's verdict, `blocked`, `brief_rejected`, `insufficient`, `question`. The tool checks that the outcome is legal for `--orch-kind`, that the report file exists (except for `question`), and that `reason` is filled when required. For a review's `pass` or `fail` it also runs the reviewer's own cases (`review_cases.py`) and refuses a verdict they do not bear out.
 
 `ready` means "worth checking". The full handoff check (`check_report.py`) runs in `orch_run`, and a failure goes back to the same worker.
 
