@@ -20,7 +20,7 @@ Checks:
             (lower by default)
 
 check(pkg, repo) returns (ok, one-line detail) for change_checks. export_tree and
-run_in are shared with change_checks.
+run_in are shared with change_checks; run_full, measure and exit_text with open_package.
 """
 
 import math
@@ -45,16 +45,22 @@ def export_tree(repo, rev, dest):
     return tar.returncode == 0
 
 
-def run_in(cmd, cwd):
-    """Run cmd with bash in cwd: (exit code, stdout bytes); the code is None on timeout."""
+def run_full(cmd, cwd):
+    """Run cmd with bash in cwd: (exit code, stdout bytes, stderr bytes); the code is None on timeout."""
     try:
         res = subprocess.run(["bash", "-c", cmd], cwd=cwd, capture_output=True, check=False, timeout=RUN_TIMEOUT)
     except subprocess.TimeoutExpired:
-        return None, b""
-    return res.returncode, res.stdout
+        return None, b"", b""
+    return res.returncode, res.stdout, res.stderr
 
 
-def _measure(cmd, tree):
+def run_in(cmd, cwd):
+    """run_full without stderr: (exit code, stdout bytes)."""
+    return run_full(cmd, cwd)[:2]
+
+
+def measure(cmd, tree):
+    """(value, None), or (None, why there is no number)."""
     code, out = run_in(cmd, tree)
     if code is None:
         return None, "timed out"
@@ -80,7 +86,7 @@ def _run_side(pkg, repo, rev):
         return {
             "battery": [(cmd, run_in(cmd, tree)[0]) for cmd in pkg["checks"]],
             "golden": [(cmd, *run_in(cmd, tree)) for cmd in ref.get("golden", [])],
-            "measure": _measure(ref["measure"], tree),
+            "measure": measure(ref["measure"], tree),
         }
     finally:
         shutil.rmtree(tree, ignore_errors=True)
@@ -90,17 +96,17 @@ def _first_red(rows):
     return next(((cmd, code) for cmd, code in rows if code != 0), None)
 
 
-def _exit_text(code):
+def exit_text(code):
     return "times out" if code is None else f"exits {code}"
 
 
 def _battery(base, head):
     red = _first_red(base["battery"])
     if red:
-        return False, f"base is red: `{red[0]}` {_exit_text(red[1])}; behaviour cannot be compared"
+        return False, f"base is red: `{red[0]}` {exit_text(red[1])}; behaviour cannot be compared"
     red = _first_red(head["battery"])
     if red:
-        return False, f"head fails: `{red[0]}` {_exit_text(red[1])}"
+        return False, f"head fails: `{red[0]}` {exit_text(red[1])}"
     return True, f"{len(base['battery'])} command(s) pass on base and head"
 
 

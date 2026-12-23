@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Open a package: write .planning/ledger/<ID>.package.yaml from what only a mind can decide.
+
+    open_package.py <repo> <request>    <request> is one JSON object
+
+The request holds judgments: objective, risk, owned_paths, contract, specs or specs_none, and
+when needed checks, protected_paths, tests_may_change, refactor, route, plan, skills. An `id` is
+taken when the task has one already. `report_dir` says where reports go; the caller sets it.
+Code fills in the rest:
+
+  id        the next free T<number>
+  contract  row ids C1, C2, ... where a row has none
+  base      the branch checked out in the main tree, which is where the merge has to happen
+  branch    pkg/<id>
+  report    <report_dir>/<id>.md
+  checks    those of the package merged last, when the request names none
+
+`replaces: <ID>` starts from that package instead: its fields are copied, those in the request
+are changed, and the new branch starts from the old one's commits, with edits not yet committed
+in its worktree committed first. The old file is not touched. A package that another one
+replaces is closed (package_file.replaced_by).
+
+The commands are tried in an export of the base before anything is written, so a command that
+can never work costs no work. Refused: a check that cannot run at all, and for a refactor any
+command that fails, since the old and the new code could not be compared. A check that merely
+fails today is told in `notes`.
+
+Prints {"id", "branch", "base", "commit", "report", "route", "reason", "checks", "checks_from",
+"replaces", "changed", "notes"} (exit 0). Any problem: "open_package: <problem>" lines on stderr,
+exit 2, and nothing is written.
+"""
+
+import glob
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+
+import yaml
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_baseline
+import choose_route
+import merge_package
+import own_work
+import package_file
+from change_checks import git
+
+USAGE = "usage: open_package.py <repo> <request json>"
+# In the order they are written.
+JUDGMENTS = ("objective", "risk", "route", "owned_paths", "protected_paths", "tests_may_change", "contract",
+             "checks", "specs", "specs_none", "refactor", "plan", "skills")
+CALL_FIELDS = ("id", "replaces", "report_dir")
+NUMBERED = re.compile(r"^T(\d+)")
+CANNOT_RUN = (126, 127)
+
+
+class Refuse(Exception):
+    def __init__(self, *problems):
+        self.problems = problems
+        super().__init__("; ".join(problems))
+
+
+def ledger_dir(repo):
+    return os.path.join(repo, ".planning", "ledger")
+
+
+def current_branch(repo):
+    res = git(repo, "symbolic-ref", "--short", "-q", "HEAD")
+    if res.returncode != 0:
+        raise Refuse("the main folder is on no branch, so there is nothing to merge into; ask the human which branch to check out")
+    return res.stdout.strip()
+
+
+def branch_exists(repo, branch):
+    return git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}").returncode == 0
+
+
+def taken(repo, pkg_id):
+    names = (f"{pkg_id}{package_file.SUFFIX}", f"{pkg_id}.md")
+    return any(os.path.lexists(os.path.join(ledger_dir(repo), n)) for n in names) or branch_exists(repo, f"pkg/{pkg_id}")
+
+
+def next_id(repo):
+    names = glob.glob(os.path.join(ledger_dir(repo), "T*"))
+    used = [int(m.group(1)) for m in (NUMBERED.match(os.path.basename(n)) for n in names) if m]
+    number = max(used, default=0) + 1
+    while taken(repo, f"T{number}"):
+        number += 1
+    return f"T{number}"
+
+
+def is_merged(repo, pkg):
+    return merge_package.ledger_state_and_auth(repo, pkg)[0] == "INTEGRATED"
+
+
+def last_merged(repo):
+    """The package whose ledger says INTEGRATED and was written last, or None."""
+    found = []
+    for path in glob.glob(os.path.join(ledger_dir(repo), f"*{package_file.SUFFIX}")):
+        try:
+            pkg = package_file.load(path)
+        except package_file.PackageError:
+            continue
+        if is_merged(repo, pkg):
+            found.append((os.path.getmtime(merge_package.ledger_path(repo, pkg)), pkg["id"], pkg))
+    return max(found, key=lambda f: f[:2])[2] if found else None
+
+
+def number_claims(contract):
+    """Rows without an id get the next free C<number>."""
+    if not isinstance(contract, list) or not all(isinstance(row, dict) for row in contract):
+        return contract
+    used = {row.get("id") for row in contract}
+    free = (f"C{n}" for n in range(1, len(contract) * 2 + 1) if f"C{n}" not in used)
+    return [row if row.get("id") else {"id": next(free), **row} for row in contract]
+
+
+def replaced_package(repo, old_id):
+    old = package_file.load(package_file.find(repo, old_id))
+    if is_merged(repo, old):
+        raise Refuse(f"{old_id} is merged already; open a new package for what comes next")
+    by = package_file.replaced_by(repo, old_id)
+    if by:
+        raise Refuse(f"{old_id} was already replaced by {by}; replace {by} instead")
+    return old
+
+
+def compose(repo, request):
+    """(package fields, id the checks come from, names of changed fields, replaced package)."""
+    unknown = sorted(set(request) - set(JUDGMENTS) - set(CALL_FIELDS))
+    if unknown:
+        raise Refuse(*(f"unknown field: {k}" for k in unknown))
+    given = {k: request[k] for k in JUDGMENTS if request.get(k) is not None}
+    old = replaced_package(repo, request["replaces"]) if request.get("replaces") else None
+    fields = {k: old[k] for k in JUDGMENTS if k in old} if old else {}
+    changed = [k for k in given if given[k] != fields.get(k)]
+    if "specs" in given or "specs_none" in given:
+        fields.pop("specs", None)
+        fields.pop("specs_none", None)
+    fields.update(given)
+    fields["contract"] = number_claims(fields.get("contract"))
+
+    checks_from = None
+    if not fields.get("checks"):
+        source = last_merged(repo)
+        if source:
+            fields["checks"], checks_from = source["checks"], source["id"]
+
+    pkg_id = request.get("id") or next_id(repo)
+    if request.get("id") and taken(repo, pkg_id):
+        raise Refuse(f"{pkg_id} is used already; leave id out for the next free number, or name the package it corrects in replaces")
+    pkg = {"id": pkg_id, "base": old["base"] if old else current_branch(repo), "branch": f"pkg/{pkg_id}"}
+    pkg.update((k, fields[k]) for k in JUDGMENTS if fields.get(k) is not None)
+    pkg["report"] = os.path.join(request.get("report_dir") or "", f"{pkg_id}.md")
+    if old:
+        pkg["replaces"] = old["id"]
+    return pkg, checks_from, changed if old else [], old
+
+
+def failure(tree, cmd):
+    """(how the command failed in `tree`, in one line, or None when it passed; its exit code)."""
+    code, _, err = check_baseline.run_full(cmd, tree)
+    if code == 0:
+        return None, 0
+    lines = [l for l in err.decode("utf-8", "replace").splitlines() if l.strip()]
+    said = f": {lines[-1].strip()}" if lines else ""
+    return f"`{cmd}` {check_baseline.exit_text(code)}{said}", code
+
+
+def try_on_base(repo, pkg):
+    """Notes about checks that fail today. Refuse names every command that can never work."""
+    tree = tempfile.mkdtemp(prefix="open-package-")
+    try:
+        if not check_baseline.export_tree(repo, pkg["base"], tree):
+            raise Refuse(f"cannot export {pkg['base']}")
+        refactor = pkg.get("refactor")
+        problems, notes = [], []
+        for cmd in pkg["checks"]:
+            why, code = failure(tree, cmd)
+            if why and (refactor or code in CANNOT_RUN):
+                problems.append(f"checks: on {pkg['base']}, {why}")
+            elif why:
+                notes.append(f"fails on {pkg['base']} today: {cmd}")
+        for cmd in refactor.get("golden", []) if refactor else []:
+            why, _ = failure(tree, cmd)
+            if why:
+                problems.append(f"refactor golden must work on the old code too, but on {pkg['base']}, {why}")
+        if refactor:
+            why = check_baseline.measure(refactor["measure"], tree)[1]
+            if why:
+                problems.append(f"refactor measure: on {pkg['base']}, `{refactor['measure']}` {why}")
+        if problems:
+            raise Refuse(*problems)
+        return notes
+    finally:
+        shutil.rmtree(tree, ignore_errors=True)
+
+
+def continue_branch(repo, pkg, old):
+    """Start the new branch from the old one's commits, so no work is lost."""
+    if not branch_exists(repo, old["branch"]):
+        return
+    own_work.commit(repo, old, squash=False)
+    res = git(repo, "branch", "--no-track", pkg["branch"], old["branch"])
+    if res.returncode != 0:
+        raise Refuse(f"cannot start {pkg['branch']} from {old['branch']}: {res.stderr.strip()}")
+
+
+def write_new(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "x", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def open_package(repo, request):
+    pkg, checks_from, changed, old = compose(repo, request)
+    path = os.path.join(ledger_dir(repo), pkg["id"] + package_file.SUFFIX)
+    package_file.check(pkg, path)
+    problem = package_file.base_problem(repo, pkg["base"])
+    if problem:
+        raise Refuse(problem)
+    route, reason = choose_route.choose(pkg)
+    notes = try_on_base(repo, pkg)
+    if old:
+        continue_branch(repo, pkg, old)
+    try:
+        write_new(path, yaml.safe_dump(pkg, sort_keys=False, allow_unicode=True, width=100))
+    except FileExistsError as exc:
+        raise Refuse(f"{pkg['id']} was opened by someone else meanwhile; call again") from exc
+    return {
+        **{k: pkg[k] for k in ("id", "branch", "base", "report", "checks")},
+        "commit": git(repo, "rev-parse", pkg["base"]).stdout.strip(),
+        "route": route, "reason": reason, "checks_from": checks_from,
+        "replaces": pkg.get("replaces"), "changed": changed, "notes": notes,
+    }
+
+
+def main(argv):
+    if len(argv) != 2:
+        sys.stderr.write(USAGE + "\n")
+        return 2
+    try:
+        request = json.loads(argv[1])
+        if not isinstance(request, dict):
+            raise Refuse("the request must be a JSON object")
+        print(json.dumps(open_package(os.path.abspath(argv[0]), request)))
+    except (package_file.PackageError, Refuse) as exc:
+        for p in exc.problems:
+            sys.stderr.write(f"open_package: {p}\n")
+        return 2
+    except (ValueError, own_work.Refuse, own_work.CannotRun, choose_route.RouteError) as exc:
+        sys.stderr.write(f"open_package: {exc}\n")
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

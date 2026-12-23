@@ -44,7 +44,9 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
 import { orchHome, relayDir } from "./lib/orch-home.mjs";
+import { openPackage } from "./lib/open-package.ts";
 import { runPackage, type HelperStep, type RunDeps } from "./lib/run-package.ts";
+import type { Dispatch, Sighting } from "./lib/lanes.ts";
 import { briefPlan } from "./lib/built-brief.mjs";
 import {
   isProtectedPane,
@@ -94,6 +96,8 @@ const FAMILY_CHECK_RELATIVE = ".planning/orch/roles/check_family.py";
 const REVIEW_SNAPSHOT_RELATIVE = ".planning/orch/roles/review_snapshot.py";
 const RECORD_REVIEW_RELATIVE = ".planning/orch/roles/record_review.py";
 const BUILD_BRIEF_RELATIVE = ".planning/orch/roles/build_brief.py";
+const OPEN_PACKAGE_RELATIVE = ".planning/orch/roles/open_package.py";
+const OWN_WORK_RELATIVE = ".planning/orch/roles/own_work.py";
 const PREPARE_WORKTREE_RELATIVE = ".planning/orch/roles/prepare_worktree.py";
 /** The merge runs the package's check battery twice, so it gets a long bound. */
 const MERGE_BACK_MS = 30 * 60_000;
@@ -823,6 +827,15 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
 }
 
 /** The run engine's hands: helpers, herdr and the relay, for one package. */
+/** herdr's word for a worker, and its result. The Orchestrator's own work has no agent to ask about. */
+async function seeWorker(pi: ExtensionAPI, cwd: string, worker: Dispatch): Promise<Sighting> {
+  const result = freshResult(resultPathFor(absolute(cwd, worker.report)), worker.armedAt)?.result ?? null;
+  if (worker.own) return { agent: "own", result };
+  const found = await agentLookup(pi, worker.agent);
+  if (found.state === "unknown") throw new Error(`herdr did not say whether ${worker.agent} is there: ${found.detail}. Call again.`);
+  return { agent: found.state === "absent" ? "gone" : found.agent.agent_status ?? "unknown", result };
+}
+
 function runDeps(pi: ExtensionAPI, ctx: ExtensionContext, id: string): RunDeps {
   const cwd = ctx.cwd;
   const helpers: Record<HelperStep, (args: string[]) => ReturnType<typeof runHelper>> = {
@@ -831,17 +844,12 @@ function runDeps(pi: ExtensionAPI, ctx: ExtensionContext, id: string): RunDeps {
     compareReview: ([task]) => runHelper(pi, ctx, REVIEW_SNAPSHOT_RELATIVE, [id, "compare", snapshotPath(cwd, task)]),
     recordReview: ([reviewFile]) => runHelper(pi, ctx, RECORD_REVIEW_RELATIVE, [id, reviewFile]),
     merge: () => runHelper(pi, ctx, MERGE_BACK_RELATIVE, [id], MERGE_BACK_MS),
+    prepareFolder: () => runHelper(pi, ctx, PREPARE_WORKTREE_RELATIVE, [id]),
+    ownWork: (args) => runHelper(pi, ctx, OWN_WORK_RELATIVE, [id, ...args]),
   };
   return {
     run: (step, args = []) => helpers[step](args),
-    async see(worker) {
-      const found = await agentLookup(pi, worker.agent);
-      if (found.state === "unknown") throw new Error(`herdr did not say whether ${worker.agent} is there: ${found.detail}. Call again.`);
-      return {
-        agent: found.state === "absent" ? "gone" : found.agent.agent_status ?? "unknown",
-        result: freshResult(resultPathFor(absolute(cwd, worker.report)), worker.armedAt)?.result ?? null,
-      };
-    },
+    see: (worker) => seeWorker(pi, cwd, worker),
     async start(a) {
       const started = await launchWorker(pi, ctx, {
         role: a.work === "implementation" ? "implementation" : "reviewer",
@@ -1188,27 +1196,63 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerTool({
-    name: "orch_check_gates",
-    label: "Check gates",
+    name: "orch_open",
+    label: "Open package",
     description:
-      "Fast track gate: on the fast track, stage your change and run this before `git commit`. Checks the staged changes against HEAD " +
-      "with the package's rules: the package battery passes, no test deleted, skipped or weakened, each regression_test fails on HEAD " +
-      "and passes staged, only owned paths changed, no secret added. CRAP and duplication are recorded, never gated. " +
-      "The guard allows the commit only after a pass for exactly what is staged. If it fails, do not commit: fix the change, or hand the work to a worker.",
-    promptSnippet: "Gate the staged change (tests, test weakening, scope, secrets) before a fast-track commit",
+      "Open a package of work. You give what needs judgment; code fills in the id, base, branch, report path, dates and commits, " +
+      "and reuses the checks of the package merged last when you give none. It tries the commands on the base branch first, so a command " +
+      "that can never work is refused before any work starts. It writes the package file and the first ledger section, and says which route the package gets. " +
+      "To correct an open package, set replaces to its id and give only the fields that change: the work done so far goes along and the old package is closed.",
+    promptSnippet: "Open a package from its goal, risk, files and claims; code fills in the rest",
     promptGuidelines: [
-      "On the fast track, stage the change and run orch_check_gates with the package id before every `git commit`; if it fails, do not commit: fix the change and run it again, or hand the work to a worker.",
+      "Open every piece of work with orch_open, also work you will do yourself, then call orch_run with the id it returns.",
+      "A contract row says one thing that will be true when the work is done, and what will show it.",
+      "Give orch_open regression_test only for a bug fix: a command that fails on the code as it is now and passes once it is fixed.",
     ],
     parameters: Type.Object({
-      id: Type.String({ description: "Package id, as in .planning/ledger/<id>.package.yaml" }),
+      objective: Type.Optional(Type.String({ description: "What the work is for, in one sentence" })),
+      risk: Type.Optional(StringEnum(["LOW", "MEDIUM", "HIGH"])),
+      owned_paths: Type.Optional(Type.Array(Type.String(), { description: "Files or folders this work may change, tests included" })),
+      contract: Type.Optional(
+        Type.Array(
+          Type.Object({
+            id: Type.Optional(Type.String({ description: "Leave out: C1, C2, ... are filled in" })),
+            claim: Type.String({ description: "What will be true when the work is done" }),
+            evidence: Type.String({ description: "What will show it: a test, a command or an output" }),
+            regression_test: Type.Optional(Type.String({ description: "Bug fix only: a command that fails before the fix and passes after it" })),
+          }),
+        ),
+      ),
+      specs: Type.Optional(Type.Array(Type.String(), { description: "Spec sections this work implements, as <file>#<heading>" })),
+      specs_none: Type.Optional(Type.String({ description: "Instead of specs: why no spec section covers this work" })),
+      checks: Type.Optional(Type.Array(Type.String(), { description: "Commands that must pass on the result. Leave out to reuse those of the package merged last" })),
+      refactor: Type.Optional(
+        Type.Object(
+          {
+            metric: Type.String({ description: "What gets better, such as lines" }),
+            measure: Type.String({ description: "Command that prints that number" }),
+            direction: Type.Optional(StringEnum(["lower", "higher"], { description: "Which way is better; lower when left out" })),
+            golden: Type.Array(Type.String(), { description: "Commands whose output must be the same before and after" }),
+          },
+          { description: "Only when behaviour must stay the same" },
+        ),
+      ),
+      replaces: Type.Optional(Type.String({ description: "Id of the open package this one corrects; its other fields are copied" })),
+      id: Type.Optional(Type.String({ description: "Only when the task already has an id; otherwise the next free one is used" })),
+      route: Type.Optional(StringEnum(["low-risk", "medium-risk", "high-risk"], { description: "Only to ask for a stricter route than the risk gives" })),
+      plan: Type.Optional(Type.String({ description: "Path of the plan this package is one part of" })),
+      protected_paths: Type.Optional(Type.Array(Type.String(), { description: "Files inside owned_paths that must not change" })),
+      tests_may_change: Type.Optional(Type.Array(Type.String(), { description: "Existing test files that may lose or change assertions" })),
+      skills: Type.Optional(Type.Array(Type.String(), { description: "Extra skills for the worker" })),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
       const refusal = await orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
-      const result = await runHelper(pi, ctx, HANDOFF_CHECK_RELATIVE, [params.id, "--staged"], PACKAGE_CHECK_MS);
-      const text = (result.stdout + result.stderr).trim() || `gate helper exited ${result.code}`;
-      if (result.code === 2) throw new Error(text);
-      return { content: [{ type: "text", text }], details: { passed: result.code === 0, code: result.code } };
+      const { id, text } = await openPackage({ cwd: ctx.cwd, reportDir: join(orchHome(ctx.cwd), "reports"), ...params }, {
+        run: (request) => runHelper(pi, ctx, OPEN_PACKAGE_RELATIVE, [request], PACKAGE_CHECK_MS),
+        see: (worker) => seeWorker(pi, ctx.cwd, worker),
+      });
+      return { content: [{ type: "text", text }], details: { id } };
     },
   });
 
@@ -1247,10 +1291,12 @@ export default function (pi: ExtensionAPI) {
       "Take a package to its next stop. One call reads the package's record and does every step that is open: start the read-back, executor, " +
       "reviewer or fix cycle; run the handoff check; record the reviewer's verdict; write the ledger sections; merge into the base once the human approved it. " +
       "It works out the names, paths, cycle number and findings itself. It returns when a worker is busy or a decision is needed, and says what to do next. " +
+      "With self: true you do low-risk work yourself instead of a worker, and shown hands it in; the checks are the same. " +
       "It never pushes, and it never merges without the human's approval. Safe to call again: finished steps are not repeated.",
     promptSnippet: "Start or continue a package: workers, checks, fix cycles, ledger and merge in one call",
     promptGuidelines: [
-      "Call orch_run with the package id once its package file exists, and again each time one of its workers reports. Do not run those checks, write those ledger sections or merge by hand.",
+      "Call orch_run with the package id once the package is open, and again each time one of its workers reports. Do not run those checks, write those ledger sections, commit or merge by hand.",
+      "To do low-risk work yourself, call orch_run with self: true. It names the folder to edit in. When the work is done, call it again with shown: for each contract id and spec reference, how it was shown.",
       "Calling orch_run accepts what the worker reported if the checks pass, so read the report, read-back or review first.",
       "Pass orch_run mergeApproval only with the human's own words that approve this merge, from the task or a later message. If they have not approved it, leave it out: the package is accepted and waits.",
       "Pass orch_run message to answer a worker's question or to tell a stopped worker how to go on. On a merge CONFLICT, tell the executor to resolve it; never resolve it by discarding a side.",
@@ -1259,6 +1305,12 @@ export default function (pi: ExtensionAPI) {
       id: Type.String({ description: "Package id, as in .planning/ledger/<id>.package.yaml" }),
       mergeApproval: Type.Optional(Type.String({ description: "The human's own words that approve this merge; recorded in the ledger" })),
       message: Type.Optional(Type.String({ description: "For the package's worker that asked something or stopped: the answer or instruction" })),
+      self: Type.Optional(Type.Boolean({ description: "true: you do this low-risk work yourself. false: hand work you started yourself to a worker" })),
+      shown: Type.Optional(
+        Type.Record(Type.String(), Type.String(), {
+          description: "Hands in your own work: how each claim was shown, by contract id and spec reference, such as {\"C1\": \"test_calc.py adds 1, 2 and 3\"}. Add \"doubt\" for anything you are not sure of",
+        }),
+      ),
     }),
     async execute(_id, params, signal, _onUpdate, ctx: ExtensionContext) {
       if (signal?.aborted) throw new Error("cancelled before it started");

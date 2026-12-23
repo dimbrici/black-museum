@@ -6,7 +6,7 @@
  * session can pick a package up. Names and report paths are derived, never asked for.
  */
 
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Lane, LaneName } from "./next-step.ts";
 import { MAX_AGENT_NAME_LEN } from "./orch-hygiene.mjs";
@@ -40,11 +40,13 @@ export interface Dispatch {
   returned: number;
   /** Its result may not be used any more; the lane needs a new worker. */
   void?: boolean;
+  /** Set when the Orchestrator does this work itself: the folder it works in. */
+  own?: string;
 }
 
 export type Dispatches = Partial<Record<LaneName, Dispatch>>;
 
-/** What can be seen of a worker now: herdr's word for its state ("gone" when it left), and its result. */
+/** What can be seen of a worker now: herdr's word for its state ("gone" when it left, "own" for the Orchestrator itself), and its result. */
 export interface Sighting {
   agent: string;
   result: { outcome: string; reason?: string | null } | null;
@@ -94,7 +96,9 @@ export function laneState(
   return { state: "reported", outcome: result.outcome, ...(result.reason ? { reason: result.reason } : {}) };
 }
 
-const lanesPath = (cwd: string, id: string) => join(cwd, ".planning", "ledger", `${id}.lanes.json`);
+const SUFFIX = ".lanes.json";
+const ledgerDir = (cwd: string) => join(cwd, ".planning", "ledger");
+const lanesPath = (cwd: string, id: string) => join(ledgerDir(cwd), `${id}${SUFFIX}`);
 
 export function readDispatches(cwd: string, id: string): Dispatches {
   const path = lanesPath(cwd, id);
@@ -112,4 +116,25 @@ export function writeDispatch(cwd: string, id: string, work: LaneName, dispatch:
   const temp = `${path}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify({ ...readDispatches(cwd, id), [work]: dispatch }, null, 2)}\n`, "utf8");
   renameSync(temp, path);
+}
+
+/** The Orchestrator's open work on this package, if it does the work itself. */
+export function ownWork(workers: Dispatches): Dispatch | undefined {
+  const last = workers.implementation;
+  return last?.own && !last.void ? last : undefined;
+}
+
+/** End the Orchestrator's own work on a package: nothing may be edited in its folder any more. */
+export function closeOwn(cwd: string, id: string): void {
+  const own = ownWork(readDispatches(cwd, id));
+  if (own) writeDispatch(cwd, id, "implementation", { ...own, void: true });
+}
+
+/** The folders the Orchestrator may edit now: one per package it does itself. */
+export function ownFolders(cwd: string): string[] {
+  if (!existsSync(ledgerDir(cwd))) return [];
+  return readdirSync(ledgerDir(cwd))
+    .filter((name) => name.endsWith(SUFFIX))
+    .map((name) => ownWork(readDispatches(cwd, name.slice(0, -SUFFIX.length)))?.own)
+    .filter((folder) => folder !== undefined);
 }

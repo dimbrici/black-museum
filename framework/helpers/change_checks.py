@@ -43,8 +43,8 @@ nothing was refused, because a refused change comes back.
             the metric is strictly better on the head
   owned     every file changed on branch (base...branch) is owned and not protected
   secrets   no added secret file, no added line holding a secret (file:line only)
-  battery   (staged change only) every command of the package's `checks` passes in the
-            staged tree. A worker's battery runs at the merge.
+  battery   (the Orchestrator's own work only) every command of the package's `checks` passes
+            on the branch. A worker's battery runs at the merge.
   metrics   check_metrics.py records the CRAP and duplication deltas; a finding is new CRAP
             above 10 or new duplication. Shape, not correctness, so it ships as a note.
   touches   (listed with `paths`, any number of times) finds every changed file under those
@@ -52,12 +52,9 @@ nothing was refused, because a refused change comes back.
 
 A `run` command is run with bash in a copy of the finished code, without its Git history, and gets
 one JSON object on stdin: package, repo (the main folder), base and head (commits), files (changed,
-deleted ones included), package_file, and report (null for a staged change). Exit 0 means nothing
-found, 1 means findings, one per line of output, and anything else means it could not run. The
-command's own files belong in .planning/checks/: the copy gets the main tree's version of that
-folder, never the branch's.
-
-claims and specs read the worker's report, so they do not run on a staged change.
+deleted ones included), package_file, and report. Exit 0 means nothing found, 1 means findings, one
+per line of output, and anything else means it could not run. The command's own files belong in
+.planning/checks/: the copy gets the main tree's version of that folder, never the branch's.
 """
 
 import json
@@ -342,10 +339,7 @@ def check_battery(pkg, repo):
 
 
 def _metrics(change):
-    if change.staged:
-        result, lines = check_metrics.measure_staged(change.repo, *change.staged)
-    else:
-        result, lines = check_metrics.check(change.pkg, change.repo)
+    result, lines = check_metrics.check(change.pkg, change.repo)
     if result != "MEASURED":
         raise CannotRun(f"not measured: {lines[0]}")
     if lines:
@@ -361,16 +355,15 @@ class ListError(Exception):
     pass
 
 
-# What the checks look at. `staged` is None for a worker's branch, else the (head, commit, tree)
-# of check_metrics.staged_commit; pkg's base and branch are then that head and commit.
-Change = namedtuple("Change", "pkg repo report_text staged", defaults=(None, None))
+# What the checks look at. `own` is true for work the Orchestrator did itself.
+Change = namedtuple("Change", "pkg repo report_text own", defaults=(None, False))
 
 # run(change) -> (ok, detail) or CannotRun; `applies` is false when there is nothing to look at.
 Check = namedtuple("Check", "run then applies", defaults=(lambda change: True,))
 
 BUILT_IN = {
-    "claims": Check(lambda c: check_claims(c.pkg, c.report_text), "refuse", lambda c: not c.staged),
-    "specs": Check(lambda c: check_specs(c.pkg, c.repo, c.report_text), "refuse", lambda c: not c.staged),
+    "claims": Check(lambda c: check_claims(c.pkg, c.report_text), "refuse"),
+    "specs": Check(lambda c: check_specs(c.pkg, c.repo, c.report_text), "refuse"),
     "tests-kept": Check(lambda c: check_tests_kept(c.pkg, c.repo), "refuse"),
     "regression": Check(
         lambda c: check_regression(c.pkg, c.repo),
@@ -380,7 +373,7 @@ BUILT_IN = {
     "baseline": Check(lambda c: check_baseline.check(c.pkg, c.repo), "refuse", lambda c: "refactor" in c.pkg),
     "owned": Check(lambda c: check_owned(c.pkg, c.repo), "refuse"),
     "secrets": Check(lambda c: check_secrets(c.pkg, c.repo), "refuse"),
-    "battery": Check(lambda c: check_battery(c.pkg, c.repo), "refuse", lambda c: bool(c.staged)),
+    "battery": Check(lambda c: check_battery(c.pkg, c.repo), "refuse", lambda c: c.own),
     "metrics": Check(_metrics, "note"),
 }
 
@@ -429,7 +422,7 @@ def _facts(change):
         "head": head.stdout.strip(),
         "files": files,
         "package_file": package_file.find(repo, pkg["id"]),
-        "report": None if change.staged else os.path.normpath(os.path.join(repo, pkg["report"])),
+        "report": os.path.normpath(os.path.join(repo, pkg["report"])),
     }
 
 

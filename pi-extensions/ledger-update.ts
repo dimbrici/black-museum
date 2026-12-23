@@ -18,7 +18,7 @@ export default function (pi: ExtensionAPI) {
       "Write to the task/decision ledger in .planning/ledger/. Two operations only: " +
       "'create' makes a new file from body and is refused if the file exists; " +
       "'append' adds a '## heading' section and body to the end of an existing file and is refused if it does not exist. " +
-      "Existing content is never modified. File is a plain .md name, not a path; 'create' also accepts a plain <ID>.package.yaml name for a package record, which is written once and never appended to (a correction is a new package id) and is checked against the package rules before anything is written. " +
+      "Existing content is never modified. File is a plain .md name, not a path. Each section gets the date and time by itself. Package files are not written here: orch_open writes them. " +
       "To correct an earlier section, append a new one with supersedes set to the earlier heading (without the ##); the earlier section stays. " +
       "A fix loop is capped at three live 'Fix cycle' sections; then append 'Loop stopped' with a 'reason:' line and escalate. " +
       "Bodies and headings that contain context-guard markers are refused.",
@@ -26,7 +26,7 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object(
       {
         operation: StringEnum(["create", "append"]),
-        file: Type.String({ description: "Plain .md or .package.yaml file name inside .planning/ledger/, e.g. T280-decision.md or T280.package.yaml (package files: create only)" }),
+        file: Type.String({ description: "Plain .md file name inside .planning/ledger/, e.g. T280-decision.md" }),
         heading: Type.Optional(Type.String({ description: "Section heading text, required for append (without the ##)" })),
         supersedes: Type.Optional(
           Type.String({ description: "Append only: heading of the earlier section this one corrects (without the ##)" }),
@@ -47,7 +47,7 @@ export default function (pi: ExtensionAPI) {
         body: params.body,
       });
       return {
-        content: [{ type: "text", text: `ledger_update: ${result.operation} ${result.file} ok, now ${result.size} bytes${result.route ? `\nroute: ${result.route}` : ""}` }],
+        content: [{ type: "text", text: `ledger_update: ${result.operation} ${result.file} ok, now ${result.size} bytes` }],
         details: result,
       };
     },

@@ -386,7 +386,18 @@ def test_status_reports_what_the_merge_would_check_and_changes_nothing(env):
         "route": "low-risk",
         "reason": got["reason"],
         "report": env.report,
+        "replaced_by": None,
     }
+    assert env.head() == before
+
+
+def test_a_replaced_package_is_not_merged(env):
+    before = env.head()
+    write_package(env.repo, "T2", text=BASE_PKG.format(id="T2", report="r.md") + "replaces: T1\n")
+    assert status_of(env)["replaced_by"] == "T2"
+    res = run_script("merge_package.py", env.repo, "T1")
+    assert res.returncode == 3
+    assert "T1 was replaced by T2" in res.stdout + res.stderr
     assert env.head() == before
 
 
