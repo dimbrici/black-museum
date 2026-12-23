@@ -85,7 +85,7 @@ test('inspect: a freshly installed space is all matches, with prerequisites pres
       assert.equal(rootCheck.status, 'match', `${rootCheck.id} matches: ${JSON.stringify(rootCheck)}`);
       assert.equal(rootCheck.present, true);
     }
-    assert.deepEqual(report.ownedFiles.map((file) => file.status), ['match', 'match']);
+    assert.deepEqual(report.ownedFiles.map((file) => file.status), ['match']);
     assert.deepEqual(report.seeds.map((seed) => seed.present), [true, true]);
     assert.deepEqual(report.extensions.foreign, []);
     assert.deepEqual(report.duplicates, []);

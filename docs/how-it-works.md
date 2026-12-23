@@ -139,7 +139,7 @@ Before edits, workers inspect a non-secret baseline and preserve unexplained or 
 Each file has one writable owner.
 Baseline drift, unexpected changes, requirement conflict, secret exposure, unauthorized actions, or unresolved ambiguity stop affected work.
 Policy instructions are not a complete security sandbox; a tool's presence does not grant permission to use it.
-Some of these rules are enforced, not only stated: [the worker guard](../pi-extensions/guard.ts) refuses an Executor's Git commands that move history or the working tree, and any dispatched worker's read of a secret file. It also refuses to start `pi` from a shell, because pi takes a word it does not know as a prompt and opens a paid session. It acts only on agents started with `--orch-role`, which `orch_run`, `orch_dispatch` and `start-agent.sh` pass, and on the Orchestrator, whether pi or herdr names it.
+Some of these rules are enforced, not only stated: [the worker guard](../pi-extensions/guard.ts) refuses an Executor's Git commands that move history or the working tree, and any dispatched worker's read of a secret file. It also refuses to start `pi` from a shell, because pi takes a word it does not know as a prompt and opens a paid session. It acts only on agents started with `--orch-role`, which `orch_run` and `orch_dispatch` pass, and on the Orchestrator, whether pi or herdr names it.
 For configuration with live-cluster effects, policy additionally requires bounded offline proof of the exact artifact before deployment.
 
 ## The control loop and completion signals
@@ -148,7 +148,7 @@ The repeated control loop is: classify, check authority, assign, collect evidenc
 The framework enforces five inward-only rings (`portable < harness < roles < helpers < pi-extensions`) checked by [`check_scope.py`](../framework/helpers/check_scope.py).
 [`orchdoc.ts`](../pi-extensions/orchdoc.ts) re-reads `orchestrator.md`, `house-rules/SKILL.md`, and its approval list into the Orchestrator's system prompt on every turn.
 The routing [assignment file](../framework/roles/models.yaml) selects replaceable model-service data, not role authority or risk policy.
-The [shared model lookup](../framework/helpers/routing_lookup.py) and [skill resolver](../framework/helpers/resolve_skills.py) supply model assignments and role-bound `--skill` paths to both launch paths (`start-agent.sh`, and `orch_run` with `orch_dispatch`).
+The [shared model lookup](../framework/helpers/routing_lookup.py) and [skill resolver](../framework/helpers/resolve_skills.py) supply model assignments and role-bound `--skill` paths to `orch_run` and `orch_dispatch`.
 The [dispatch extension](../pi-extensions/orch-dispatch.ts) checks service availability, validates `<task>_<role>` and `<task> - <description>` names, passes explicit `--model` and `--skill` flags, and reads the actual session model back.
 Invalid or unavailable assignments stop dispatch rather than silently selecting a fallback.
 For HIGH-risk work, dispatch refuses a reviewer whose route has the Executor's model family (`family` in `models.yaml`), and it records the tree before every review so a later check can prove the reviewer changed nothing.

@@ -19,11 +19,9 @@ Paths under `.planning/orch/` below are relative to `~/.pi/agent/orch/framework/
 | `framework/roles/models.yaml` | `.planning/orch/roles/models.yaml` (seed-only; created once, never overwritten) |
 | `framework/roles/checks.yaml` | `.planning/orch/roles/checks.yaml` (seed-only; which checks run on a finished change) |
 | `framework/skills/**` | `.planning/orch/skills/**` (framework-owned; kept outside `.agents/skills/` auto-discovery) |
-| `framework/helpers/start-agent.sh` | `.planning/orch/roles/start-agent.sh` (executable `0755`) |
 | `framework/helpers/routing_lookup.py` | `.planning/orch/roles/routing_lookup.py` (executable `0755`) |
 | `framework/helpers/resolve_skills.py` | `.planning/orch/roles/resolve_skills.py` (executable `0755`) |
 | `framework/helpers/relay-lib.sh` | `.planning/orch/relay-lib.sh` (executable `0755`) |
-| `framework/helpers/relay-template.sh` | `.planning/orch/relay-template.sh` (executable `0755`) |
 | `pi-extensions/**` | `~/.pi/agent/extensions/**` (machine setup only; entry files must travel beside `lib/`) |
 | `framework/helpers/check_scope.py` | Repository pre-commit check only; excluded from consumer payload |
 | `framework/helpers/tests/**` | Repository test suite only; excluded from consumer payload |
@@ -34,7 +32,7 @@ Paths under `.planning/orch/` below are relative to `~/.pi/agent/orch/framework/
 | `README.md`, `LICENSE`, `CHANGELOG.md` | Repository root docs and license (`LICENSE` and `package.json` ship with the npm tarball) |
 | `.github/**`, `.pre-commit-config.yaml`, `Makefile`, `release-please-config.json`, `.release-please-manifest.json` | Repository CI, hooks, and release automation; excluded from payload |
 
-Installed `start-agent.sh` expects `models.yaml`, `routing_lookup.py`, and `resolve_skills.py` beside itself in `.planning/orch/roles/` and the skills directory at `.planning/orch/skills/`. The relay helpers expect the installed `.planning/orch/` layout; edit files in `framework/`, not inside installed copies.
+The relay library expects the installed `.planning/orch/` layout; edit files in `framework/`, not inside installed copies.
 
 ## Consumer-owned records (protected)
 
