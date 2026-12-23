@@ -1,0 +1,34 @@
+--- a/httpwrap/client.py
++++ b/httpwrap/client.py
+@@ -15,23 +15,27 @@
+         self.default_headers = dict(default_headers or {})
+         self.retry = retry
+         self.sleep = sleep
++        self._attempt = 0
++
++    def _pause(self, override=None) -> None:
++        self.sleep(override if override is not None else self.retry.delay(self._attempt))
+ 
+     def request(self, method: str, path: str, headers=None, body: bytes = b"") -> Response:
+         url = self.base_url + path
+         merged = {**self.default_headers, **(headers or {})}
+         attempts = self.retry.max_attempts if self.retry else 1
+-        for attempt in range(1, attempts + 1):
+-            last = attempt == attempts
++        for self._attempt in range(1, attempts + 1):
++            last = self._attempt == attempts
+             try:
+                 response = self.transport.send(method, url, merged, body)
+             except ConnectionFailed:
+                 if last:
+                     raise
+-                self.sleep(self.retry.delay(attempt))
++                self._pause()
+                 continue
+             if 500 <= response.status <= 599 and not last:
+                 override = parse_retry_after(get_header(response.headers, "Retry-After"))
+-                self.sleep(override if override is not None else self.retry.delay(attempt))
++                self._pause(override)
+                 continue
+             if response.status >= 400:
+                 raise HTTPStatusError(response)

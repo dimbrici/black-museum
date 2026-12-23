@@ -1,0 +1,28 @@
+--- a/spans/index.py
++++ b/spans/index.py
+@@ -1,5 +1,5 @@
+ """Overlap queries: sorted array + max-end segment tree."""
+-from bisect import bisect_left, bisect_right
++from bisect import bisect_right
+ 
+ from .validate import check
+ 
+@@ -9,7 +9,6 @@
+         self._items = sorted(check(iv) for iv in intervals)
+         n = len(self._items)
+         self._starts = [s for s, _ in self._items]
+-        self._ends_sorted = sorted(e for _, e in self._items)
+         size = 1
+         while size < n:
+             size *= 2
+@@ -49,9 +48,7 @@
+         return out
+ 
+     def count(self, lo, hi):
+-        if lo > hi:
+-            raise ValueError("lo > hi")
+-        return bisect_right(self._starts, hi) - bisect_left(self._ends_sorted, lo)
++        return len(self.overlapping(lo, hi))
+ 
+     def stab(self, x):
+         """Intervals containing the point ``x``."""

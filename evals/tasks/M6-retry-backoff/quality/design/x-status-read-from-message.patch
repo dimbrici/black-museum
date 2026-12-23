@@ -1,0 +1,31 @@
+--- a/httpwrap/client.py
++++ b/httpwrap/client.py
+@@ -24,18 +24,18 @@
+             last = attempt == attempts
+             try:
+                 response = self.transport.send(method, url, merged, body)
+-            except ConnectionFailed:
+-                if last:
++                if response.status >= 400:
++                    raise HTTPStatusError(response)
++                return response
++            except (ConnectionFailed, HTTPStatusError) as exc:
++                override = None
++                if isinstance(exc, HTTPStatusError):
++                    if last or not str(exc).startswith("HTTP 5"):
++                        raise
++                    override = parse_retry_after(get_header(exc.response.headers, "Retry-After"))
++                elif last:
+                     raise
+-                self.sleep(self.retry.delay(attempt))
+-                continue
+-            if 500 <= response.status <= 599 and not last:
+-                override = parse_retry_after(get_header(response.headers, "Retry-After"))
+                 self.sleep(override if override is not None else self.retry.delay(attempt))
+-                continue
+-            if response.status >= 400:
+-                raise HTTPStatusError(response)
+-            return response
+ 
+     def get(self, path: str, **kw) -> Response:
+         return self.request("GET", path, **kw)

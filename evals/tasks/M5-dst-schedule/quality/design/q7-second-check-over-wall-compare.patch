@@ -1,0 +1,14 @@
+--- a/sched/rules.py
++++ b/sched/rules.py
+@@ -18,8 +18,9 @@
+         day = after_local.date()
+         while True:
+             candidate = resolve(day, self.at, zone)
+-            if candidate.astimezone(timezone.utc) > after.astimezone(timezone.utc):
+-                return candidate
++            if candidate > after_local:
++                if candidate.astimezone(timezone.utc) > after.astimezone(timezone.utc):
++                    return candidate
+             day += timedelta(days=1)
+ 
+ 

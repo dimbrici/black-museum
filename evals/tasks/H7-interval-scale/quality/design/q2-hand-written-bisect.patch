@@ -1,0 +1,17 @@
+--- a/spans/index.py
++++ b/spans/index.py
+@@ -30,7 +30,13 @@
+         sorted by (start, end); duplicates are kept."""
+         if lo > hi:
+             raise ValueError("lo > hi")
+-        limit = bisect_right(self._starts, hi)   # items[:limit] start <= hi
++        limit, upper = 0, len(self._starts)
++        while limit < upper:
++            probe = (limit + upper) // 2
++            if hi < self._starts[probe]:
++                upper = probe
++            else:
++                limit = probe + 1
+         out = []
+         if limit == 0:
+             return out

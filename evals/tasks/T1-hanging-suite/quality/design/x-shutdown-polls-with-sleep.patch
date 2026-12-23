@@ -1,0 +1,24 @@
+--- a/workpool/pool.py
++++ b/workpool/pool.py
+@@ -1,5 +1,6 @@
+ """Pool: fixed number of worker threads fed from a bounded queue."""
+ import threading
++import time
+ from collections import deque
+ from dataclasses import dataclass, field
+ 
+@@ -106,9 +107,11 @@
+         if getattr(self._local, "in_pool", False):
+             self._shutdown_from_pool_thread()
+             return
+-        with self._cv:
+-            while self._queue or self._running > self._waiting:
+-                self._cv.wait()
++        while True:
++            with self._cv:
++                if not self._queue and self._running <= self._waiting:
++                    break
++            time.sleep(0.005)
+         for t in self._threads:
+             t.join()
+ 

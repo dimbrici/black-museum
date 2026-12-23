@@ -1,0 +1,21 @@
+--- a/ledgerflow/aggregate.py
++++ b/ledgerflow/aggregate.py
+@@ -2,13 +2,14 @@
+ from decimal import Decimal
+ 
+ 
+-def totals_by(txns, key):
+-    """Sum amounts grouped by ``key(txn)``; returns {key: total} sorted by key."""
++def totals_by(txns, key, value=lambda t: t.amount, start=Decimal("0.00"), sort_keys=True):
++    """Sum ``value(txn)`` grouped by ``key(txn)``; returns {key: total}, sorted by key
++    unless ``sort_keys`` is false."""
+     out = {}
+     for t in txns:
+         k = key(t)
+-        out[k] = out.get(k, Decimal("0.00")) + t.amount
+-    return dict(sorted(out.items()))
++        out[k] = out.get(k, start) + value(t)
++    return dict(sorted(out.items())) if sort_keys else out
+ 
+ 
+ def grand_total(txns):

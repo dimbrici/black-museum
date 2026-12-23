@@ -1,0 +1,75 @@
+--- a/tasklog/cli.py
++++ b/tasklog/cli.py
+@@ -1,5 +1,4 @@
+ import argparse
+-import math
+ import sys
+ 
+ from .formatting import format_tasks
+@@ -25,27 +24,17 @@
+     return p
+ 
+ 
+-def _usage_error(message: str) -> int:
+-    print(f"error: {message}", file=sys.stderr)
+-    return 2
+-
+-
+ def cmd_list(args, store: Store) -> int:
+-    tasks = store.list(args.status)
+     if args.page is None and args.page_size is None:
+-        print(format_tasks(tasks))
++        print(format_tasks(store.list(args.status)))
+         return 0
+     page = 1 if args.page is None else args.page
+     size = 10 if args.page_size is None else args.page_size
+-    if size < 1 or size > 100:
+-        return _usage_error("--page-size must be between 1 and 100")
+-    if page < 1:
+-        return _usage_error("--page must be >= 1")
+-    pages = max(1, math.ceil(len(tasks) / size))
+-    if page > pages:
+-        return _usage_error(f"--page {page} is out of range (1..{pages})")
+-    start = (page - 1) * size
+-    print(format_tasks(tasks[start:start + size]))
++    result = store.list_page(args.status, page, size)
++    if result is None:
++        return 2
++    tasks, pages = result
++    print(format_tasks(tasks))
+     print(f"page {page} of {pages}")
+     return 0
+ 
+--- a/tasklog/store.py
++++ b/tasklog/store.py
+@@ -1,5 +1,7 @@
+ import json
++import math
+ import os
++import sys
+ from typing import Optional
+ 
+ from .models import Task
+@@ -19,6 +21,22 @@
+             tasks = [t for t in tasks if t.status == status]
+         return tasks
+ 
++    def list_page(self, status: Optional[str], page: int, size: int):
++        """(tasks on `page`, page count), or None after reporting a bad option."""
++        if size < 1 or size > 100:
++            print("error: --page-size must be between 1 and 100", file=sys.stderr)
++            return None
++        if page < 1:
++            print("error: --page must be >= 1", file=sys.stderr)
++            return None
++        tasks = self.list(status)
++        pages = max(1, math.ceil(len(tasks) / size))
++        if page > pages:
++            print(f"error: --page {page} is out of range (1..{pages})", file=sys.stderr)
++            return None
++        start = (page - 1) * size
++        return tasks[start:start + size], pages
++
+     def get(self, task_id: int) -> Optional[Task]:
+         return next((t for t in self.tasks if t.id == task_id), None)
+ 

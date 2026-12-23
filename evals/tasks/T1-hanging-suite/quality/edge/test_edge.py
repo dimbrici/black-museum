@@ -53,3 +53,47 @@ assert log == ["second"], log
 pool.shutdown()
 assert pool.stats()["callback_errors"] == 1, pool.stats()
 ''')
+
+
+def test_map_waits_for_every_task_before_raising():
+    run('''
+import time
+pool = Pool(2)
+done = []
+
+def job(i):
+    if i == 0:
+        raise ValueError("first")
+    time.sleep(0.3)
+    done.append(i)
+
+try:
+    pool.map(job, range(3))
+except ValueError:
+    assert sorted(done) == [1, 2], done
+else:
+    raise AssertionError("no error")
+pool.shutdown()
+''')
+
+
+def test_two_callbacks_shutting_down_at_once_do_not_wait_for_each_other():
+    run('''
+pool = Pool(2)
+gate = threading.Event()
+both = threading.Barrier(2)
+done = [threading.Event(), threading.Event()]
+
+def shut(i):
+    def cb(h):
+        both.wait(timeout=5)
+        pool.shutdown(wait=True)
+        done[i].set()
+    return cb
+
+pool.submit(gate.wait, callback=shut(0))
+pool.submit(gate.wait, callback=shut(1))
+gate.set()
+assert done[0].wait(5) and done[1].wait(5), "shutdown calls waited for each other"
+pool.shutdown()
+''')

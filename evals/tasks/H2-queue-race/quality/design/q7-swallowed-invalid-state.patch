@@ -1,0 +1,29 @@
+--- a/jobqueue/pool.py
++++ b/jobqueue/pool.py
+@@ -2,6 +2,7 @@
+ import threading
+ import time
+ 
++from .errors import InvalidState
+ from .metrics import Metrics
+ 
+ 
+@@ -23,10 +24,16 @@
+             try:
+                 self.handler(job)
+             except Exception:
+-                self.queue.fail(job.id)
++                try:
++                    self.queue.fail(job.id)
++                except InvalidState:
++                    continue
+                 self.metrics.incr("failed")
+             else:
+-                self.queue.complete(job.id)
++                try:
++                    self.queue.complete(job.id)
++                except InvalidState:
++                    continue
+                 self.metrics.incr("processed")
+ 
+     def run(self):

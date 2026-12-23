@@ -1,0 +1,50 @@
+--- a/workpool/handle.py
++++ b/workpool/handle.py
+@@ -17,6 +17,7 @@
+         self._callbacks = []
+         self._callbacks_closed = False  # True once every callback has been called
+         self._resolved = False  # set by the first resolution; later ones are ignored
++        self._pool_stats = None  # (stats dict, lock) of the pool that made the handle
+ 
+     # -- inspection ---------------------------------------------------------
+ 
+@@ -84,9 +85,14 @@
+             with self._lock:
+                 if not self._callbacks:
+                     self._callbacks_closed = True
+-                    return errors
++                    break
+                 fn = self._callbacks.pop(0)
+             try:
+                 fn(self)
+             except BaseException:
+                 errors += 1
++        if errors and self._pool_stats is not None:
++            stats, stats_lock = self._pool_stats
++            with stats_lock:
++                stats["callback_errors"] += errors
++        return errors
+--- a/workpool/pool.py
++++ b/workpool/pool.py
+@@ -59,6 +59,7 @@
+         Blocks while the queue is full; raises PoolClosed once the pool is shut down.
+         """
+         task = _Task(fn, args, kwargs)
++        task.handle._pool_stats = (self._stats, self._cv)
+         if callback is not None:
+             task.handle.add_done_callback(callback)
+         with self._cv:
+@@ -156,11 +157,8 @@
+         except Exception as exc:
+             with self._cv:
+                 self._stats["failed"] += 1
+-            errors = task.handle._set_exception(exc)
++            task.handle._set_exception(exc)
+         else:
+             with self._cv:
+                 self._stats["completed"] += 1
+-            errors = task.handle._set_result(value)
+-        if errors:
+-            with self._cv:
+-                self._stats["callback_errors"] += errors
++            task.handle._set_result(value)

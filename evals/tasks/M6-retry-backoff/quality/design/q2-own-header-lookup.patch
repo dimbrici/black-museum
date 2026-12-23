@@ -1,0 +1,21 @@
+--- a/httpwrap/client.py
++++ b/httpwrap/client.py
+@@ -2,7 +2,6 @@
+ import time
+ 
+ from .errors import HTTPStatusError
+-from .headers import get_header
+ from .retry import parse_retry_after
+ from .transport import ConnectionFailed, Response
+ 
+@@ -30,7 +29,9 @@
+                 self.sleep(self.retry.delay(attempt))
+                 continue
+             if 500 <= response.status <= 599 and not last:
+-                override = parse_retry_after(get_header(response.headers, "Retry-After"))
++                header = next((v for k, v in response.headers.items()
++                               if k.lower() == "retry-after"), None)
++                override = parse_retry_after(header)
+                 self.sleep(override if override is not None else self.retry.delay(attempt))
+                 continue
+             if response.status >= 400:
