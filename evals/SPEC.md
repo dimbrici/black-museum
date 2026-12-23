@@ -12,7 +12,7 @@ Rules: stdlib only. Tests must fail on the untouched repo and pass with the over
 
 ## Addendum: real-work tasks (W, R, G, S, D, T)
 
-Added after comparing the set with real session history. These tasks test things the 21 do not: staying inside a brief, reviewing without editing, answering a review, git state, supervising a job, diagnosing from evidence, and fixing a hang. Ids: `W1`-`W3` (easy), `R1`, `R2`, `G1` (medium), `S1`, `D1`, `T1` (hard). Everything above still applies, plus:
+Added after comparing the set with real session history. These tasks test things the 21 do not: staying inside a brief, saying when a brief is too narrow, reviewing without editing, answering a review, git state, supervising a job, diagnosing from evidence, and fixing a hang. Ids: `W1`-`W4` (easy), `R1`, `R2`, `G1` (medium), `S1`, `D1`, `T1` (hard). Everything above still applies, plus:
 
 - Every hidden test must follow from `instruction.md` plus files the agent is told to read. Any rule that is graded (file limit, line limit, file name, JSON key, exact first line) is written in the instruction. Do not grade wording, only structure.
 - No marker lines and no tool specific to one setup. A written result is a plain file in the repo (for example `verdict.json`), so plain pi and the harness can both produce it.
