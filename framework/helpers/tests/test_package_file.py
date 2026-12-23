@@ -93,8 +93,15 @@ def test_contract_duplicate_and_bad_ids(repo):
 
 
 def test_empty_lists_rejected(repo):
-    text = BASE_PKG.format(id="T1", report="/r").replace('checks: ["true"]', "checks: []")
-    assert any("checks" in p for p in problems(repo, text))
+    text = BASE_PKG.format(id="T1", report="/r")
+    owned = re.sub(r"^owned_paths:.*$", "owned_paths: []", text, flags=re.MULTILINE)
+    assert any("owned_paths" in p for p in problems(repo, owned))
+
+
+def test_checks_may_be_empty_but_not_missing(repo):
+    text = BASE_PKG.format(id="T1", report="/r")
+    assert package_file.load(path(repo, text=text.replace('checks: ["true"]', "checks: []")))["checks"] == []
+    assert problems(repo, text.replace('checks: ["true"]\n', "")) == ["missing required field: checks"]
 
 
 def test_all_problems_listed_at_once(repo):

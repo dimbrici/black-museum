@@ -1202,7 +1202,7 @@ export default function (pi: ExtensionAPI) {
     label: "Open package",
     description:
       "Open a package of work. You give what needs judgment; code fills in the id, base, branch, report path, dates and commits, " +
-      "and adds the commands that the repository wants every package to pass. It tries the commands on the base branch first, so a command " +
+      "and adds the repository's own commands that concern owned_paths. It tries the commands on the base branch first, so a command " +
       "that can never work is refused before any work starts. It writes the package file and the first ledger section, and says which route the package gets. " +
       "To correct an open package, set replaces to its id and give only the fields that change: the work done so far goes along and the old package is closed.",
     promptSnippet: "Open a package from its goal, risk, files and claims; code fills in the rest",
@@ -1227,7 +1227,7 @@ export default function (pi: ExtensionAPI) {
       ),
       specs: Type.Optional(Type.Array(Type.String(), { description: "Spec sections this work implements, as <file>#<heading>. Give either this or specs_none" })),
       specs_none: Type.Optional(Type.String({ description: "Needed when you give no specs: why no spec section covers this work" })),
-      checks: Type.Optional(Type.Array(Type.String(), { description: "Commands that must pass on the result, besides the `commands` in .planning/orch/roles/checks.yaml. Needed when that file lists none and no package was merged yet" })),
+      checks: Type.Optional(Type.Array(Type.String(), { description: "Commands that must pass on the result, besides the `commands` in .planning/orch/roles/checks.yaml that concern owned_paths. Needed when that file lists none and no package was merged yet" })),
       refactor: Type.Optional(
         Type.Object(
           {

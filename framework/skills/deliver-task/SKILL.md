@@ -50,7 +50,7 @@ Briefs stay concise: commands may be chosen within the authorized scope and reco
 
 **Package file.** `orch_open` writes `.planning/ledger/<ID>.package.yaml` and the `READY` section. The Orchestrator gives the judgments: `objective`, `risk`, `owned_paths`, `contract` rows (`claim`, `evidence`), and the spec sections the package implements in `specs` (`.planning/specs/<file>.md#<heading>`), or why there are none in `specs_none`. When needed it adds:
 
-- `checks`: the commands that must pass; left out, those of the package merged last are used.
+- `checks`: commands that must pass besides the repository's own, which code picks by the owned paths.
 - `regression_test` on a contract row for a bug fix: a command that must fail on the old code and pass on the new.
 - `tests_may_change`: existing test files that may lose or change assertions.
 - `refactor`: for a standalone refactor (Refactor packages).

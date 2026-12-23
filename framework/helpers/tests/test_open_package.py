@@ -102,6 +102,44 @@ def test_a_correction_keeps_its_extra_checks_and_takes_the_commands_of_the_repos
     assert got["checks"] == ["true", "test -d src"]
 
 
+BY_PATH = ["true", {"run": "test -d src", "paths": ["src/"]}, {"run": "test -d .", "paths": ["docs/", "src/b.py"]}]
+
+
+@pytest.mark.parametrize(
+    "owned, checks",
+    [
+        (["src/a.py"], ["true", "test -d src"]),
+        (["docs/x.md"], ["true", "test -d ."]),
+        (["src/"], ["true", "test -d src", "test -d ."]),
+        (["README.md"], ["true"]),
+    ],
+)
+def test_a_command_with_paths_runs_for_the_packages_it_concerns(repo, owned, checks):
+    set_commands(repo, BY_PATH)
+    assert open_package.open_package(repo, {**without_checks(), "owned_paths": owned})["checks"] == checks
+
+
+def test_a_package_that_no_command_concerns_has_no_checks(repo):
+    merged(repo, "T1", "exit 9", 100)
+    set_commands(repo, BY_PATH[1:])
+    got = open_package.open_package(repo, {**without_checks(), "owned_paths": ["README.md"]})
+    assert (got["checks"], got["checks_from"]) == ([], None)
+    assert package_file.load(package_file.find(repo, "T2"))["checks"] == []
+
+
+def test_a_correction_chooses_the_commands_again_for_its_paths(repo):
+    set_commands(repo, BY_PATH)
+    open_package.open_package(repo, {**REQUEST, "checks": ["test 1 = 1"]})
+    got = open_package.open_package(repo, {"replaces": "T1", "owned_paths": ["docs/x.md"]})
+    assert got["checks"] == ["true", "test -d .", "test 1 = 1"]
+
+
+def test_a_command_the_request_names_runs_whatever_its_paths(repo):
+    set_commands(repo, BY_PATH[1:])
+    got = open_package.open_package(repo, {**REQUEST, "owned_paths": ["README.md"], "checks": ["test -d src"]})
+    assert got["checks"] == ["test -d src"]
+
+
 def test_without_any_command_the_refusal_says_where_one_can_come_from(repo):
     request = {k: v for k, v in without_checks().items() if k != "specs_none"}
     res = run_script("open_package.py", repo, json.dumps(request))

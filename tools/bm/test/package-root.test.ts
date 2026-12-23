@@ -9,7 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import test from 'node:test';
 import { defaultFramework, packageRoot, parseArgs } from '../cli.ts';
-import { REPO_ROOT, cleanup, cliEnv, runCli, tempDir } from './fixture.ts';
+import { NEEDS_CHECKOUT, REPO_ROOT, cleanup, cliEnv, runCli, tempDir } from './fixture.ts';
 
 function writeJson(file: string, value: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -64,7 +64,7 @@ test('parseArgs: --framework beats BM_FRAMEWORK, which beats the package root', 
   }
 });
 
-test('--version prints the package version and the short sha, for --version and -V', () => {
+test('--version prints the package version and the short sha, for --version and -V', { skip: NEEDS_CHECKOUT }, () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { version: string };
   const expected = new RegExp(`^${pkg.version.replaceAll('.', '\\.')} \\([0-9a-f]{7,40}\\)\\n$`);
   const home = tempDir('version-home');

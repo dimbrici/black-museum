@@ -12,6 +12,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
+// False in a copy made with `git archive`, where the CLI is right not to call itself a checkout.
+export const NEEDS_CHECKOUT = fs.existsSync(path.join(REPO_ROOT, '.git')) ? false : 'needs a git checkout; this is a bare copy';
 export const CLI_PATH = path.join(REPO_ROOT, 'tools', 'bm', 'cli.ts');
 
 // The fixture repository mirrors the shape the owned-path table cares about:

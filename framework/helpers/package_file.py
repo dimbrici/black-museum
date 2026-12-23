@@ -69,7 +69,7 @@ def _str(value):
     return isinstance(value, str) and value.strip() != ""
 
 
-def _str_list(value):
+def is_str_list(value):
     return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
 
 
@@ -140,7 +140,8 @@ def check(data, path):
         if key not in REQUIRED and key not in OPTIONAL and key not in SPEC_KEYS:
             probs.append(f"unknown key: {key}")
     for key in REQUIRED:
-        if key not in data or data[key] in (None, "", []):
+        # An empty list of checks says that no command of the repository concerns this package.
+        if key not in data or data[key] in (None, "", []) and not (key == "checks" and data[key] == []):
             probs.append(f"missing required field: {key}")
 
     probs += _spec_problems(data)
@@ -167,10 +168,10 @@ def check(data, path):
     if "route" in data and data["route"] not in ROUTES:
         probs.append(f"route must be one of {'|'.join(ROUTES)}, got {data['route']!r}")
     for key in ("owned_paths", "checks"):
-        if data.get(key) not in (None, "", []) and not _str_list(data[key]):
+        if data.get(key) not in (None, "", []) and not is_str_list(data[key]):
             probs.append(f"{key} must be a list of non-empty strings")
     for key in ("protected_paths", "skills", "tests_may_change"):
-        if key in data and not (data[key] == [] or _str_list(data[key])):
+        if key in data and not (data[key] == [] or is_str_list(data[key])):
             probs.append(f"{key} must be a list of strings")
 
     if "refactor" in data:
@@ -251,7 +252,7 @@ def request(repo, pkg_id):
         return []
     except (OSError, ValueError) as exc:
         raise PackageError([f"cannot read {path}: {exc}"])
-    if not _str_list(messages):
+    if not is_str_list(messages):
         raise PackageError([f"{path} must be a list of messages"])
     return messages
 
