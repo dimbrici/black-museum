@@ -60,7 +60,7 @@ Keep reports outside the decision log. Lane state is per repo: `/tmp/orch/<repo>
 
 ## Ledger and states
 
-The states are defined with task execution (`deliver-task`, States and task ledger). Record the current baseline, owner, scope, evidence, report and decision, and keep checkpoints and failed evidence. Stop affected work on baseline drift, unexpected file changes, requirement conflict, secret exposure, unauthorized Git or live action, prohibited network or cluster activity, or unresolved ambiguity.
+The states are defined with task execution (States and task ledger). Record the current baseline, owner, scope, evidence, report and decision, and keep checkpoints and failed evidence. Stop affected work on baseline drift, unexpected file changes, requirement conflict, secret exposure, unauthorized Git or live action, prohibited network or cluster activity, or unresolved ambiguity.
 
 ## Classify and route
 
