@@ -524,8 +524,12 @@ check and never moves the package to another route, unless the list says so for 
 
 The rules stay in the helpers installed beside `start-agent.sh`:
 
-- **Review** (`review_snapshot.py`, `record_review.py`): the tree is compared with the record taken at
-  dispatch, and only an unchanged tree lets the verdict count.
+- **Review** (`review_snapshot.py`, `review_cases.py`, `record_review.py`): the tree is compared with the record
+  taken at dispatch, and only an unchanged tree lets the verdict count. The reviewer hands in its own cases with
+  `orch_report`; they run in a clean copy of the branch, there and again before the verdict is recorded. A PASS
+  needs a case for every contract row and no failing case; a FAIL needs a failing one; every case quotes the
+  request, the contract or a cited spec section word for word. A case that failed is kept in
+  `<id>.checks.json` and runs again in every later review of the package.
 - **Merge** (`merge_package.py`): needs the acceptance, the approval and the check records, a clean main
   tree on the base, and a delta inside the owned paths. It runs the checks, merges with
   `--no-ff --no-commit`, runs them again, and commits. A conflict or a check that passed before and

@@ -7,7 +7,8 @@
 
 Reads `<review-file>.result.json` written by `orch_report`: kind must be "review" and outcome
 must be "pass" or "fail". "insufficient", "question", "no_report", another kind, or a missing
-result file records nothing. The verdict is tied to the package branch's head now;
+result file records nothing, and neither does a verdict its own cases do not bear out
+(review_cases.py, which runs them). The verdict is tied to the package branch's head now;
 orch_run runs this only after it proved the tree unchanged.
 """
 
@@ -17,6 +18,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import checks_record
 import package_file
+import review_cases
 
 USAGE = "usage: record_review.py <repo> <ID> <review-file>"
 VERDICTS = {"pass": "PASS", "fail": "FAIL"}
@@ -64,7 +66,18 @@ def main(argv):
     if head is None:
         sys.stderr.write(f"record_review: branch {pkg['branch']} does not exist\n")
         return 2
-    checks_record.record(repo, pkg_id, "review", commit=head, result=result)
+    try:
+        problems, failing = review_cases.judge(repo, pkg, review_abs, worker_result)
+    except (package_file.PackageError, OSError) as exc:
+        sys.stderr.write(f"record_review: {exc}\n")
+        return 2
+    if problems:
+        sys.stderr.write("record_review: the cases do not bear out the verdict; nothing recorded\n")
+        sys.stderr.writelines(f"{p}\n" for p in problems)
+        return 1
+    failed = review_cases.earlier_failures(repo, pkg_id)
+    failed += [case for case in failing if case not in failed]
+    checks_record.record(repo, pkg_id, "review", commit=head, result=result, failed=failed)
     print(f"record_review: {result} {pkg_id} at {head[:7]}")
     return 0
 

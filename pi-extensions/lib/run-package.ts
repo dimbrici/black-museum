@@ -382,7 +382,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     if (output(recorded).includes("record_review: PASS")) return null;
     return {
       outcome: "review_failed",
-      text: `the review is FAIL. Findings: ${worker.report}\nNEXT: read them. If every blocking finding has a reproduction and stays in scope, call orch_run again: it goes on with the next fix cycle, or says that the route allows none. Otherwise record ESCALATED with ledger_update.`,
+      text: `the review is FAIL. Findings: ${worker.report}\nNEXT: read them. Each blocking finding has a failing case that code ran. If the cases test what was asked and the fix stays in scope, call orch_run again: it goes on with the next fix cycle, or says that the route allows none. Otherwise record ESCALATED with ledger_update.`,
     };
   }
 

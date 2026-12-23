@@ -13,7 +13,7 @@ the sections the role card lists in `brief_sections` (`<skill-id>#<heading>`).
 
 The route (low-risk, medium-risk, high-risk) comes from choose_route.py, using
 models.yaml next to the role cards; it is shown in the header and sets the review
-fragments: medium-risk gets review-checked.md, high-risk gets review.md (plus
+fragments: review-cases.md, then medium-risk gets review-checked.md, high-risk gets review.md (plus
 review-full.md for risk tier HIGH), low-risk has no reviewer. The medium-risk route
 allows one fix cycle.
 
@@ -268,6 +268,7 @@ def fragment_names(args, pkg, route):
         return (["implementation-fix.md"] if args.fix else []) + ["implementation.md"] + (
             ["implementation-refactor.md"] if "refactor" in pkg else [])
     names = ["review-recheck.md"] if args.findings else []
+    names += ["review-cases.md"]
     if route == "medium-risk":
         names += ["review-checked.md"]
     else:

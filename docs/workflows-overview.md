@@ -60,8 +60,8 @@ Abbreviations: **ORCH** = `.planning/orch/roles/orchestrator.md`, **EXEC** = `.p
 | Independent Reviewer (medium- and high-risk routes; a findings-only check on medium risk): fresh, read-only, different model family for HIGH risk; PASS or FAIL, never repairs | ORCH:15; EXEC:56-57 |
 | PASS accepted by the Orchestrator completes the package; dependents unlock | EXEC:74 |
 | FAIL -> bounded revision loop (correctable same-scope mistake only) | EXEC:60 |
-| Evidence gate: a reproduction recorded before any cycle | EXEC:61 |
-| One cycle = fresh implementer fixing recorded blocking findings, then the recorded reproductions re-run (a fresh independent review only for HIGH risk or findings not reproducible mechanically) | EXEC:64 |
+| Evidence gate: a FAIL is recorded only with a failing case that quotes the sentence it breaks | EXEC:61 |
+| One cycle = fresh implementer fixing recorded blocking findings, then a fresh review, in which code runs the failed cases again | EXEC:64 |
 | Cap of three cycles | EXEC:66 |
 | ESCALATE: cap reached, no progress, disagreement, scope/design change, newly exposed ambiguity, irreversible step; stop reason recorded in the ledger | EXEC:69-70 |
 
