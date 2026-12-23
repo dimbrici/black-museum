@@ -14,7 +14,7 @@ Look for these five kinds of problem, each wherever it applies:
 - **Refusal:** after a refused or failed call, is everything as it was before?
 - **Unchanged:** does what worked before still work?
 
-Test what the sentences ask for. An input nobody would give, and that no sentence covers, is not a case.
+Where a contract row says something else than the human, test the human's words, not the row. Test what the sentences ask for. An input nobody would give, and that no sentence covers, is not a case.
 
 Put your test files in the folder `{{report}}.cases/`. Try them in a clean copy of the branch, never in the repository:
 
