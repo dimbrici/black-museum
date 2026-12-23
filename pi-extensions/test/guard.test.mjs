@@ -2,12 +2,12 @@
 // the way pi loads it through jiti (skipped with an UNVERIFIED reason when pi is absent).
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, before, beforeEach, describe, test } from "node:test";
 import { inOwnFolder } from "../lib/own-folder.ts";
-import { GIT_REFUSED, ORCHESTRATOR_GIT_REFUSED, decide, gitMutations, isSecretPath, secretReads } from "../lib/guard.mjs";
+import { GIT_REFUSED, ORCHESTRATOR_GIT_REFUSED, decide, gitMutations, isSecretPath, piSessions, secretReads } from "../lib/guard.mjs";
 import { jitiStaticPath } from "./jiti-path.mjs";
 
 // guard.ts, loaded as pi loads it.
@@ -274,6 +274,85 @@ describe("guard.ts entry", () => {
     const bare = await load("", undefined);
     assert.equal(await bare.handlers.tool_call({ toolName: "edit", input: { path: "a.py" } }, { cwd: "/x" }), undefined);
   });
+});
+
+describe("guard.ts entry: an unnamed session in a herdr pane", () => {
+  const edit = { toolName: "edit", input: { path: "a.py" } };
+  const saved = {};
+  let dir;
+
+  /** A herdr that says which agent runs in pane p1, and counts how often it is asked. */
+  function herdrNames(name) {
+    writeFileSync(join(dir, "agents.json"), JSON.stringify({ result: { agents: [{ pane_id: "p1", name }] } }));
+  }
+  const timesAsked = () => readFileSync(join(dir, "calls"), "utf8").length;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "guard-herdr-"));
+    const bin = join(dir, "herdr");
+    writeFileSync(bin, `#!/bin/sh\nprintf x >> "${dir}/calls"\ncat "${dir}/agents.json"\n`);
+    chmodSync(bin, 0o755);
+    for (const [key, value] of Object.entries({ HERDR_PANE_ID: "p1", RUN_RELAY_HERDR_BIN: bin })) {
+      saved[key] = process.env[key];
+      process.env[key] = value;
+    }
+  });
+  afterEach(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("is the orchestrator when herdr calls it so", async (t) => {
+    if (!needs(t)) return;
+    herdrNames("orchestrator");
+    const { handlers } = await load("", undefined);
+    assert.equal((await handlers.tool_call(edit, { cwd: "/nonexistent" })).block, true);
+  });
+
+  test("is asked about once per prompt, and a new name counts from the next prompt on", async (t) => {
+    if (!needs(t)) return;
+    herdrNames("helper");
+    const { handlers } = await load("", undefined);
+    for (let i = 0; i < 3; i++) assert.equal(await handlers.tool_call(edit, { cwd: "/nonexistent" }), undefined);
+    assert.equal(timesAsked(), 1);
+    herdrNames("orchestrator");
+    await handlers.before_agent_start({}, {});
+    assert.equal((await handlers.tool_call(edit, { cwd: "/nonexistent" })).block, true);
+    assert.equal(timesAsked(), 2);
+  });
+
+  test("a worker's flag wins over the name", async (t) => {
+    if (!needs(t)) return;
+    herdrNames("orchestrator");
+    const { handlers } = await load("implementation", undefined);
+    assert.equal(await handlers.tool_call(edit, { cwd: "/nonexistent" }), undefined);
+  });
+});
+
+describe("pi started from a shell", () => {
+  const starts = ["pi providers", "pi", 'pi -p "hello"', "pi --model x/y", "cd /x && pi models", "echo hi | pi -p", "bash -c 'pi providers'"];
+  const harmless = [
+    "pi list", "pi --help", "pi -h", "pi --version", "pi -v", "pi --list-models glm", "pi auth check", "pi update pi",
+    "pi mcp list", "pi install npm:x", "ls pi", "which pi", "pip install x", "npm view pi", "echo pi providers",
+  ];
+
+  for (const command of starts) {
+    test(`refuses ${command}`, () => {
+      assert.equal(piSessions(command).length, 1);
+      for (const role of ["implementation", "reviewer", "orchestrator"]) {
+        const out = decide({ role, toolName: "bash", input: { command } });
+        assert.equal(out?.block, true, role);
+        assert.match(out.reason, /starts a new paid session/);
+      }
+      assert.equal(decide({ role: "", toolName: "bash", input: { command } }), null);
+    });
+  }
+  for (const command of harmless) {
+    test(`allows ${command}`, () => assert.deepEqual(piSessions(command), []));
+  }
 });
 
 describe("decide: the orchestrator", () => {
