@@ -93,7 +93,7 @@ export function planApply(report: Report, options: PlanOptions = {}): Plan {
   for (const root of foreignRoots(report)) {
     blocked.push({
       kind: 'foreign',
-      detail: `foreign path in ${root.destAbs}: ${listLimit(foreignEntries(root))} (stop condition: nothing is deleted)`,
+      detail: `foreign path in ${root.destAbs}: ${listLimit(foreignEntries(root))} (stop condition: nothing is deleted; if an earlier bm version put it there, delete it and run bm update again)`,
       exitCode: EXIT_CODES.foreign,
     });
   }
@@ -151,7 +151,7 @@ export function planApply(report: Report, options: PlanOptions = {}): Plan {
       added: [...root.missing],
       changed: [...root.corrupt],
       modeChanged: [...root.modeDrift],
-      removed: [...root.foreign, ...root.foreignDirs],
+      removed: [...root.retired],
     });
   }
 
@@ -219,6 +219,7 @@ function rootLine(root: RootCheck): string[] {
   if (root.modeDrift.length > 0) lines.push(`  wrong mode: ${listLimit(root.modeDrift)}`);
   if (root.foreign.length > 0) lines.push(`  foreign: ${listLimit(root.foreign)}`);
   if (root.foreignDirs.length > 0) lines.push(`  foreign directories: ${listLimit(root.foreignDirs)}`);
+  if (root.retired.length > 0) lines.push(`  no longer shipped: ${listLimit(root.retired)}`);
   if (root.missingSeed.length > 0) lines.push(`  missing seed: ${listLimit(root.missingSeed)}`);
   return lines;
 }

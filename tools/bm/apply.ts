@@ -4,6 +4,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import {
   expectedFromPayload,
   inspectHome,
@@ -201,20 +202,25 @@ function writeSeed(action: WriteSeedAction, payload: Payload): SeedApplyResult {
   return { id: action.id, destAbs: action.destAbs, status: 'written' };
 }
 
-// The record is the archive `check --identity recorded` compares against, so it has
-// to exist whenever the home is consistent with the recorded identity. It is written
-// when absent, unreadable, sha-less, or naming a different sha than the one this run
-// installed; an already-matching record is left alone, which keeps `installedAt`
-// meaningful and a repeated install a true no-op. `resolved` is the payload that was
-// actually installed, never the newer ref a stale run only resolved.
+// The record says what is installed: the sha, and each file with its hash, so that a
+// later version can tell its own old files from anyone else's. A record that already
+// says so is left alone, which keeps `installedAt` meaningful and a repeated install a
+// true no-op. `expected` is the payload that was actually installed. A deferred root
+// was not written, so its earlier list stays.
 export function writeInstallRecord(
   home: string,
   project: string,
-  resolved: { sha: string; shortSha: string },
-  options: { now?: () => Date } = {},
+  expected: Expected,
+  options: { now?: () => Date; deferred?: string[] } = {},
 ): string | null {
   const existing = readInstallRecord(home);
-  if (existing.exists && !existing.corrupt && existing.sha === resolved.sha) return null;
+  const { resolved } = expected;
+  const files = { ...existing.files };
+  for (const root of expected.roots) {
+    if (options.deferred?.includes(root.destAbs)) continue;
+    files[root.id] = Object.fromEntries(root.files.map((file) => [file.rel, file.sha256]));
+  }
+  if (existing.sha === resolved.sha && isDeepStrictEqual(existing.files, files)) return null;
   const recordAbs = installRecordPath(home);
   assertWritable(recordAbs, protectedRoots(home, project));
   const now = options.now ? options.now() : new Date();
@@ -223,6 +229,7 @@ export function writeInstallRecord(
     sha: resolved.sha,
     shortSha: resolved.shortSha,
     installedAt: now.toISOString(),
+    files,
   };
   writeFileAtomic(recordAbs, `${JSON.stringify(record, null, 2)}\n`, 0o644);
   return recordAbs;
@@ -381,12 +388,10 @@ export function apply(
       result.seeds.some((seed) => seed.status === 'written');
 
     // A record that already matches is not rewritten: `changed` describes the tree.
-    if (context.identity === 'recorded') {
-      const writtenRecord = writeInstallRecord(context.home, context.project, payload.resolved, {
-        now: options.now,
-      });
-      if (writtenRecord !== null) result.recordPath = writtenRecord;
-    }
+    result.recordPath = writeInstallRecord(context.home, context.project, expected, {
+      now: options.now,
+      deferred: result.deferred,
+    });
 
     if (options.keepOldCopies !== true) {
       for (const entry of swapped) {

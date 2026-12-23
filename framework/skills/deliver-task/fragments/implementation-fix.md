@@ -5,4 +5,5 @@ The package's review failed. Fix only the recorded blocking findings and their d
 - Never widen scope. Non-blocking findings are recorded elsewhere, not fixed here.
 - Never delete, skip or relax a test, assertion or invariant to make a failure go away. The handoff check refuses deleted tests, new skip or focus markers, and lost assertions.
 - Do not contact the reviewer. Questions go in your report.
+- Your report is only about this fix. The report from before it is set aside, and code puts it back under yours when you hand in. So leave out contract rows and spec sections whose earlier answer still holds, whatever "Your report" and "Finishing" below ask for. When your fix changes how a row or section is shown, answer that one again.
 - Your report has an `Addressed findings` section: for each blocking finding, what you changed and the result of its case.

@@ -248,6 +248,16 @@ test('pack: the tarball installs a real copy that runs with no checkout behind i
     for (const rel of frameworkA.keys()) {
       assert.ok(!rel.endsWith('.bm-framework.json'), `the marker never becomes a payload path: ${rel}`);
     }
+    // The install record holds the time of the install, so it is compared without that.
+    const recordRel = 'framework/.planning/orch/install-record.json';
+    const recordOf = (base: string) => {
+      const { installedAt, ...rest } = JSON.parse(fs.readFileSync(path.join(base, '.pi', 'agent', 'orch', recordRel), 'utf8'));
+      assert.ok(installedAt, 'the record says when it was written');
+      return rest;
+    };
+    assert.deepEqual(recordOf(home), recordOf(home2), 'both record the same installed files');
+    frameworkA.delete(recordRel);
+    frameworkB.delete(recordRel);
     assert.deepEqual(
       [...frameworkA.entries()],
       [...frameworkB.entries()],

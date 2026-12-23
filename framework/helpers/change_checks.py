@@ -123,6 +123,9 @@ def _heading_re(text):
 
 
 def spec_section(report_text):
+    """The text of every 'Spec coverage' section, or None. After a fix there can be two: the
+    fixing worker's and the one from the report before it."""
+    found = None
     lines = report_text.splitlines()
     for i, line in enumerate(lines):
         m = re.match(r"^(#{1,6})\s+Spec coverage\b", line, re.IGNORECASE)
@@ -134,8 +137,8 @@ def spec_section(report_text):
                 if h and len(h.group(1)) <= level:
                     break
                 body.append(nxt)
-            return "\n".join(body)
-    return None
+            found = "\n".join([*([found] if found is not None else []), *body])
+    return found
 
 
 def check_specs(pkg, repo, report_text):
@@ -466,16 +469,33 @@ def default_list():
     return [Entry(name, check.then, check) for name, check in BUILT_IN.items()]
 
 
-def parse(text):
-    """The list as entries; ListError names the first mistake."""
+def _is_command(value):
+    return isinstance(value, str) and len(value.strip().splitlines()) == 1
+
+
+def _settings(text):
+    """The file as a dict with both keys; ListError names the first mistake in its shape."""
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise ListError(f"invalid YAML: {str(exc).splitlines()[0]}") from exc
-    if not isinstance(data, dict) or set(data) != {"checks"} or not isinstance(data["checks"], list):
-        raise ListError("must hold `checks:` with a list, and nothing else")
+    if not isinstance(data, dict) or set(data) - {"commands"} != {"checks"} or not isinstance(data["checks"], list):
+        raise ListError("must hold `checks:` with a list, may hold `commands:`, and nothing else")
+    data = {"commands": [], **data}
+    if not isinstance(data["commands"], list) or not all(map(_is_command, data["commands"])):
+        raise ListError("`commands` must be a list of commands, each on one line")
+    return data
+
+
+def parse_commands(text):
+    """The commands that every package of the repository has to pass."""
+    return [command.strip() for command in _settings(text)["commands"]]
+
+
+def parse(text):
+    """The list as entries; ListError names the first mistake."""
     listed = []
-    for number, item in enumerate(data["checks"], 1):
+    for number, item in enumerate(_settings(text)["checks"], 1):
         try:
             entry = _entry(item)
             # touches may repeat, because each set of paths can lead to another route.
@@ -521,21 +541,31 @@ def _paths(value):
 
 
 def _command(value):
-    if not isinstance(value, str) or not value.strip() or len(value.strip().splitlines()) > 1:
+    if not _is_command(value):
         raise ListError("`run` must be a command on one line")
     return value.strip()
 
 
-def load(repo):
-    """The repo's list, or every built-in check with its shipped outcome when it has no file."""
+def _read(repo):
+    """The text of the repo's file, or None when it has none."""
     try:
         with open(os.path.join(repo, LIST_RELATIVE), encoding="utf-8") as fh:
-            text = fh.read()
+            return fh.read()
     except FileNotFoundError:
-        return default_list()
+        return None
     except (OSError, ValueError) as exc:
         raise ListError(f"cannot be read: {exc}") from exc
-    return parse(text)
+
+
+def load(repo):
+    """The repo's list, or every built-in check with its shipped outcome when it has no file."""
+    text = _read(repo)
+    return default_list() if text is None else parse(text)
+
+
+def load_commands(repo):
+    text = _read(repo)
+    return [] if text is None else parse_commands(text)
 
 
 def switched_off(listed):

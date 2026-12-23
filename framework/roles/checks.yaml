@@ -20,6 +20,12 @@
 #
 # The order makes no difference. The merge has its own rules and does not read this file: it
 # still refuses files outside the promised paths and still runs the package's commands.
+
+# The commands every package has to pass, such as your test command: `- make test`. They are
+# copied into each new package, so nobody has to repeat them. They run in a fresh copy of the
+# code, without files that git ignores.
+commands: []
+
 checks:
   - use: claims       # the report answers every claim of the package
     then: refuse

@@ -14,6 +14,8 @@
  * call that was cut off is repeated by calling again.
  */
 
+import { resolve } from "node:path";
+import { putBack, setAside } from "./earlier-report.ts";
 import { assign, closeOwn, laneState, ownWork, readDispatches, writeDispatch } from "./lanes.ts";
 import type { Assignment, Dispatch, Dispatches, Sighting } from "./lanes.ts";
 import { fixLoop, packageLedger, planChecked } from "./ledger-update.ts";
@@ -224,6 +226,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       // Written before the worker starts, so a start that is cut off stays in this cycle.
       if (!reopened) ledger.append(`Fix cycle ${cycle}`, `commit: ${status.head}\nfindings: ${findings}`);
       Object.assign(extra, { fixCycle: cycle, findings });
+      setAside(resolve(cwd, status.report), cycle);
     }
     if (step.work === "recheck" && loop.findings) extra.findings = loop.findings;
 
@@ -340,7 +343,9 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
 
   async function checkHandoff(): Promise<RunResult | null> {
     const own = ownWork(world.workers);
-    const res = await check("handoff", own ? ["--own"] : world.loop.cycles > 0 ? ["--re-review"] : []);
+    const { cycles } = world.loop;
+    if (cycles > 0) putBack(resolve(cwd, world.status.report), cycles);
+    const res = await check("handoff", own ? ["--own"] : cycles > 0 ? ["--re-review"] : []);
     if (res.code === 0) return null;
     const failed = output(res).split("\n").filter((l) => !l.startsWith("ok ")).join("\n");
     if (own) {
