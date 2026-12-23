@@ -10,6 +10,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, before, test } from "node:test";
+import { readRequest } from "../lib/request.ts";
 import { jitiStaticPath, packageEntry } from "./jiti-path.mjs";
 
 const ENTRY = join(import.meta.dirname, "..", "orch-dispatch.ts");
@@ -49,6 +50,9 @@ async function loadTools() {
   });
   return ["orch_run", "orch_open"].map((name) => tools.find((definition) => definition.name === name));
 }
+
+/** What the human typed in the Orchestrator's session. */
+const typed = (...texts) => ({ getBranch: () => texts.map((content) => ({ type: "message", message: { role: "user", content } })) });
 
 const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
 
@@ -152,7 +156,7 @@ function report(agent, path, text, result) {
 test("a medium-risk package goes from its package file to the merge, one call per report", async (t) => {
   if (missing) return t.skip(`UNVERIFIED: ${missing}`);
   const call = async (params = {}) => {
-    const result = await tool.execute("id", { id: "T1", ...params }, undefined, undefined, { cwd: repo });
+    const result = await tool.execute("id", { id: "T1", ...params }, undefined, undefined, { cwd: repo, sessionManager: typed("make a work, and print `2.0s`") });
     return { outcome: result.details.outcome, text: result.content[0].text };
   };
   const packageReport = join(root, "home", "T1.md");
@@ -160,7 +164,10 @@ test("a medium-risk package goes from its package file to the merge, one call pe
   const started = await call();
   assert.equal(started.outcome, "started", started.text);
   assert.match(started.text, /dispatched t1_executor role=implementation model=fake\/coder \(ok\)/);
-  assert.match(readFileSync(fake("last-prompt"), "utf8"), /# Package T1: implementation brief/);
+  const brief = readFileSync(fake("last-prompt"), "utf8");
+  assert.match(brief, /# Package T1: implementation brief/);
+  assert.ok(brief.indexOf("> make a work, and print `2.0s`") < brief.indexOf("## Contract"), "the human's words come before the contract");
+  assert.match(brief, /> make a work/);
   assert.equal((await call()).outcome, "waiting");
 
   const head = git("rev-parse", "pkg/T1");
@@ -168,6 +175,7 @@ test("a medium-risk package goes from its package file to the merge, one call pe
   const review = await call();
   assert.equal(review.outcome, "started", review.text);
   assert.match(review.text, /dispatched t1_review role=reviewer/);
+  assert.match(readFileSync(fake("last-prompt"), "utf8"), /> make a work, and print `2\.0s`/);
 
   const reviewFile = join(root, "home", "T1-review1.md");
   report("t1_review", reviewFile, "OK\n", { kind: "review", outcome: "pass" });
@@ -183,7 +191,7 @@ test("a medium-risk package goes from its package file to the merge, one call pe
 
 test("the orchestrator opens a package and does the work itself, in three calls", async (t) => {
   if (missing) return t.skip(`UNVERIFIED: ${missing}`);
-  const ctx = [undefined, undefined, { cwd: repo }];
+  const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed("add b") }];
   const opened = await openTool.execute("id", {
     objective: "add b",
     risk: "LOW",
@@ -193,6 +201,7 @@ test("the orchestrator opens a package and does the work itself, in three calls"
     specs_none: "no spec covers it",
   }, ...ctx);
   const { id } = opened.details;
+  assert.deepEqual(readRequest(repo, id), ["add b"]);
   const began = await tool.execute("id", { id, self: true }, ...ctx);
   assert.equal(began.details.outcome, "own_work", began.content[0].text);
   const { own } = JSON.parse(readFileSync(join(repo, ".planning", "ledger", `${id}.lanes.json`), "utf8")).implementation;

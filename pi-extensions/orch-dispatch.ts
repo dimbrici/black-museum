@@ -45,6 +45,7 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // convention and for how to pin a repo to a legacy directory.
 import { orchHome, relayDir } from "./lib/orch-home.mjs";
 import { openPackage } from "./lib/open-package.ts";
+import { saveRequest, wordsOf } from "./lib/request.ts";
 import { runPackage, type HelperStep, type RunDeps } from "./lib/run-package.ts";
 import type { Dispatch, Sighting } from "./lib/lanes.ts";
 import { briefPlan } from "./lib/built-brief.mjs";
@@ -1252,6 +1253,7 @@ export default function (pi: ExtensionAPI) {
         run: (request) => runHelper(pi, ctx, OPEN_PACKAGE_RELATIVE, [request], PACKAGE_CHECK_MS),
         see: (worker) => seeWorker(pi, ctx.cwd, worker),
       });
+      saveRequest(ctx.cwd, id, wordsOf(ctx.sessionManager.getBranch()), params.replaces);
       return { content: [{ type: "text", text }], details: { id } };
     },
   });
@@ -1316,6 +1318,10 @@ export default function (pi: ExtensionAPI) {
       if (signal?.aborted) throw new Error("cancelled before it started");
       const refusal = await orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
+      // A package file the Planner wrote did not come through orch_open.
+      if (existsSync(join(ctx.cwd, ".planning", "ledger", `${params.id}.package.yaml`))) {
+        saveRequest(ctx.cwd, params.id, wordsOf(ctx.sessionManager.getBranch()));
+      }
       const { outcome, text } = await runPackage({ cwd: ctx.cwd, ...params }, runDeps(pi, ctx, params.id));
       return { content: [{ type: "text", text: `${outcome}: ${text}` }], details: { outcome } };
     },
