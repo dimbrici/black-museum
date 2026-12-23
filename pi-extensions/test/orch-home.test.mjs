@@ -54,6 +54,25 @@ describe("the constants", () => {
   });
 });
 
+describe("a worker in its package's own folder, <repo>.worktrees/<ID>", () => {
+  test("shares every folder with the orchestrator in the repo", () => {
+    const repo = bareRepo("app");
+    const worktree = bareRepo(join("app.worktrees", "T1"));
+    for (const dir of [relayDir, inboxDir, runsDir]) assert.equal(dir(worktree, {}), dir(repo, {}));
+  });
+
+  test("follows the repo's pin file, also when the pin is relative and committed", () => {
+    const repo = pinnedRepo("app", "state/here\n");
+    const worktree = pinnedRepo(join("app.worktrees", "T1"), "state/here\n");
+    assert.equal(orchHome(worktree, {}), join(repo, "state/here"));
+  });
+
+  test("a folder that only looks like one keeps its own state", () => {
+    assert.equal(orchHome(bareRepo(join("gone.worktrees", "T1")), {}), `${ORCH_HOME_BASE}/T1`);
+    assert.equal(orchHome(bareRepo(join(".worktrees", "T1")), {}), `${ORCH_HOME_BASE}/T1`);
+  });
+});
+
 describe("root resolution priority", () => {
   test("ORCH_HOME beats the pin file AND the basename default", () => {
     const pinned = pinnedRepo("lane-a", `${join(root, "pinned-target")}\n`);

@@ -34,6 +34,8 @@
 //                                 a legacy path keeps that path.
 //   3. /tmp/orch/<basename(cwd)>  the generic default.
 //
+// A package's worker runs in <repo>.worktrees/<ID>; 2 and 3 then look at <repo>.
+//
 // Per-consumer overrides still win over the shared root, so a single lane can be
 // redirected without moving the others:
 //
@@ -66,7 +68,7 @@
 // own absolute paths, so already-armed relays keep writing where they were armed.
 
 import { existsSync, readFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 /** Root under which every repo's lane state lives when nothing overrides it. */
 export const ORCH_HOME_BASE = "/tmp/orch";
@@ -79,6 +81,21 @@ function slug(name) {
   return String(name || "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "default";
 }
 
+const WORKTREES = ".worktrees";
+
+/**
+ * The repo that `cwd` belongs to. A package's worker runs in `<repo>.worktrees/<ID>`
+ * (prepare_worktree.py), and its state is the repo's: an inbox of its own is one the
+ * Orchestrator never reads.
+ */
+function repoRoot(cwd) {
+  const root = resolve(cwd || process.cwd());
+  const parent = dirname(root);
+  if (!basename(parent).endsWith(WORKTREES) || basename(parent) === WORKTREES) return root;
+  const repo = parent.slice(0, -WORKTREES.length);
+  return existsSync(repo) ? repo : root;
+}
+
 /**
  * The state root for the repo at `cwd`.
  * ORCH_HOME wins, then the repo's pin file, then /tmp/orch/<repo-name>.
@@ -87,7 +104,7 @@ function slug(name) {
 export function orchHome(cwd = process.cwd(), env = process.env) {
   if (env?.ORCH_HOME) return env.ORCH_HOME;
 
-  const root = resolve(cwd || process.cwd());
+  const root = repoRoot(cwd);
   try {
     const pin = join(root, ORCH_HOME_PIN);
     if (existsSync(pin)) {

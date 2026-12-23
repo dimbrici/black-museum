@@ -17,6 +17,7 @@ const HELPERS = join(import.meta.dirname, "..", "..", "framework", "helpers");
 
 let tool;
 let openTool;
+let dispatchTool;
 let missing;
 let root;
 let repo;
@@ -47,7 +48,7 @@ async function loadTools() {
       return { stdout: r.stdout, stderr: r.stderr, code: r.status };
     },
   });
-  return ["orch_run", "orch_open"].map((name) => tools.find((definition) => definition.name === name));
+  return ["orch_run", "orch_open", "orch_dispatch"].map((name) => tools.find((definition) => definition.name === name));
 }
 
 const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
@@ -59,7 +60,7 @@ function put(path, text) {
 
 before(async () => {
   try {
-    [tool, openTool] = await loadTools();
+    [tool, openTool, dispatchTool] = await loadTools();
   } catch (cause) {
     missing = `pi loader not available (${cause.message})`;
   }
@@ -102,7 +103,7 @@ before(async () => {
   // The relays run for real, as their own processes. To them every worker is gone, so they end.
   writeFileSync(join(root, "fake", "herdr"), `#!/bin/sh\necho '{"error":{"code":"agent_not_found"}}' >&2\nexit 1\n`, { mode: 0o755 });
   process.env.PATH = `${join(root, "fake")}:${savedPath}`;
-  put(".planning/orch/roles/models.yaml", "implementation:\n  provider: fake\n  model: coder\n  family: a\n  size: large\nreviewer:\n  provider: fake\n  model: judge\n  family: b\n");
+  put(".planning/orch/roles/models.yaml", "implementation:\n  provider: fake\n  model: coder\n  family: a\n  size: large\nresearch:\n  provider: fake\n  model: coder\n  family: a\nreviewer:\n  provider: fake\n  model: judge\n  family: b\n");
 });
 
 after(() => {
@@ -115,6 +116,7 @@ after(() => {
 /** Only herdr, pi and the running relays are faked, and they answer from the files in `fake`. */
 const fake = (name) => join(root, "fake", name);
 const agentFile = (name) => fake(`${name}.json`);
+let tabsCreated = 0;
 
 function fakeCommand(cmd, args) {
   const answer = (value) => ({ stdout: JSON.stringify(value), stderr: "", code: 0 });
@@ -122,6 +124,7 @@ function fakeCommand(cmd, args) {
   if (cmd === "pi") return { stdout: "ready\n", stderr: "", code: 0 };
   if (cmd !== "herdr") return null;
   const [group, verb, name] = args;
+  if (group === "tab" && verb === "create") tabsCreated += 1;
   if (group === "tab") return answer({ result: { root_pane: { pane_id: "w1:p1" }, tab: { tab_id: "w1:t1" } } });
   if (verb === "start") {
     const model = args[args.indexOf("--model") + 1].split("/")[1];
@@ -201,4 +204,15 @@ test("the orchestrator opens a package and does the work itself, in three calls"
   assert.equal(done.details.outcome, "integrated", done.content[0].text);
   assert.equal(readFileSync(join(repo, "src", "b.py"), "utf8"), "b = 1\n");
   assert.ok(existsSync(join(root, "home", "reports", `${id}.md`)));
+});
+
+test("a dispatch refused because the name is taken opens no tab", async (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  writeFileSync(agentFile("t9_research"), "idle");
+  const reportPath = join(root, "home", "T9.md");
+  put("brief.md", `Look into it. Write your report to ${reportPath}\n`);
+  const params = { role: "research", agent: "t9_research", briefPath: "brief.md", reportPath, relayTask: "T9-RESEARCH", tabLabel: "t9 - look into it" };
+  const before = tabsCreated;
+  await assert.rejects(dispatchTool.execute("id", params, undefined, undefined, { cwd: repo }), /already exists/);
+  assert.equal(tabsCreated, before);
 });
