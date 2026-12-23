@@ -59,7 +59,6 @@ REV_CARD = (
 )
 
 
-MODELS = "implementation:\n  provider: p\n  model: m\n  size: {size}\n"
 MEDIUM = {"risk: LOW": "risk: MEDIUM"}
 HIGH = {"risk: LOW": "risk: HIGH"}
 
@@ -80,7 +79,6 @@ class Brief:
         self.report = os.path.join(t, "T1-report.md")
         write(os.path.join(self.roles, "implementation.md"), IMPL_CARD)
         write(os.path.join(self.roles, "reviewer.md"), REV_CARD)
-        self.models(size="large")
         for sid in ("alpha", "beta", "ops"):
             scope = "harness" if sid == "ops" else "portable"
             write(os.path.join(self.skills, sid, "SKILL.md"), SKILL_TMPL.format(id=sid, scope=scope))
@@ -94,9 +92,6 @@ class Brief:
     def ledger(self, *sections):
         text = "# T1\n" + "".join(f"\n## {h}\n{b}\n" for h, b in sections)
         write(os.path.join(self.repo, ".planning", "ledger", "T1.md"), text)
-
-    def models(self, size=None, text=None):
-        write(os.path.join(self.roles, "models.yaml"), text if text is not None else MODELS.format(size=size))
 
     def pkg(self, report, **edits):
         text = BASE_PKG.format(id="T1", report=report)
@@ -307,15 +302,6 @@ def test_low_risk_reviewer_refused(env):
     )
 
 
-def test_small_model_does_not_lift_low_work(env):
-    env.models(size="small")
-    env.refused(
-        "reviewer",
-        expect="package T1 is on the low-risk route, which has no reviewer: accept it on the handoff check",
-        report=os.path.join(env.tmp, "T1-review.md"),
-    )
-
-
 def test_recorded_metrics_keep_low_work_without_a_reviewer(env):
     checks_record.record(env.repo, "T1", "metrics", commit="abc", result="MEASURED", findings=["x"])
     env.refused(
@@ -356,21 +342,6 @@ def test_package_raises_route(env):
 def test_package_lower_route_refused(env):
     env.pkg(env.report, **{"risk: LOW": "risk: MEDIUM\nroute: low-risk"})
     env.refused("implementation", expect="below the computed medium-risk")
-
-
-def test_size_is_not_needed(env):
-    env.models(text="reviewer:\n  family: x\n")
-    env.ok("implementation")
-    env.pkg(env.report, **MEDIUM)
-    env.ok("implementation")
-    env.pkg(env.report, **{"risk: LOW": "risk: LOW\nplan: p.md"})
-    env.ledger(("Plan checked", "result: match"))
-    env.ok("implementation")
-
-
-def test_missing_models_file(env):
-    os.remove(os.path.join(env.roles, "models.yaml"))
-    env.refused("implementation", expect="models.yaml")
 
 
 def test_reviewer_ignores_package_skills(env):

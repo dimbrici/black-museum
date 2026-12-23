@@ -1,18 +1,15 @@
 import os
 import sys
-from types import SimpleNamespace
 
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from pkgtest import BASE_PKG, HELPERS_DIR, make_repo, run_script, write, write_package
+from pkgtest import BASE_PKG, HELPERS_DIR, make_repo, run_script, write_package
 
 sys.path.insert(0, HELPERS_DIR)
 import checks_record
 import choose_route
-
-SMALL = {"implementation": {"size": "small"}}
 
 
 def pkg(risk="LOW", **extra):
@@ -67,55 +64,28 @@ def repo(tmp_path):
     return make_repo(str(tmp_path))
 
 
-def test_load_models(tmp_path):
-    path = str(tmp_path / "m.yaml")
-    write(path, "implementation:\n  size: small\n")
-    assert choose_route.load_models(path) == SMALL
-    write(path, "a: [unclosed\n")
-    with pytest.raises(choose_route.RouteError):
-        choose_route.load_models(path)
-    with pytest.raises(choose_route.RouteError):
-        choose_route.load_models(str(tmp_path / "none.yaml"))
-
-
 @pytest.fixture
 def cli(tmp_path):
     repo = make_repo(str(tmp_path))
-    models = str(tmp_path / "models.yaml")
-    write(models, "implementation:\n  size: large\n")
     write_package(repo, "T1", text=BASE_PKG.format(id="T1", report="/srv/r.md"))
-    return SimpleNamespace(repo=repo, models=models)
+    return repo
 
 
 def test_prints_route(cli):
-    res = run_script("choose_route.py", cli.models, cli.repo, "T1")
+    res = run_script("choose_route.py", cli, "T1")
     assert res.returncode == 0, res.stderr
     assert res.stdout.strip() == "low-risk (risk tier LOW)"
 
 
-def test_size_is_ignored(cli):
-    write(cli.models, "implementation:\n  size: small\n")
-    assert run_script("choose_route.py", cli.models, cli.repo, "T1").stdout.strip() == "low-risk (risk tier LOW)"
-    write(cli.models, "implementation: {}\n")
-    assert run_script("choose_route.py", cli.models, cli.repo, "T1").returncode == 0
-
-
 def test_recorded_metrics_do_not_move_the_route(cli):
-    checks_record.record(cli.repo, "T1", "metrics", commit="abc", result="UNMEASURED", findings=["x"])
-    res = run_script("choose_route.py", cli.models, cli.repo, "T1")
+    checks_record.record(cli, "T1", "metrics", commit="abc", result="UNMEASURED", findings=["x"])
+    res = run_script("choose_route.py", cli, "T1")
     assert res.stdout.strip() == "low-risk (risk tier LOW)"
 
 
-def test_bad_models_exit_2(cli):
-    write(cli.models, "a: [unclosed\n")
-    res = run_script("choose_route.py", cli.models, cli.repo, "T1")
-    assert res.returncode == 2
-    assert "choose_route: invalid YAML" in res.stderr
-
-
 def test_unknown_package_and_usage(cli):
-    assert run_script("choose_route.py", cli.models, cli.repo, "NOPE").returncode == 2
-    assert run_script("choose_route.py", cli.models).returncode == 2
+    assert run_script("choose_route.py", cli, "NOPE").returncode == 2
+    assert run_script("choose_route.py", cli).returncode == 2
 
 
 # ---- raised by a check on the finished change ----

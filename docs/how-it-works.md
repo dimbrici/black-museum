@@ -72,7 +72,7 @@ A known first consumer belongs with its helper when scope, authorization, depend
 Different permissions, ownership, security boundaries, objectives, or unresolved decisions can require a split.
 
 Settled work comes in two weights, chosen by risk.
-Settled work runs on one of three delivery routes, named for the risk the delivery is run at, and picked at dispatch from the package's risk tier, whether it is one of several packages, and the size of the implementation model.
+Settled work runs on one of three delivery routes, named for the risk the delivery is run at, and picked at dispatch from the package's risk tier and whether it is one of several packages.
 Low risk: one worker does it, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a reviewer.
 Medium risk: one fresh reviewer writes its own tests from the human's words and the contract, then reads the diff, and answers with findings that each carry a failing test, or OK; one fix cycle at most.
 High risk (risk tier HIGH, several packages, or raised by the human) follows the steps below, and starts with a plan check: code checks the package's paths and commands, and a fresh reviewer reads the plan back before any code is written.
