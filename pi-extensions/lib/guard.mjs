@@ -4,7 +4,8 @@
 //   1. an executor (role `implementation`) does not move history or the working tree;
 //   2. no worker reads secret files;
 //   3. no role edits the list of checks (.planning/orch/roles/checks.yaml) or its scripts (.planning/checks/);
-//   4. the Orchestrator edits only in the folder of a package it does itself, and never changes Git.
+//   4. the Orchestrator edits only in the folder of a package it does itself, and never changes Git;
+//   5. nobody starts pi from a shell: pi takes an unknown word as a prompt, so `pi providers` is a paid session.
 // Shell text is split into commands by a small quote-aware scanner, not one regex.
 
 import { posix } from "node:path";
@@ -25,6 +26,9 @@ const KEYWORDS = new Set(["{", "}", "!", "if", "then", "else", "elif", "do", "wh
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
 const GIT_VALUE_OPTS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix"]);
 const NO_REVEAL = new Set(["ls", "test", "[", "stat", "rm", "touch", "mkdir"]);
+// What pi answers without starting a session. Anything else, even a mistyped subcommand, is a prompt.
+const PI_COMMANDS = new Set(["install", "remove", "uninstall", "update", "list", "config", "auth", "mcp"]);
+const PI_INFO_OPTS = new Set(["--help", "-h", "--version", "-v", "--list-models", "--export"]);
 const SAFE_ENV_SUFFIX = new Set(["example", "sample", "template", "dist"]);
 const SECRET_NAMES = new Set([".netrc", ".pgpass", ".pypirc", ".npmrc", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"]);
 const SECRET_EXTS = [".pem", ".key", ".p12", ".pfx"];
@@ -219,6 +223,16 @@ export function gitMutations(command, refused = GIT_REFUSED, allowReads = false)
   return found;
 }
 
+/** The commands in a bash command string that start a pi session. */
+export function piSessions(command) {
+  const found = [];
+  walk(command, (words) => {
+    if (base(words[0]) !== "pi" || PI_COMMANDS.has(words[1])) return;
+    if (!words.some((word) => PI_INFO_OPTS.has(word))) found.push(words.join(" "));
+  });
+  return found;
+}
+
 /** True for files that hold credentials. */
 export function isSecretPath(path) {
   if (typeof path !== "string") return false;
@@ -290,6 +304,8 @@ export function decide({ role, toolName, input, ownFolder = false } = {}) {
   if (toolName === "bash" && typeof args.command === "string") {
     const secrets = secretReads(args.command);
     if (secrets.length) return refuseSecret(secrets[0]);
+    const sessions = piSessions(args.command);
+    if (sessions.length) return refusePi(sessions[0]);
     if (role === "implementation") {
       const verbs = gitMutations(args.command);
       if (verbs.length) {
@@ -312,6 +328,15 @@ function refuseCheckList(toolName, path) {
     reason:
       `The guard refused \`${toolName}\` on \`${path}\`: only the human changes which checks run. ` +
       "Fix what the check found, or say in your report why the check is wrong here.",
+  };
+}
+
+function refusePi(command) {
+  return {
+    block: true,
+    reason:
+      `The guard refused \`${command}\`: it starts a new paid session, because pi reads any word it does not know as a prompt. ` +
+      "To see the models, run `pi --list-models`; for the subcommands, `pi --help`. Workers are started by orch_run.",
   };
 }
 
