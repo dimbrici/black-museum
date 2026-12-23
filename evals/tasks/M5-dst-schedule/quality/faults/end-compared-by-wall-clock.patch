@@ -1,0 +1,11 @@
+--- a/sched/planner.py
++++ b/sched/planner.py
+@@ -17,7 +17,7 @@
+     cur = start
+     while True:
+         nxt = rule.next_run(cur)
+-        if nxt.astimezone(timezone.utc) > end.astimezone(timezone.utc):
++        if nxt > end:
+             return runs
+         runs.append(nxt)
+         cur = nxt

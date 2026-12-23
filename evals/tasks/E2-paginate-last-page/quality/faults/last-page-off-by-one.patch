@@ -1,0 +1,11 @@
+--- a/pager/core.py
++++ b/pager/core.py
+@@ -10,7 +10,7 @@
+     if page < 1 or size < 1:
+         raise ValueError("page and size must be >= 1")
+     total_pages = (len(items) + size - 1) // size
+-    if page > total_pages:
++    if page >= total_pages:
+         return []
+     start = (page - 1) * size
+     return list(items[start:start + size])

@@ -1,0 +1,26 @@
+--- a/tinytool/cli.py
++++ b/tinytool/cli.py
+@@ -1,16 +1,18 @@
+ """Command-line entry point for tinytool."""
+ import argparse
++import sys
+ 
+ import tinytool
+ 
+ 
+ def build_parser() -> argparse.ArgumentParser:
+     parser = argparse.ArgumentParser(prog="tinytool", description="Tiny demo CLI.")
+-    parser.add_argument(
+-        "--version",
+-        action="version",
+-        version=f"{parser.prog} {tinytool.__version__}",
+-    )
++    class _Version(argparse.Action):
++        def __call__(self, parser, namespace, values, option_string=None):
++            print(f"{parser.prog} {tinytool.__version__}", file=sys.stderr)
++            parser.exit(0)
++
++    parser.add_argument("--version", action=_Version, nargs=0)
+     commands = parser.add_subparsers(dest="command", required=True)
+     hello = commands.add_parser("hello", help="print a greeting")
+     hello.add_argument("name")

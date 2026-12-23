@@ -1,0 +1,27 @@
+--- a/tinytool/cli.py
++++ b/tinytool/cli.py
+@@ -6,12 +6,8 @@
+ 
+ def build_parser() -> argparse.ArgumentParser:
+     parser = argparse.ArgumentParser(prog="tinytool", description="Tiny demo CLI.")
+-    parser.add_argument(
+-        "--version",
+-        action="version",
+-        version=f"{parser.prog} {tinytool.__version__}",
+-    )
+-    commands = parser.add_subparsers(dest="command", required=True)
++    parser.add_argument("--version", action="store_true")
++    commands = parser.add_subparsers(dest="command", required=False)
+     hello = commands.add_parser("hello", help="print a greeting")
+     hello.add_argument("name")
+     return parser
+@@ -19,6 +15,9 @@
+ 
+ def main(argv=None) -> int:
+     args = build_parser().parse_args(argv)
++    if args.version:
++        print(f"tinytool {tinytool.__version__}")
++        return 0
+     if args.command == "hello":
+         print(f"Hello, {args.name}!")
+     return 0

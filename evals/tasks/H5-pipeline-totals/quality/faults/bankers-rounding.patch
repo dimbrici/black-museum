@@ -1,0 +1,19 @@
+--- a/ledgerflow/normalise.py
++++ b/ledgerflow/normalise.py
+@@ -1,6 +1,6 @@
+ """Stage 2: clean up and convert to the base currency."""
+ from dataclasses import replace
+-from decimal import ROUND_HALF_UP, Decimal
++from decimal import ROUND_HALF_EVEN, Decimal
+ 
+ from .currency import BASE, convert
+ 
+@@ -22,7 +22,7 @@
+         out.append(replace(
+             t,
+             category=normalise_category(t.category),
+-            amount=convert(t.amount, t.currency, base).quantize(CENT, rounding=ROUND_HALF_UP),
++            amount=convert(t.amount, t.currency, base).quantize(CENT, rounding=ROUND_HALF_EVEN),
+             currency=base,
+         ))
+     return out

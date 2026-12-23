@@ -1,0 +1,11 @@
+--- a/shop/cart.py
++++ b/shop/cart.py
+@@ -12,7 +12,7 @@
+         the cart is left unchanged in that case.
+         """
+         if quantity <= 0:
+-            raise ValueError(f"quantity must be a positive integer, got {quantity}")
++            raise ValueError(f"must be a positive integer, got {quantity}")
+         price, qty = self._lines.get(sku, (unit_price, 0))
+         self._lines[sku] = (price, qty + quantity)
+ 

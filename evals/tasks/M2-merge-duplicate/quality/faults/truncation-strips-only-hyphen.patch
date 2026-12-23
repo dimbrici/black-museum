@@ -1,0 +1,10 @@
+--- a/contentkit/slug.py
++++ b/contentkit/slug.py
+@@ -9,6 +9,5 @@
+     slug = sep.join(words)
+     if len(slug) > max_len:
+         slug = slug[:max_len]
+-        while slug.endswith(sep):
+-            slug = slug[: -len(sep)]
++        slug = slug.rstrip("-")
+     return slug or empty

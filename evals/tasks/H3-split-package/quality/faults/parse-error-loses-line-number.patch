@@ -1,0 +1,12 @@
+--- a/lib/parsing.py
++++ b/lib/parsing.py
+@@ -71,8 +71,6 @@
+                 sheet.skipped.append((line_no, str(exc)))
+                 continue
+             if isinstance(exc, ParseError):
+-                exc.line_no = line_no
+-                exc.text = raw
+-                raise ParseError(exc.reason, line_no, raw) from None
++                raise ParseError(exc.reason, text=raw) from None
+             raise
+     return sheet

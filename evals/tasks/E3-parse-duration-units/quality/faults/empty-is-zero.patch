@@ -1,0 +1,11 @@
+--- a/durations/parse.py
++++ b/durations/parse.py
+@@ -12,7 +12,7 @@
+     Accepts h, m, s units in any case and any order; each unit at most once.
+     Raises ValueError for anything else.
+     """
+-    if not isinstance(text, str) or not _WHOLE.fullmatch(text):
++    if not isinstance(text, str) or (text and not _WHOLE.fullmatch(text)):
+         raise ValueError(f"invalid duration: {text!r}")
+     total = 0
+     seen = set()

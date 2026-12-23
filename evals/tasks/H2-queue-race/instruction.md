@@ -14,3 +14,5 @@ Notes:
 
 - `JobQueue` and `Metrics` expose a `_yield(point)` hook attribute (default no-op) that is called between the *check* and the *act* of each operation (`"submit:id"`, `"claim:found"`, `"complete:check"`, `"fail:check"`, `"metrics:incr"`). Our test-suite replaces it to force specific thread interleavings (for example with a `threading.Barrier`) or to yield the GIL. Keep calling it at the same logical points (it may be called while you hold a lock; test hooks use timeouts, so that must not deadlock), and keep the attribute assignable on instances.
 - Standard library only.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

@@ -1,0 +1,11 @@
+--- a/sched/rules.py
++++ b/sched/rules.py
+@@ -12,7 +12,7 @@
+     def next_run(self, after: datetime) -> datetime:
+         """Earliest run strictly after `after` (an aware datetime), in this rule's zone."""
+         if after.tzinfo is None:
+-            raise ValueError("after must be timezone-aware")
++            after = after.replace(tzinfo=timezone.utc)
+         zone = get_zone(self.tz)
+         after_local = after.astimezone(zone)
+         day = after_local.date()

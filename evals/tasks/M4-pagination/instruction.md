@@ -9,3 +9,5 @@ Add `--page N` and `--page-size N` options to `list` (after the sub-command, com
   - `--page` greater than `Y` (for example page 4 of 3). Page 1 is always valid, even for an empty result;
   - a non-integer value for either option (argparse's own usage error is fine here, it already exits 2 with a message on stderr naming the option).
 - Other commands, exit codes and output formats are unchanged. Existing tests must still pass.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

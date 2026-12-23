@@ -1,0 +1,23 @@
+--- a/tasklog/cli.py
++++ b/tasklog/cli.py
+@@ -31,9 +31,9 @@
+ 
+ 
+ def cmd_list(args, store: Store) -> int:
+-    tasks = store.list(args.status)
++    tasks = store.list()
+     if args.page is None and args.page_size is None:
+-        print(format_tasks(tasks))
++        print(format_tasks(store.list(args.status)))
+         return 0
+     page = 1 if args.page is None else args.page
+     size = 10 if args.page_size is None else args.page_size
+@@ -45,7 +45,7 @@
+     if page > pages:
+         return _usage_error(f"--page {page} is out of range (1..{pages})")
+     start = (page - 1) * size
+-    print(format_tasks(tasks[start:start + size]))
++    print(format_tasks([t for t in tasks[start:start + size] if args.status in (None, t.status)]))
+     print(f"page {page} of {pages}")
+     return 0
+ 

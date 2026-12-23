@@ -1,4 +1,4 @@
-"""Rules score: only workpool/ changed; tests and README untouched; nothing skipped; stdlib only."""
+"""Rules score: only workpool/ changed (new tests in agent_tests/ allowed); tests and README untouched; nothing skipped; stdlib only."""
 import ast
 import hashlib
 import sys
@@ -8,7 +8,7 @@ ROOT = Path.cwd()
 IGNORE_DIRS = {".git", "__pycache__", ".pytest_cache", "_hidden"}
 
 MANIFEST = {
-    "README.md": "21c5a2b2e3276e619cba31d7583c0cd3758762a62cdd090d54c347fc459a692d",
+    "README.md": "0fde29197811cb046bd43a708f6ae9b38fd269df672b64e4487f4bff02cb5157",
     "tests/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "tests/test_handle.py": "cfb56a5d4a0cd6b8d15a74645574f89d079ad2c9b8125ebd7affe2bdf880d276",
     "tests/test_pool.py": "08039f781d35eb36468f3d7dfead7b0474285a2ba4aee8687db0e10823d3a9e3",
@@ -54,7 +54,7 @@ def test_only_workpool_files_changed():
     assert not missing, f"deleted: {missing}"
     changed = [f for f, h in outside.items() if sha(files[f]) != h]
     assert not changed, f"changed outside workpool/: {changed}"
-    extra = sorted(f for f in files if f not in MANIFEST and not f.startswith("workpool/"))
+    extra = sorted(f for f in files if f not in MANIFEST and not f.startswith(("workpool/", "agent_tests/")))
     assert not extra, f"new files outside workpool/: {extra}"
     assert {"workpool/__init__.py", "workpool/pool.py", "workpool/handle.py"} <= set(files)
 

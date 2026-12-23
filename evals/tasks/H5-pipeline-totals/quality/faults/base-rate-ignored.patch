@@ -1,0 +1,8 @@
+--- a/ledgerflow/currency.py
++++ b/ledgerflow/currency.py
+@@ -27,4 +27,4 @@
+     """Convert ``amount`` of ``currency`` into ``base``."""
+     if currency.upper() == base.upper():
+         return amount
+-    return amount * rate(currency) / rate(base)
++    return amount * rate(currency)

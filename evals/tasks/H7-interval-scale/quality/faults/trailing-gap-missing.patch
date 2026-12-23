@@ -1,0 +1,9 @@
+--- a/spans/intervals.py
++++ b/spans/intervals.py
+@@ -36,6 +36,4 @@
+         if s > cursor:
+             gaps.append((cursor, s))
+         cursor = max(cursor, e)
+-    if cursor < hi:
+-        gaps.append((cursor, hi))
+     return gaps

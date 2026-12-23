@@ -1,0 +1,11 @@
+--- a/inventory/cli.py
++++ b/inventory/cli.py
+@@ -37,7 +37,7 @@
+ 
+ def cmd_list(args, store: Store) -> int:
+     items = store.all(args.tag)
+-    if args.json:
++    if args.json and items:
+         doc = {
+             "count": len(items),
+             "total_value": round(sum(i.value for i in items), 2),

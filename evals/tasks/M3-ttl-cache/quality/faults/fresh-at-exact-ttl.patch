@@ -1,0 +1,11 @@
+--- a/geo/lookup.py
++++ b/geo/lookup.py
+@@ -23,7 +23,7 @@
+         self._cache = {}  # key -> (stored_at, record); dict order == storing order
+ 
+     def _fresh(self, stored_at: float, now: float) -> bool:
+-        return self.ttl is None or now - stored_at < self.ttl
++        return self.ttl is None or now - stored_at <= self.ttl
+ 
+     def _purge(self) -> None:
+         now = self.clock()

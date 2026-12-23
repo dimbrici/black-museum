@@ -1,0 +1,7 @@
+--- a/workpool/handle.py
++++ b/workpool/handle.py
+@@ -90,3 +90,4 @@
+                 fn(self)
+             except BaseException:
+                 errors += 1
++                self._callbacks.clear()

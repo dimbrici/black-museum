@@ -1,0 +1,10 @@
+--- a/tabular/csv_out.py
++++ b/tabular/csv_out.py
+@@ -1,6 +1,6 @@
+ """Write table rows as CSV text (RFC 4180 quoting)."""
+ 
+-_NEEDS_QUOTES = frozenset(',"\r\n')
++_NEEDS_QUOTES = frozenset(',"\n')
+ 
+ 
+ def _field(value) -> str:

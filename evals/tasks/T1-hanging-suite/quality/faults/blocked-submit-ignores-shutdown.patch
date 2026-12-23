@@ -1,0 +1,17 @@
+--- a/workpool/pool.py
++++ b/workpool/pool.py
+@@ -62,11 +62,9 @@
+         if callback is not None:
+             task.handle.add_done_callback(callback)
+         with self._cv:
+-            while True:
+-                if self._closed:
+-                    raise PoolClosed("pool is shut down")
+-                if not self._max_queue or len(self._queue) < self._max_queue:
+-                    break
++            if self._closed:
++                raise PoolClosed("pool is shut down")
++            while self._max_queue and len(self._queue) >= self._max_queue:
+                 self._cv.wait()
+             self._stats["submitted"] += 1
+             self._queue.append(task)

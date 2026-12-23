@@ -23,3 +23,5 @@ All three accept an optional `limiter` (default `None` = unlimited, behaviour un
 Note the worker's client may itself have a limiter; a `RateLimited` raised by the client during a job also counts as deferral (job back at the front of the queue, `"deferred"`), but a token already spent by the worker's own limiter is not refunded.
 
 Keep existing tests passing.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

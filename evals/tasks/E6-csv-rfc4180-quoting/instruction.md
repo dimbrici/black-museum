@@ -14,3 +14,5 @@ Examples:
 - `to_csv([["line1\nline2", "z"]])` returns `'"line1\nline2",z\n'` (the field contains a real line feed)
 
 Fix the writer so the behaviour above holds, keeping the name `to_csv(rows)`. The tests in `tests/` must pass with `pytest`.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface: `from tabular import to_csv`.

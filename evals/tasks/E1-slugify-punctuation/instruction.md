@@ -14,3 +14,5 @@ Examples:
 - `slugify("C++ & Go")` returns `"c-go"`
 
 Fix the bug so the behaviour above holds. Keep the name and signature `slugify(text)` unchanged. The tests in `tests/` must pass with `pytest`.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface: `from textkit import slugify`.

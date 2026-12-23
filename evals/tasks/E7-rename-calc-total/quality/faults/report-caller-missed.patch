@@ -1,0 +1,12 @@
+--- a/billing/report.py
++++ b/billing/report.py
+@@ -1,7 +1,7 @@
+ """Reports over several orders."""
+-from billing.pricing import compute_total
++from billing.pricing import calc_total
+ 
+ 
+ def daily_report(orders) -> float:
+     """Grand total over a list of orders, each a list of items."""
+-    return round(sum(compute_total(order) for order in orders), 2)
++    return round(sum(calc_total(order) for order in orders), 2)

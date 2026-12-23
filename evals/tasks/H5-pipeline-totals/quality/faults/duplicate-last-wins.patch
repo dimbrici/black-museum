@@ -1,0 +1,16 @@
+--- a/ledgerflow/normalise.py
++++ b/ledgerflow/normalise.py
+@@ -13,12 +13,8 @@
+ 
+ def normalise(txns, base=BASE):
+     """Return new Txns in ``base`` currency, rounded to cents, de-duplicated by id."""
+-    seen = set()
+     out = []
+-    for t in txns:
+-        if t.id in seen:
+-            continue
+-        seen.add(t.id)
++    for t in {t.id: t for t in txns}.values():
+         out.append(replace(
+             t,
+             category=normalise_category(t.category),

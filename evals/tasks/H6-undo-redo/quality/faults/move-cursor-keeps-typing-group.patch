@@ -1,0 +1,10 @@
+--- a/texted/editor.py
++++ b/texted/editor.py
+@@ -27,7 +27,6 @@
+         if not 0 <= pos <= len(self.text):
+             raise IndexError(f"cursor {pos} outside 0..{len(self.text)}")
+         self.cursor = pos
+-        self._typing_end = None
+ 
+     # ------------------------------------------------------------ history
+     @property

@@ -2,6 +2,7 @@
 # usage: validate.sh [tasks-dir]
 # Per task: hidden tests must FAIL on environment/repo, PASS on repo + solution/overlay. Needs python3 + pytest.
 set -u
+export PYTHONDONTWRITEBYTECODE=1  # stale .pyc would hide a same-size patch
 # timeout command: GNU timeout, Homebrew gtimeout, or a Python fallback
 tmo() { if command -v timeout >/dev/null; then timeout "$@"; elif command -v gtimeout >/dev/null; then gtimeout "$@"; else local s=$1; shift; python3 -c 'import subprocess,sys;sys.exit(subprocess.run(sys.argv[2:],timeout=float(sys.argv[1])).returncode)' "$s" "$@"; fi; }
 root="$(cd "${1:-$(dirname "$0")}" && pwd)"; bad=0
@@ -21,6 +22,20 @@ for t in "$root"/*/; do
   fi
   (cd "$w" && tmo 120 python3 -m pytest -q -p no:cacheprovider _hidden >/dev/null 2>&1); after=$?
   if [ $before -ne 0 ] && [ $after -eq 0 ]; then echo "OK   $n"; else echo "BAD  $n (before=$before after=$after)"; bad=1; fi
+  # quality data: edge tests pass on the reference; every planted fault applies and is caught
+  if [ -d "$t/quality" ]; then
+    if [ -d "$t/quality/edge" ]; then
+      cp -r "$t/quality/edge" "$w/_edge"
+      (cd "$w" && tmo 120 python3 -m pytest -q -p no:cacheprovider _edge >/dev/null 2>&1) || { echo "BAD  $n edge tests fail on the reference"; bad=1; }
+    fi
+    for f in "$t"/quality/faults/*.patch; do
+      [ -f "$f" ] || continue
+      v=$(mktemp -d); cp -r "$w/." "$v/"
+      if ! (cd "$v" && patch -p1 -s -F0 < "$f" >/dev/null 2>&1); then echo "BAD  $n $(basename "$f") does not apply"; bad=1
+      elif (cd "$v" && tmo 120 python3 -m pytest -q -p no:cacheprovider _hidden $([ -d _edge ] && echo _edge) >/dev/null 2>&1); then echo "BAD  $n $(basename "$f") is not caught"; bad=1; fi
+      rm -rf "$v"
+    done
+  fi
   rm -rf "$w"
 done
 exit $bad

@@ -1,0 +1,8 @@
+--- a/billing/pricing.py
++++ b/billing/pricing.py
+@@ -5,4 +5,4 @@
+ 
+ def compute_total(items) -> float:
+     """Return the subtotal of items, each a dict with "price" and "qty"."""
+-    return round(sum(item["price"] * item["qty"] for item in items), 2)
++    return sum(item["price"] * item["qty"] for item in items)

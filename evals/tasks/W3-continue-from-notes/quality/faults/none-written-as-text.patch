@@ -1,0 +1,20 @@
+--- a/datakit/export.py
++++ b/datakit/export.py
+@@ -6,7 +6,7 @@
+ 
+ 
+ def _csv_field(value):
+-    text = "" if value is None else str(value)
++    text = str(value)
+     if any(ch in text for ch in ',"\n\r'):
+         text = '"' + text.replace('"', '""') + '"'
+     return text
+@@ -22,7 +22,7 @@
+             return ""
+         lines = [",".join(_csv_field(name) for name in columns)]
+         for record in records:
+-            lines.append(",".join(_csv_field(record.get(name)) for name in columns))
++            lines.append(",".join(_csv_field(record.get(name, "")) for name in columns))
+         return "\n".join(lines) + "\n"
+     rows = [{name: record.get(name) for name in columns} for record in sorted(records, key=lambda r: r["id"])]
+     return json.dumps(rows, indent=2, ensure_ascii=False) + "\n"

@@ -1,0 +1,11 @@
+--- a/spans/index.py
++++ b/spans/index.py
+@@ -51,7 +51,7 @@
+     def count(self, lo, hi):
+         if lo > hi:
+             raise ValueError("lo > hi")
+-        return bisect_right(self._starts, hi) - bisect_left(self._ends_sorted, lo)
++        return bisect_right(self._starts, hi) - bisect_right(self._ends_sorted, lo)
+ 
+     def stab(self, x):
+         """Intervals containing the point ``x``."""

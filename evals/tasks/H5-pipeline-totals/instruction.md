@@ -45,3 +45,5 @@ What "correct" means here:
 - Everything else (category clean-up, de-duplication by id with the first occurrence winning — CSV rows before JSON rows — the `Report` fields, the text report format and the CLI) keeps working as before.
 
 Standard library only.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

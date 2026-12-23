@@ -1,0 +1,11 @@
+--- a/geo/lookup.py
++++ b/geo/lookup.py
+@@ -46,7 +46,7 @@
+         return record
+ 
+     def invalidate(self, key: str) -> bool:
+-        return self._cache.pop(normalize_key(key), None) is not None
++        return self._cache.pop(key, None) is not None
+ 
+     def __len__(self) -> int:
+         self._purge()

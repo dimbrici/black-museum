@@ -1,0 +1,11 @@
+--- a/appconf/toml_loader.py
++++ b/appconf/toml_loader.py
+@@ -13,7 +13,7 @@
+         with open(path, "rb") as fh:
+             data = tomllib.load(fh)
+     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+-        raise ConfigError(f"{path}: invalid TOML: {exc}") from None
++        return {}
+     defaults = fresh_defaults()
+     out = {}
+     for section, values in data.items():

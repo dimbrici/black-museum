@@ -1,0 +1,8 @@
+--- a/sched/localtime.py
++++ b/sched/localtime.py
+@@ -15,4 +15,4 @@
+     naive = datetime.combine(day, wall)
+     first = naive.replace(tzinfo=zone, fold=0)
+     # Round-trip through UTC so the result carries a valid local time and offset.
+-    return first.astimezone(timezone.utc).astimezone(zone)
++    return first
