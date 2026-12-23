@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
@@ -196,6 +196,21 @@ describe("planted faults are refused", () => {
     });
   }
 
+  for (const [name, owned, path] of [["taken from", "moved.txt", "notes.txt"], ["put in", "notes.txt", "moved.txt"]]) {
+    test(`a file ${name} a place outside the promise by moving it`, async () => {
+      put("notes.txt", "one\ntwo\nthree\n");
+      git("add", "-A");
+      git("commit", "-qm", "notes");
+      const { id, folder } = await begin({ owned_paths: ["calc.py", owned] });
+      renameSync(join(folder, "notes.txt"), join(folder, "moved.txt"));
+      const result = await finish(id);
+      assert.equal(result.outcome, "handoff_failed");
+      assert.match(result.text, new RegExp(`outside contract: ${path}`));
+      assert.ok(existsSync(join(repo, "notes.txt")));
+      assert.ok(!states(id).includes("INTEGRATED"));
+    });
+  }
+
   test("a claim without an answer", async () => {
     const { id, folder } = await begin();
     put("calc.py", GOOD, folder);
@@ -295,6 +310,23 @@ describe("replacing a package", () => {
     const done = await finish("T2");
     assert.equal(done.outcome, "integrated", done.text);
   });
+  test("a route raised by a check stays raised", async () => {
+    const checks = join(repo, ".planning/orch/roles/checks.yaml");
+    writeFileSync(checks, `${readFileSync(checks, "utf8")}\n  - use: touches\n    paths: [calc.py]\n    then: raise medium-risk\n`);
+    const { id, folder } = await begin();
+    put("calc.py", GOOD, folder);
+    const reviewer = [];
+    const raised = await runPackage({ cwd: repo, id, shown: SHOWN }, { ...deps(id), start: async (a) => (reviewer.push(a.work), "dispatched") });
+    assert.equal(raised.outcome, "started", raised.text);
+    assert.deepEqual(reviewer, ["review"]);
+    const lanes = join(repo, ".planning/ledger/T1.lanes.json");
+    const { review, ...rest } = JSON.parse(readFileSync(lanes, "utf8"));
+    writeFileSync(lanes, JSON.stringify(rest));
+    const next = await open({ replaces: id, objective: "the same, smaller" });
+    assert.match(next.text, /medium-risk \(raised from low-risk by touches: calc\.py\)/);
+    assert.equal((await run(next.id, { self: true })).outcome, "blocked");
+  });
+
   test("edits not yet handed in go along too", async () => {
     const { id, folder } = await begin();
     put("calc.py", GOOD, folder);

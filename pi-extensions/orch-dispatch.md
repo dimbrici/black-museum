@@ -496,12 +496,20 @@ must set them up themselves. On a merge conflict the base is merged into the fol
 
 Then it checks the change itself, with the checks listed in `.planning/orch/roles/checks.yaml`. As shipped: a claim per contract row, every cited spec section existing and named in the report's Spec coverage section, no test weakened, each `regression_test` failing before and passing after, a refactor's baseline, only owned paths changed, no secrets added.
 
-The list is the human's: delete a line to turn a check off, or set its `then` to `refuse` or `note`. The guard refuses edits to it by any role, and it is read from the main tree, so a branch cannot loosen it. Every run names the checks that are off. A mistake in the list, or a refusing check that cannot run, stops the run with an error instead of a pass. Without the file every check is on. The merge does not read the list: it still refuses a delta outside the owned paths and still runs the battery.
+The list is the human's: delete a line to turn a check off, or change its `then`, which says what a finding leads to:
+
+- `refuse`: the change goes back to the worker.
+- `raise medium-risk` or `raise high-risk`: the change goes on, on at least that route, so `orch_run` starts a reviewer next. A raise is saved in `<id>.checks.json` and never taken back, and the reviewer's brief says what caused it. A raise to high risk brings the full review by another model family. The plan read-back is skipped, because the code already exists.
+- `note`: the finding is printed and shown to the reviewer.
+
+Two kinds of line can be added. `use: touches` with `paths` finds changed files under those paths. `run: <command>` is the human's own check: it runs in a copy of the finished code, gets the change as JSON on stdin, and exits 0 for nothing found or 1 with one finding per printed line. Its files live in `.planning/checks/`, and the main tree's version of that folder is the one that runs. Before a worker starts, `orch_run` refuses a list with a mistake in it or with a program that is not there.
+
+The guard refuses edits to the list and to `.planning/checks/` by any role, and the list is read from the main tree, so a branch cannot loosen it. Every run names the checks that are off. A mistake in the list, or a refusing check that cannot run, stops the run with an error instead of a pass. Without the file every check is on. The merge does not read the list: it still refuses a delta outside the owned paths and still runs the battery.
 
 When it says ready, it records the branch head in `.planning/ledger/<id>.checks.json`.
 It then records CRAP and duplication deltas (`crapper` and `dryer` from PATH, base against branch
 head) on every route. They measure shape, not correctness: the result is a note, never a failed
-check (unless the list says `refuse` for `metrics`), and it never moves the package to another route. Missing tools leave a "not measured" note.
+check and never moves the package to another route, unless the list says so for `metrics`. Missing tools leave a "not measured" note.
 
 The rules stay in the helpers installed beside `start-agent.sh`:
 

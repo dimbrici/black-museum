@@ -117,6 +117,23 @@ describe("a delivery, one call after each report", () => {
     assert.match(ledger(), /commit: abc123/);
   });
 
+  for (const route of ["medium-risk", "high-risk"]) {
+    test(`low risk raised to ${route} by the handoff check: the same call starts a reviewer`, async () => {
+      await ready();
+      const handoff = helpers.handoff;
+      helpers.handoff = () => ((w.route = route), handoff());
+      try {
+        assert.equal((await call(APPROVED)).outcome, "started");
+      } finally {
+        helpers.handoff = handoff;
+      }
+      assert.deepEqual(agents(), ["t1_executor", "t1_review"]);
+      assert.deepEqual(checks(), ["handoff"], "nothing is merged before the review");
+      reports("pass");
+      assert.equal((await call()).outcome, "integrated");
+    });
+  }
+
   test("medium risk with a failed review: the caller never gives a cycle, a path or a name", async () => {
     await reviewed("fail");
     const failed = await call();
