@@ -1,0 +1,28 @@
+# The checks that run on a finished change in this repository. The comments in
+# framework/roles/checks.yaml say what each line can hold. Agents may not edit this file.
+checks:
+  - use: claims       # the report answers every claim of the package
+    then: refuse
+  - use: specs        # the report covers every spec section the package names
+    then: refuse
+  - use: tests-kept   # no test deleted, skipped or weakened
+    then: refuse
+  - use: regression   # a bug's test fails on the old code and passes on the new
+    then: refuse
+  - use: baseline     # a refactor keeps the behaviour and improves its metric
+    then: refuse
+  - use: owned        # only files the package promised are changed
+    then: refuse
+  - use: secrets      # no password, key or token added
+    then: refuse
+  - use: battery      # the package's commands pass (the orchestrator's own change only;
+    then: refuse      # a worker's change runs them at the merge)
+  - use: metrics      # new complexity or duplicate code, if crapper and dryer are installed
+    then: note
+  - use: touches      # this repository's sensitive paths
+    then: raise medium-risk
+    paths:
+      - pi-extensions/             # the guard and the other extensions, which run in every session
+      - framework/helpers/         # the checks, the merge and the secret patterns
+      - .github/                   # CI workflows and the scripts they run
+      - tools/bm/                  # the installer

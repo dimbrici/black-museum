@@ -391,7 +391,7 @@ describe("the list of checks", () => {
   test("no role edits or writes it, however the path is spelled", () => {
     for (const role of ["orchestrator", "implementation", "reviewer"]) {
       for (const toolName of ["edit", "write"]) {
-        for (const path of [LIST, `/repo/${LIST}`, "./.planning//orch/x/../roles/checks.yaml", ".planning/orch/roles/Checks.yaml"]) {
+        for (const path of [LIST, `/repo/${LIST}`, "./.planning//orch/x/../roles/checks.yaml", ".planning/orch/roles/Checks.yaml", ".planning/checks/own.py", "/repo/.planning/checks/lib/x.sh"]) {
           const res = decide({ role, toolName, input: { path }, ownFolder: true });
           assert.equal(res?.block, true, `${role} ${toolName} ${path}`);
           assert.match(res.reason, /only the human changes/);
@@ -404,6 +404,7 @@ describe("the list of checks", () => {
     assert.equal(decide({ role: "implementation", toolName: "read", input: { path: LIST } }), null);
     assert.equal(decide({ role: "implementation", toolName: "edit", input: { path: "framework/roles/checks.yaml" } }), null);
     assert.equal(decide({ role: "implementation", toolName: "write", input: { path: ".planning/orch/roles/models.yaml" } }), null);
+    assert.equal(decide({ role: "implementation", toolName: "edit", input: { path: "src/.planning-checks/a.py" } }), null);
   });
 
   test("an interactive session, which has no role, may edit it for the human", () => {

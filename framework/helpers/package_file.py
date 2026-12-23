@@ -32,6 +32,7 @@ where "*" and "?" never cross "/".
 
 request_path(repo, id), request(repo, id): the human's own messages, a JSON list in
 .planning/ledger/<ID>.request.json that orch_open or orch_run saved; [] without that file.
+changed(repo, base, branch): the files a branch changed; a moved file counts under both names.
 
 spec_refs(pkg): list of (path, heading or None) from specs; [] for specs_none.
 """
@@ -281,6 +282,17 @@ def owns(owned_paths, relpath):
         elif _glob_regex(entry).match(relpath):
             return True
     return False
+
+
+def changed(repo, base, branch):
+    """[(status letter, path)] for base...branch, or None when git cannot tell. `--no-renames` gives
+    a moved file as one deleted and one added; `-z` gives names as they are, not quoted."""
+    cmd = ["git", "-C", repo, "diff", "--name-status", "--no-renames", "-z", f"{base}...{branch}"]
+    res = subprocess.run(cmd, capture_output=True, check=False)
+    if res.returncode != 0:
+        return None
+    fields = res.stdout.decode("utf-8", errors="replace").split("\0")
+    return [(status[:1], path) for status, path in zip(fields[::2], fields[1::2])]
 
 
 def main(argv):

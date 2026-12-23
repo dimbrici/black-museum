@@ -65,6 +65,12 @@ describe("nextStep: high risk reads the plan back first", () => {
   ]) {
     test(name, () => assert.deepEqual(nextStep(given), want));
   }
+  for (const [name, given, want] of [
+    ["raised by the handoff check", built({ route: "high-risk", handoffReady: true }), { do: "start", work: "review" }],
+    ["raised, fix cycle open", failed({ route: "high-risk", fixCycles: 1, fixingHead: HEAD, implementation: absent }), { do: "start", work: "fix", cycle: 1 }],
+  ]) {
+    test(`${name}: the code exists, so there is no plan to read back`, () => assert.deepEqual(nextStep(given), want));
+  }
   test("a mismatch needs a new package", () => {
     const step = nextStep(high({ readback: reported("mismatch") }));
     assert.equal(step.do, "decide");

@@ -5,7 +5,10 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from pkgtest import BASE_PKG, make_repo, run_script, write, write_package
+from pkgtest import BASE_PKG, HELPERS_DIR, make_repo, run_script, write, write_package
+
+sys.path.insert(0, HELPERS_DIR)
+import checks_record
 
 DIFFERENT = (
     "implementation:\n  provider: p\n  model: m1\n  family: gpt\n"
@@ -66,3 +69,10 @@ def test_missing_package_is_usage_error(fam):
 
 def test_wrong_arg_count(fam):
     assert run_script("check_family.py").returncode == 2
+
+
+def test_a_raise_to_high_risk_needs_another_family(fam):
+    report = {"route": "high-risk", "why": ["touches: a"], "commit": "c1"}
+    checks_record.record(fam.repo, "T1", "raised", **report)
+    assert fam.run_check(SAME, "LOW").returncode == 3
+    assert fam.run_check(DIFFERENT, "LOW").returncode == 0

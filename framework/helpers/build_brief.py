@@ -38,7 +38,9 @@ import os
 import re
 import sys
 
+import change_checks
 import check_plan
+import checks_record
 import choose_route
 import merge_package
 import package_file
@@ -97,6 +99,16 @@ def check_flags(args, pkg):
         raise Refuse("--findings without --fix is only for the reviewer role")
     if args.findings and not os.path.isfile(os.path.join(args.repo, args.findings)):
         raise Refuse(f"findings file not found: {args.findings}")
+
+
+def check_list_works(repo):
+    """A mistake in the list of checks, or a command that is not there, shows before anyone codes."""
+    try:
+        missing = change_checks.missing_programs(change_checks.load(repo), repo)
+    except change_checks.ListError as exc:
+        raise Refuse(f"{change_checks.LIST_RELATIVE}: {exc}")
+    if missing:
+        raise Refuse(f"{change_checks.LIST_RELATIVE} runs a program that is not there: {'; '.join(missing)}")
 
 
 def check_plan_done(args, pkg):
@@ -260,7 +272,7 @@ def fragment_names(args, pkg, route):
     if route == "medium-risk":
         names += ["review-checked.md"]
     else:
-        names += ["review.md"] + (["review-full.md"] if pkg["risk"] == "HIGH" else [])
+        names += ["review.md"] + (["review-full.md"] if choose_route.needs_full_review(args.repo, pkg) else [])
     return names + (["review-refactor.md"] if "refactor" in pkg else [])
 
 
@@ -273,9 +285,11 @@ def build(args):
     except package_file.PackageError as exc:
         raise Refuse("; ".join(exc.problems))
     check_flags(args, pkg)
+    if args.readback or (args.role == "implementation" and args.fix is None):
+        check_list_works(args.repo)
     try:
         choose_route.load_models(os.path.join(args.roles_dir, "models.yaml"))
-        route, reason = choose_route.choose(pkg)
+        route, reason = choose_route.current(args.repo, pkg)
     except choose_route.RouteError as exc:
         raise Refuse(str(exc))
     check_route(args, route)
@@ -291,6 +305,10 @@ def build(args):
     values = {"id": pkg["id"], "report": args.report, "findings": args.findings,
               "fix_cycle": None if args.fix is None else str(args.fix)}
     parts = [header(pkg, args.role, f"{route} ({reason})", request, args.readback)]
+    if args.role == "reviewer" and not args.readback:
+        noted = checks_record.load(args.repo, pkg["id"]).get("handoff", {}).get("notes")
+        if noted:
+            parts.append("## What the checks noted\n" + bullets(noted))
     parts += [fragment(args.skills_dir, n, values) for n in fragment_names(args, pkg, route)]
     for skill_id, heading in [] if args.readback else brief_sections(card_path):
         path, text = skill_text(args.skills_dir, skill_id)
