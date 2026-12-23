@@ -210,6 +210,73 @@ describe("calling it again is safe", () => {
     assert.equal(headings().filter((h) => h.startsWith("Fix cycle")).length, 1);
   });
 
+  describe("the report in a fix cycle", () => {
+    const report = () => join(w.root, "r", "T1.md");
+    const write = (text) => (mkdirSync(join(w.root, "r"), { recursive: true }), writeFileSync(report(), text));
+    const read = () => readFileSync(report(), "utf8");
+    async function fixStarted() {
+      await reviewed("fail");
+      write("C1 shown by test a\n");
+      await call();
+      await call();
+    }
+
+    test("the fixing worker starts without the earlier report and hands in with it", async () => {
+      await fixStarted();
+      assert.equal(existsSync(report()), false, "an old report must not pass for the worker's own");
+      write("## Addressed findings\n\nfixed\n");
+      reports("ready");
+      await call();
+      assert.match(read(), /^## Addressed findings\n\nfixed\n[^]*before fix cycle 1[^]*C1 shown by test a\n$/);
+    });
+
+    test("a report sent back is completed again, once", async () => {
+      await fixStarted();
+      write("first try\n");
+      reports("ready");
+      w.answers.handoff = no(1, "FAIL claims: x");
+      await call();
+      reports("ready");
+      await call();
+      assert.equal(read().match(/C1 shown/g).length, 1, "a report that was left as it is does not grow");
+      write("second try\n");
+      reports("ready");
+      delete w.answers.handoff;
+      await call();
+      assert.match(read(), /^second try\n[^]*C1 shown by test a\n$/);
+    });
+
+    test("a worker that takes over in the same cycle does not lose the earlier report", async () => {
+      await fixStarted();
+      write("half done\n");
+      w.workers = {};
+      await call();
+      write("fixed\n");
+      reports("ready");
+      await call();
+      assert.match(read(), /^fixed\n[^]*C1 shown by test a\n$/);
+      assert.doesNotMatch(read(), /half done/);
+    });
+
+    test("a second fix cycle carries both earlier reports", async () => {
+      await reviewed("fail", "high-risk");
+      write("C1 shown by test a\n");
+      await call();
+      await call();
+      write("first fix\n");
+      reports("ready");
+      await call();
+      reports("fail");
+      await call();
+      await call();
+      write("second fix\n");
+      reports("ready");
+      await call();
+      assert.match(read(), /^second fix\n[^]*first fix\n[^]*C1 shown by test a\n$/);
+      assert.equal(read().match(/C1 shown/g).length, 1);
+    });
+  });
+
   test("checks recorded at this commit are not run again, even without a record of the worker", async () => {
     Object.assign(w, { route: "medium-risk", head: "h", handoff: "h", review: "PASS" });
     assert.equal((await call(APPROVED)).outcome, "integrated");
