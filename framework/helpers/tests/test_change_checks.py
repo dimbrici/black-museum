@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from pkgtest import BASE_PKG, HELPERS_DIR, git, write, write_package
-from test_check_report import GOOD_REPORT, KeptEnv, StagedEnv
+from test_check_report import GOOD_REPORT, KeptEnv
 
 sys.path.insert(0, HELPERS_DIR)
 import change_checks
@@ -24,11 +24,6 @@ else echo '{:entries []}' > .metrics/crap.edn; fi"""
 @pytest.fixture
 def kept(tmp_path):
     return KeptEnv(str(tmp_path))
-
-
-@pytest.fixture
-def staged(tmp_path):
-    return StagedEnv(str(tmp_path))
 
 
 def set_list(repo, text):
@@ -85,16 +80,16 @@ def test_a_planted_fault_is_refused_until_its_check_leaves_the_list(kept, name):
     assert f"note checks off: {name}\n" in res.stdout
 
 
-def test_a_red_battery_is_refused_until_its_check_leaves_the_list(staged):
-    staged.pkg(checks='["exit 3"]')
-    staged.stage("src/a.py", "x = 2\n")
-    res = staged.run()
+def test_a_red_battery_is_refused_until_its_check_leaves_the_list(kept):
+    """Own work only: the merge runs a worker's battery."""
+    write_package(kept.repo, "T1", text=BASE_PKG.format(id="T1", report=kept.report).replace('["true"]', '["exit 3"]'))
+    res = kept.run_check("--own")
     assert res.returncode == 1
     assert "FAIL battery: `exit 3` exits 3" in res.stdout
 
-    set_list(staged.repo, listing(battery=None))
-    res = staged.run()
-    assert res.returncode == 0
+    set_list(kept.repo, listing(battery=None))
+    res = kept.run_check("--own")
+    assert res.returncode == 0, res.stdout
     assert "note checks off: battery\n" in res.stdout
 
 
@@ -203,22 +198,6 @@ def test_a_list_with_a_mistake_stops_the_check(kept, text, problem):
     assert res.returncode == 2
     assert f"check_report: {change_checks.LIST_RELATIVE}: {problem}" in res.stderr
     assert res.stdout == ""
-
-
-def test_the_fast_track_reads_the_same_list(staged):
-    staged.stage("README.md", "changed\n")
-    assert staged.run().returncode == 1
-    set_list(staged.repo, listing(owned=None))
-    res = staged.run()
-    assert res.returncode == 0, res.stdout
-    assert "note checks off: owned\n" in res.stdout
-    assert staged.record()["gate"]["result"] == "PASS"
-
-
-def test_checks_that_need_a_report_do_not_run_on_the_fast_track(staged):
-    staged.stage("src/a.py", "x = 2\n")
-    out = staged.run().stdout
-    assert " claims:" not in out and " specs:" not in out
 
 
 def test_the_battery_does_not_run_at_a_worker_handoff(kept):

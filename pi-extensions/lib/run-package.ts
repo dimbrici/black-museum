@@ -7,23 +7,25 @@
  *
  * nextStep decides which step is open; the helpers (check_report.py, review_snapshot.py,
  * record_review.py, merge_package.py) decide whether a check passes; ledgerUpdate writes.
- * This file only connects them. Every step is recorded before the next one is read, so a
+ * This file only connects them. The executor is a worker, or on the low-risk route the Orchestrator
+ * itself: it works in the same kind of folder and hands in the same report and result file
+ * (own_work.py), so every step after that is the same.
+ * Every step is recorded before the next one is read, so a
  * call that was cut off is repeated by calling again.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { assign, laneState, readDispatches, writeDispatch } from "./lanes.ts";
+import { assign, closeOwn, laneState, ownWork, readDispatches, writeDispatch } from "./lanes.ts";
 import type { Assignment, Dispatch, Dispatches, Sighting } from "./lanes.ts";
-import { fixLoop, ledgerUpdate, planChecked } from "./ledger-update.ts";
+import { fixLoop, packageLedger, planChecked } from "./ledger-update.ts";
 import type { FixLoop } from "./ledger-update.ts";
 import { nextStep } from "./next-step.ts";
 import type { LaneName, PackageFacts, Route, Step } from "./next-step.ts";
 
-export type HelperStep = "status" | "handoff" | "compareReview" | "recordReview" | "merge";
+export type HelperStep = "status" | "handoff" | "compareReview" | "recordReview" | "merge" | "prepareFolder" | "ownWork";
 
 export type RunOutcome =
   | "started"
+  | "own_work"
   | "waiting"
   | "question"
   | "handoff_returned"
@@ -42,6 +44,10 @@ export interface RunRequest {
   mergeApproval?: string;
   /** For the worker that asked something or stopped: the answer or the instruction. */
   message?: string;
+  /** Who does the work: true for the Orchestrator itself, false to hand its open work to a worker. */
+  self?: boolean;
+  /** Hands in own work: how each claim and spec reference was shown, and an open `doubt`. */
+  shown?: Record<string, string>;
 }
 
 export interface RunDeps {
@@ -74,6 +80,8 @@ interface Status {
   route: Route | null;
   reason: string;
   report: string;
+  /** The package that corrects this one, which closes it. */
+  replaced_by?: string | null;
 }
 
 interface World {
@@ -86,6 +94,8 @@ interface World {
 
 /** How often a failed handoff check goes back to the same worker before someone has to look. */
 const MAX_RETURNS = 2;
+/** merge_package.py's exit code for a merge that needs both sides brought together. */
+const MERGE_CONFLICT = 4;
 const CLOSED_STATES = ["INTEGRATED", "BLOCKED", "ESCALATED"];
 
 const output = (r: { stdout: string; stderr: string }) => (r.stdout + r.stderr).trim();
@@ -96,12 +106,25 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
   const ledger = packageLedger(cwd, id);
 
   let world = await look();
+  if (world.status.replaced_by) {
+    return { outcome: "blocked", text: `${id} was replaced by ${world.status.replaced_by}. NEXT: call orch_run for ${world.status.replaced_by}.` };
+  }
   const approval = oneLine(request.mergeApproval);
   if (approval && !world.status.authorized && world.status.route && !CLOSED_STATES.includes(world.status.state ?? "")) {
     ledger.append("Merge authorized", `scope: ${world.status.scope}\nhuman: ${approval}`);
     world = await look();
   }
   if (request.message?.trim()) return passOn(request.message.trim());
+  if (request.self === false && ownWork(world.workers)) {
+    closeOwn(cwd, id);
+    world = await look();
+  }
+  if (request.self && !ownWork(world.workers)) return startOwn();
+  if (request.shown) {
+    const problem = await handIn(request.shown);
+    if (problem) return problem;
+    world = await look();
+  }
 
   const done = new Set<Step["do"]>();
   for (;;) {
@@ -165,6 +188,8 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       case "merge": {
         const merged = await deps.run("merge");
         if (merged.code === 0) return integrated(/COMMIT=(\S+)/.exec(merged.stdout)?.[1]);
+        const own = ownWork(workers);
+        if (own) return ownMergeFailed(own, merged.code, output(merged));
         return {
           outcome: "merge_failed",
           text: `${output(merged)}\nNEXT: when the branch has to change, call orch_run with message telling the executor what to do.`,
@@ -180,6 +205,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
   function integrated(commit?: string): RunResult {
     const { scope } = world.status;
     ledger.append("INTEGRATED", `scope: ${scope}${commit ? `\ncommit: ${commit}` : ""}`);
+    closeOwn(cwd, id);
     return { outcome: "integrated", text: `${id} is merged (${scope}${commit ? `, ${commit}` : ""}) and recorded as INTEGRATED.` };
   }
 
@@ -214,7 +240,61 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     return { outcome: "started", text: `${note}\nNEXT: go on with other work or call orch_wait. When ${agent} reports, read its report, then call orch_run for ${id} again.` };
   }
 
+  /** The Orchestrator does the work itself, in the folder and on the branch a worker would get. */
+  async function startOwn(): Promise<RunResult> {
+    const { status, workers } = world;
+    if (status.route !== "low-risk") {
+      return { outcome: "blocked", text: `${id} is on the ${status.route ?? "unknown"} route (${status.reason}), and only low-risk work may be done without a worker. NEXT: call orch_run for ${id} without self.` };
+    }
+    const step = nextStep(world.facts);
+    if (step.do !== "start" || step.work !== "implementation") {
+      const busy = workers.implementation?.agent;
+      throw new Error(`${id} has no work to start${busy ? `: ${busy} has it` : ""}. Call orch_run without self to see what is open.`);
+    }
+    const prepared = await check("prepareFolder", []);
+    if (prepared.code !== 0) throw new Error(output(prepared));
+    const folder: string = JSON.parse(prepared.stdout).worktree;
+    const n = (workers.implementation?.n ?? 0) + 1;
+    const { agent, task, report } = assign(id, status.report, "implementation", n);
+    const own: Dispatch = { n, agent, task, report, cycle: 0, head: status.head, armedAt: Date.now(), returned: 0, own: folder };
+    writeDispatch(cwd, id, "implementation", own);
+    if (status.state !== "IMPLEMENTING") ledger.append("IMPLEMENTING", `route: ${status.route} (${status.reason})\nworker: the Orchestrator itself\nfolder: ${folder}`);
+    return workOn(own);
+  }
+
+  function workOn(own: Dispatch, problem?: string): RunResult {
+    return {
+      outcome: "own_work",
+      text: `${problem ? `${problem}\n` : ""}The work is yours, in ${own.own}. Edit and test only there; do not commit.\nNEXT: call orch_run for ${id} with shown saying how each claim was shown. It commits, runs the checks and goes on to the merge.`,
+    };
+  }
+
+  /** Commit and report own work. Returns why it could not be handed in, or null. */
+  async function handIn(shown: Record<string, string>): Promise<RunResult | null> {
+    const own = ownWork(world.workers);
+    if (!own) throw new Error(`you are not doing ${id} yourself, so there is nothing to hand in. Its worker reports for itself.`);
+    const handed = await check("ownWork", [JSON.stringify(shown)]);
+    return handed.code === 0 ? null : workOn(own, output(handed));
+  }
+
+  /** What was handed in does not count any more; the next hand-in does. */
+  function reopen(own: Dispatch): void {
+    writeDispatch(cwd, id, "implementation", { ...own, armedAt: Date.now() });
+  }
+
+  async function ownMergeFailed(own: Dispatch, code: number, why: string): Promise<RunResult> {
+    if (code !== MERGE_CONFLICT) {
+      return { outcome: "merge_failed", text: `${why}\nNEXT: put that right, then call orch_run for ${id} again; after a change in ${own.own}, with shown.` };
+    }
+    reopen(own);
+    const taken = await check("ownWork", ["--take-base"]);
+    if (taken.code !== 0) throw new Error(output(taken));
+    return { outcome: "merge_failed", text: workOn(own, `${why}\nThe other side is now in your folder, with conflict markers. Keep what both sides meant.`).text };
+  }
+
   function waiting(work: LaneName): RunResult {
+    const own = work === "implementation" && ownWork(world.workers);
+    if (own) return workOn(own);
     const { agent } = world.workers[work]!;
     const state = world.seen[work]!.agent;
     if (state === "working") return { outcome: "waiting", text: `${agent} is still working. NEXT: call orch_wait.` };
@@ -238,6 +318,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
 
   async function passOn(message: string): Promise<RunResult> {
     const work = reader(nextStep(world.facts));
+    if (work === "implementation" && ownWork(world.workers)) throw new Error(`you are doing ${id} yourself, so there is no worker to tell.`);
     const worker = work && world.workers[work];
     if (!work || !worker || worker.void || world.seen[work]!.agent === "gone") {
       throw new Error(`no worker of ${id} is there to read the message. Call orch_run without it to see what is open.`);
@@ -258,9 +339,14 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
   }
 
   async function checkHandoff(): Promise<RunResult | null> {
-    const res = await check("handoff", world.loop.cycles > 0 ? ["--re-review"] : []);
+    const own = ownWork(world.workers);
+    const res = await check("handoff", own ? ["--own"] : world.loop.cycles > 0 ? ["--re-review"] : []);
     if (res.code === 0) return null;
     const failed = output(res).split("\n").filter((l) => !l.startsWith("ok ")).join("\n");
+    if (own) {
+      reopen(own);
+      return { outcome: "handoff_failed", text: workOn(own, failed).text };
+    }
     const worker = world.workers.implementation!;
     if (world.seen.implementation!.agent === "gone") {
       writeDispatch(cwd, id, "implementation", { ...worker, void: true });
@@ -327,17 +413,5 @@ function gather(status: Status, loop: FixLoop, checked: boolean, workers: Dispat
     readback: lane("readback"),
     implementation,
     review: lane("review"),
-  };
-}
-
-function packageLedger(cwd: string, id: string) {
-  const file = `${id}.md`;
-  const path = join(cwd, ".planning", "ledger", file);
-  return {
-    read: () => (existsSync(path) ? readFileSync(path, "utf8") : ""),
-    append(heading: string, body: string) {
-      if (!existsSync(path)) ledgerUpdate({ cwd, operation: "create", file, body: `# ${id}` });
-      ledgerUpdate({ cwd, operation: "append", file, heading, body });
-    },
   };
 }

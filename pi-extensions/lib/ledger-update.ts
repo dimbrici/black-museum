@@ -3,12 +3,12 @@
  * Node does. The tool entry (../ledger-update.ts) only registers the tool and calls this.
  *
  * Two operations, and no others:
- *   create  a new file with the given body; refused if the file already exists. Besides
- *           .md files, a plain `<ID>.package.yaml` package record may be created; it is
- *           never appended to, and the same checker the helpers use must accept it first.
+ *   create  a new .md file with the given body; refused if the file already exists.
  *   append  a `## <heading>` section and body at the end of an existing file; refused if
  *           the file does not exist. Existing bytes are never touched.
- * There is no rewrite, edit or delete, so a ledger file can only grow.
+ * There is no rewrite, edit or delete, so a ledger file can only grow. Every appended section
+ * ends with a `recorded:` line from the clock, because a model does not know the date.
+ * Package files are not written here: orch_open writes them (open-package.ts).
  *
  * Corrections: an append may name, in `supersedes`, the heading of an earlier section in
  * the same file. The new section then opens with a `Supersedes: <heading>` line, and the
@@ -24,27 +24,8 @@
  * write once overwrote real files. A refusal writes nothing and says what to do instead.
  */
 
-import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-
-// The package checker, as installed in a repo or as in the framework checkout.
-const PACKAGE_CHECKERS = [".planning/orch/roles/package_file.py", "framework/helpers/package_file.py"];
-
-const ROUTE_CHOOSERS = [".planning/orch/roles/choose_route.py", "framework/helpers/choose_route.py"];
-const ROUTING_FILE = ".planning/orch/roles/models.yaml";
-
-/** The route a created package will get, and why; undefined when it cannot be told. */
-function announceRoute(cwd: string, file: string): string | undefined {
-  const chooser = ROUTE_CHOOSERS.map((p) => join(cwd, p)).find((p) => existsSync(p));
-  const models = join(cwd, ROUTING_FILE);
-  if (!chooser || !existsSync(models)) return undefined;
-  const id = file.replace(/\.package\.yaml$/, "");
-  const res = spawnSync("python3", [chooser, models, cwd, id], { encoding: "utf8", timeout: 15000 });
-  if (res.error || res.status !== 0) return undefined;
-  return String(res.stdout).trim() || undefined;
-}
 
 export type LedgerOperation = "create" | "append";
 
@@ -61,8 +42,6 @@ export interface LedgerResult {
   file: string;
   operation: LedgerOperation;
   size: number;
-  /** For a created package file: the delivery route it will get, and why. */
-  route?: string;
 }
 
 /** A refusal: the write did not happen, and the message says what to do instead. */
@@ -83,14 +62,14 @@ const CONTROL = /[\x00-\x1f\x7f]/;
 
 function checkFileName(file: string): void {
   const plain =
-    (file.endsWith(".md") || file.endsWith(".package.yaml")) &&
+    file.endsWith(".md") &&
     !file.startsWith(".") &&
     !/[/\\]/.test(file) &&
     !CONTROL.test(file) &&
     !file.includes("..");
   if (!plain) {
     throw new LedgerRefusal(
-      `"${JSON.stringify(file).slice(1, -1)}" is not a plain .md or .package.yaml file name. Use a name such as T280-decision.md or T280.package.yaml: no path separators, no "..", no leading dot, no control characters.`,
+      `"${JSON.stringify(file).slice(1, -1)}" is not a plain .md file name. Use a name such as T280-decision.md: no path separators, no "..", no leading dot, no control characters.`,
     );
   }
 }
@@ -213,46 +192,14 @@ function checkFixLoop(current: string, title: string, replaced: string | undefin
   }
 }
 
-/**
- * Refuse a package file the helpers would refuse later. The same checker that
- * orch_run uses reads the body here, so a missing field or a
- * bad contract id is found when the file is created, not at merge time. So is a base that
- * is no local branch: the file is written once, so later it would cost a new package. Without the
- * checker (not an orchestrated repo) there is nothing to check against, so it is skipped.
- */
-function checkPackageBody(cwd: string, file: string, body: string): void {
-  const checker = PACKAGE_CHECKERS.map((p) => join(cwd, p)).find((p) => existsSync(p));
-  if (!checker) return;
-  const dir = mkdtempSync(join(tmpdir(), "ledger-package-"));
-  try {
-    // The checker also compares the id with the file name, so the copy keeps the name.
-    writeFileSync(join(dir, file), `${body.trimEnd()}\n`);
-    const res = spawnSync("python3", [checker, join(dir, file)], { cwd, encoding: "utf8", timeout: 15000 });
-    if (res.error || res.status === null) return;
-    if (res.status !== 0) {
-      const problems = String(res.stderr || res.stdout)
-        .split("\n")
-        .map((l) => l.replace(/^package_file: /, "").trim())
-        .filter(Boolean)
-        .map((l) => `  - ${l}`)
-        .join("\n");
-      throw new LedgerRefusal(`${file} is not a valid package file, and nothing was written:\n${problems}`);
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 export function ledgerUpdate({ cwd, operation, file, heading, supersedes, body }: LedgerRequest): LedgerResult {
   if (operation !== "create" && operation !== "append") {
     throw new LedgerRefusal(`unknown operation "${String(operation)}". Use "create" or "append"; nothing else writes the ledger.`);
   }
-  checkFileName(file);
-  if (operation === "append" && file.endsWith(".package.yaml")) {
-    throw new LedgerRefusal(
-      `${file} is a package file, which is written once with create. A correction is a new package id with its own file.`,
-    );
+  if (file.endsWith(".package.yaml")) {
+    throw new LedgerRefusal(`${file} is a package file, and orch_open writes those. To correct one, call orch_open with replaces set to its id and the fields that change.`);
   }
+  checkFileName(file);
   if (body.trim() === "") throw new LedgerRefusal("the body is empty or only whitespace.");
   checkNoMarker("body", body);
 
@@ -263,7 +210,6 @@ export function ledgerUpdate({ cwd, operation, file, heading, supersedes, body }
     if (supersedes !== undefined) {
       throw new LedgerRefusal(`supersedes works only with append: a new file has no earlier section to replace.`);
     }
-    if (file.endsWith(".package.yaml")) checkPackageBody(cwd, file, body);
     mkdirSync(dir, { recursive: true });
     try {
       // flag "wx" fails if anything already sits at the path, a symlink included.
@@ -301,9 +247,21 @@ export function ledgerUpdate({ cwd, operation, file, heading, supersedes, body }
     checkFixLoop(current, title, replaced, body);
     const note = replaced === undefined ? "" : `Supersedes: ${replaced}\n\n`;
     const separator = current === "" || current.endsWith("\n\n") ? "" : current.endsWith("\n") ? "\n" : "\n\n";
-    appendFileSync(path, `${separator}## ${title}\n\n${note}${body.trimEnd()}\n`);
+    appendFileSync(path, `${separator}## ${title}\n\n${note}${body.trimEnd()}\nrecorded: ${new Date().toISOString()}\n`);
   }
 
-  const route = operation === "create" && file.endsWith(".package.yaml") ? announceRoute(cwd, file) : undefined;
-  return { file, operation, size: statSync(path).size, ...(route ? { route } : {}) };
+  return { file, operation, size: statSync(path).size };
+}
+
+/** One package's ledger, `<ID>.md`, made when its first section is written. */
+export function packageLedger(cwd: string, id: string) {
+  const file = `${id}.md`;
+  const path = join(cwd, ...LEDGER_DIR, file);
+  return {
+    read: () => (existsSync(path) ? readFileSync(path, "utf8") : ""),
+    append(heading: string, body: string) {
+      if (!existsSync(path)) ledgerUpdate({ cwd, operation: "create", file, body: `# ${id}` });
+      ledgerUpdate({ cwd, operation: "append", file, heading, body });
+    },
+  };
 }

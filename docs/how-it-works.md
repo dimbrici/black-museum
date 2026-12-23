@@ -79,7 +79,7 @@ High risk (risk tier HIGH, several packages, or raised by the human) follows the
 The route is never below the risk tier, so LOW-tier work on a small model runs on the medium-risk route.
 
 A Planner is required only when the work must be split into multiple acceptance packages.
-Otherwise, the Orchestrator writes the package file itself, and may still call a Planner when the contract is hard to get right.
+Otherwise, the Orchestrator opens the package itself with `orch_open`, which fills in every fact code can know, and may still call a Planner when the contract is hard to get right.
 Small effort never overrides the Planner trigger.
 Nobody hand-writes a worker brief: `orch_run` builds each implementation and review brief from the package file and the short worker texts in [`deliver-task/fragments/`](../framework/skills/deliver-task/fragments/), so the worker never reads the whole delivery skill.
 The Orchestrator checks Planner-authored package files without rewriting them; its own get a pre-dispatch self-check.

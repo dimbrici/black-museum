@@ -1,22 +1,15 @@
 #!/usr/bin/env python3
 """Handoff check: is package <ID> ready for review?
 
-    check_report.py <repo> <ID> [--re-review] [--no-agent]
-    check_report.py <repo> <ID> --staged
+    check_report.py <repo> <ID> [--re-review] [--no-agent] [--own]
 
 Prints one line per check, "ok|FAIL <name>: <detail>", then "check_report: ready"
 (exit 0) or "check_report: not ready (<n> failed)" (exit 1). Exit 2 for usage
 or package-file errors.
 
---staged is the correctness floor for the Orchestrator's fast track: the staged changes in the
-main tree, as a throwaway commit on HEAD, against HEAD, with package <ID>'s rules. It refuses
-(exit 2) a package whose route is not low-risk. It runs the listed checks that apply to a staged
-change (see below), among them the package battery. Commands run in a `git archive` export, so
-they see only committed or staged files: nothing untracked or ignored (installed dependencies,
-build output). It ends "check_report: staged change passes" (exit 0) or "check_report: staged
-change fails (<n> failed)" (exit 1), and records the result as "gate" (PASS or FAIL, with the
-tree sha as its commit) in .planning/ledger/fast-track.checks.json, which the guard reads before
-a fast-track commit. Nothing staged: "check_report: nothing staged" (exit 2).
+--own is for work the Orchestrator did itself. The
+same checks run, and the package battery as well. Commands run in a `git archive` export, so they
+see only committed files: nothing untracked or ignored (installed dependencies, build output).
 
 On "ready" it records the branch head in .planning/ledger/<ID>.checks.json (checks_record.py),
 which merge_package.py requires.
@@ -47,12 +40,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import change_checks
-import check_metrics
 import checks_record
-import choose_route
 import package_file
 
-USAGE = "usage: check_report.py <repo> <ID> [--re-review] [--no-agent] | check_report.py <repo> <ID> --staged"
+USAGE = "usage: check_report.py <repo> <ID> [--re-review] [--no-agent] [--own]"
 BANNED = ("BLOCKED", "NOT IMPLEMENTED")
 MIN_SHA = 7
 
@@ -164,41 +155,10 @@ def print_notes(notes):
         print(f"note {name}: {detail}")
 
 
-def main_staged(pkg, repo, listed):
-    try:
-        route = choose_route.choose(pkg)[0]
-    except choose_route.RouteError as exc:
-        print(f"check_report: {exc}")
-        return 2
-    if route != "low-risk":
-        print(f"check_report: package {pkg['id']} is on the {route} route; the fast track takes only low-risk work")
-        return 2
-    head, commit, tree = check_metrics.staged_commit(repo)
-    if head is None:
-        print(f"check_report: {commit}")
-        return 2
-    change = change_checks.Change(dict(pkg, base=head, branch=commit), repo, staged=(head, commit, tree))
-    results = change_checks.refusals(listed, change)
-    print_off(listed)
-    failed = print_results(results)
-    if failed:
-        findings = [f"{name}: {detail}" for name, (ok, detail) in results if not ok]
-        checks_record.record(repo, check_metrics.TREE_ID, "gate", commit=tree, result="FAIL", findings=findings)
-        print(f"check_report: staged change fails ({failed} failed)")
-        return 1
-    # Notes first: if they are cut off, no PASS is left behind for the guard to trust.
-    notes = change_checks.notes(listed, change)
-    checks_record.record(repo, check_metrics.TREE_ID, "gate", commit=tree, result="PASS", findings=[])
-    print_notes(notes)
-    print("check_report: staged change passes")
-    return 0
-
-
 def main(argv):
     flags = {a for a in argv if a.startswith("--")}
     pos = [a for a in argv if not a.startswith("--")]
-    allowed = {"--staged"} if "--staged" in flags else {"--re-review", "--no-agent"}
-    if len(pos) != 2 or flags - allowed:
+    if len(pos) != 2 or flags - {"--re-review", "--no-agent", "--own"}:
         sys.stderr.write(USAGE + "\n")
         return 2
     repo, pkg_id = os.path.abspath(pos[0]), pos[1]
@@ -214,8 +174,6 @@ def main(argv):
         sys.stderr.write(f"check_report: {change_checks.LIST_RELATIVE}: {exc}\n")
         return 2
     try:
-        if "--staged" in flags:
-            return main_staged(pkg, repo, listed)
         return main_handoff(pkg, repo, listed, flags)
     except change_checks.CannotRun as exc:
         sys.stderr.write(f"check_report: {exc}\n")
@@ -241,7 +199,7 @@ def main_handoff(pkg, repo, listed, flags):
         results.append(("agent", check_agent(pkg["executor"])))
     if "--re-review" in flags:
         results.append(("re-review", check_re_review(report_text)))
-    change = change_checks.Change(pkg, repo, report_text)
+    change = change_checks.Change(pkg, repo, report_text, own="--own" in flags)
     results += change_checks.refusals(listed, change)
 
     print_off(listed)

@@ -138,7 +138,7 @@ test('materialize: the payload excludes docs and README, and carries the seed ap
       0,
       'the seed belongs to no replaced root',
     );
-    assert.equal(staged.length, 30, `expected 30 payload files, got ${staged.length}: ${staged.join(', ')}`);
+    assert.equal(staged.length, 31, `expected 31 payload files, got ${staged.length}: ${staged.join(', ')}`);
     // Every other fixture file is accounted for as either payload or excluded.
     const accounted = new Set([...staged, ...EXCLUDED_FROM_PAYLOAD]);
     for (const rel of Object.keys(FIXTURE_TREE)) {

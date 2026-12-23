@@ -2,7 +2,6 @@
 """Record CRAP and duplication deltas for a package. A recorder, never a gate.
 
     check_metrics.py <repo> <ID>
-    check_metrics.py <repo> --tree
 
 Measures the package's base and its branch head the same way, each in a temporary detached
 worktree: `crapper`, then `dryer --edn --threshold 0.8`, reading .metrics/crap.edn and
@@ -19,12 +18,6 @@ kept for evals and as evidence a reviewer may read. Prints "note <finding>" per 
 an unreadable snapshot prints "check_metrics: not measured: <reason>" (exit 0). Exit 2 for usage
 or package errors. The result is recorded in .planning/ledger/<ID>.checks.json as "metrics"
 (MEASURED or UNMEASURED, with the findings or the reason).
-
-`--tree` measures what is staged in the main tree against HEAD (the Orchestrator's fast track):
-the staged tree (`git write-tree`) gets a throwaway commit object, measured like a branch head,
-and the result is recorded in .planning/ledger/fast-track.checks.json with the tree sha as its
-commit. Nothing staged prints "check_metrics: nothing staged" (exit 2). It records metrics
-only: the fast-track gate the guard reads is written by the handoff check's --staged mode.
 """
 
 import os
@@ -38,8 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import checks_record
 import package_file
 
-USAGE = "usage: check_metrics.py <repo> <ID> | check_metrics.py <repo> --tree"
-TREE_ID = "fast-track"
+USAGE = "usage: check_metrics.py <repo> <ID>"
 TOOLS = ("crapper", "dryer")
 TIMEOUT = 900
 CRAP_LIMIT = 10
@@ -252,59 +244,25 @@ def check(pkg, repo):
     head = checks_record.branch_head(repo, pkg["branch"])
     if head is None:
         return None, [f"branch {pkg['branch']} does not exist"]
-    return _measure_and_record(repo, pkg["id"], pkg["base"], head, head)
+    return _measure_and_record(repo, pkg["id"], pkg["base"], head)
 
 
-def _measure_and_record(repo, record_id, base, head, recorded):
+def _measure_and_record(repo, record_id, base, head):
     try:
         missing = [t for t in TOOLS if not shutil.which(t)]
         if missing:
             raise MeasureError(f"{missing[0]} is not installed")
         findings = compare(_measure(repo, base), _measure(repo, head))
     except Exception as exc:  # noqa: BLE001 - a recorder must never fail the check that calls it
-        checks_record.record(repo, record_id, "metrics", commit=recorded, result="UNMEASURED", findings=[str(exc)])
+        checks_record.record(repo, record_id, "metrics", commit=head, result="UNMEASURED", findings=[str(exc)])
         return "UNMEASURED", [str(exc)]
-    checks_record.record(repo, record_id, "metrics", commit=recorded, result="MEASURED", findings=findings)
+    checks_record.record(repo, record_id, "metrics", commit=head, result="MEASURED", findings=findings)
     return "MEASURED", findings
 
 
 def _git_out(repo, *args):
     res = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)
     return res.stdout.strip() if res.returncode == 0 else None
-
-
-def staged_commit(repo):
-    """The staged changes in the main tree as a throwaway commit object on top of HEAD (no ref
-    moves), so they can be checked like a branch head: (head, commit, tree), or
-    (None, reason, None) if nothing is staged or git fails."""
-    head = _git_out(repo, "rev-parse", "--verify", "-q", "HEAD^{commit}")
-    head_tree = _git_out(repo, "rev-parse", "HEAD^{tree}")
-    tree = _git_out(repo, "write-tree")
-    if not (head and head_tree and tree):
-        return None, "cannot read HEAD or the index", None
-    if tree == head_tree:
-        return None, "nothing staged", None
-    commit = _git_out(
-        repo, "-c", "user.name=staged", "-c", "user.email=staged@localhost", "-c", "commit.gpgsign=false",
-        "commit-tree", tree, "-p", head, "-m", "staged",
-    )
-    if commit is None:
-        return None, "cannot make a commit of the staged tree", None
-    return head, commit, tree
-
-
-def check_tree(repo):
-    """Measure the staged changes in the main tree against HEAD; the record is "fast-track" with
-    the tree sha as its commit. (None, [reason]) if nothing is staged or git fails."""
-    head, commit, tree = staged_commit(repo)
-    if head is None:
-        return None, [commit]
-    return measure_staged(repo, head, commit, tree)
-
-
-def measure_staged(repo, head, commit, tree):
-    """Measure a staged_commit() result and record it under "fast-track" at the tree sha."""
-    return _measure_and_record(repo, TREE_ID, head, commit, tree)
 
 
 def _report(result, lines):
@@ -318,12 +276,6 @@ def _report(result, lines):
 
 
 def main(argv):
-    if len(argv) == 2 and argv[1] == "--tree":
-        result, lines = check_tree(os.path.abspath(argv[0]))
-        if result is None:
-            print(f"check_metrics: {lines[0]}")
-            return 2
-        return _report(result, lines)
     if len(argv) != 2:
         sys.stderr.write(USAGE + "\n")
         return 2

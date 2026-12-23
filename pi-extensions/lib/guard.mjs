@@ -3,7 +3,8 @@
 // Rules that used to be prose advice, and one that keeps the checks out of the hands they judge:
 //   1. an executor (role `implementation`) does not move history or the working tree;
 //   2. no worker reads secret files;
-//   3. no role edits the list of checks (.planning/orch/roles/checks.yaml).
+//   3. no role edits the list of checks (.planning/orch/roles/checks.yaml);
+//   4. the Orchestrator edits only in the folder of a package it does itself, and never changes Git.
 // Shell text is split into commands by a small quote-aware scanner, not one regex.
 
 import { posix } from "node:path";
@@ -13,13 +14,10 @@ const CHECK_LIST_RE = /(^|\/)\.planning\/orch\/roles\/checks\.yaml$/i;
 
 export const GIT_REFUSED = Object.freeze(["push", "pull", "merge", "rebase", "reset", "checkout", "switch", "stash"]);
 
-// What the Orchestrator may not run unless it is on the low-risk fast track: every
-// command that changes history, branches, worktrees or files. `push` is in the list for
-// the fast track too: only the human pushes.
+// What the Orchestrator may not run: every command that changes history, branches, worktrees or files.
 export const ORCHESTRATOR_GIT_REFUSED = Object.freeze([
   ...GIT_REFUSED, "add", "commit", "rm", "mv", "worktree", "branch", "tag", "cherry-pick", "revert", "restore", "clean", "apply", "am",
 ]);
-export const ORCHESTRATOR_GIT_ALWAYS_REFUSED = Object.freeze(["push"]);
 
 const WRAPPERS = new Set(["sudo", "env", "command", "exec", "nohup", "time", "nice"]);
 const WRAPPER_VALUE_OPTS = new Set(["-u", "-g", "-h", "-p", "-C", "-n", "-S"]);
@@ -198,47 +196,6 @@ function isGitRead(verb, args) {
   return false;
 }
 
-// `git commit` options that take a value (the next word, unless written --opt=value or -mvalue), and
-// the ones that stage or select files themselves, so the committed tree would not be the gated one.
-const COMMIT_VALUE_LONG = new Set(["--message", "--file", "--reuse-message", "--reedit-message", "--author", "--date", "--cleanup", "--template", "--trailer", "--fixup", "--squash"]);
-const COMMIT_VALUE_SHORT = new Set(["m", "F", "C", "c", "t"]);
-const COMMIT_SELECTING_LONG = new Set(["--all", "--include", "--only", "--amend", "--patch", "--interactive", "--pathspec-from-file", "--pathspec-file-nul"]);
-const COMMIT_SELECTING_SHORT = new Set(["a", "i", "o", "p"]);
-
-/** The option or word of a `git commit` (arguments after the verb) that selects files, or "". */
-function commitSelects(args) {
-  for (let k = 0; k < args.length; k++) {
-    const a = args[k];
-    if (a === "--") return "--";
-    if (a.startsWith("--")) {
-      const name = a.split("=")[0];
-      if (COMMIT_SELECTING_LONG.has(name)) return name;
-      if (COMMIT_VALUE_LONG.has(name) && !a.includes("=")) k++;
-    } else if (a.startsWith("-") && a.length > 1) {
-      for (let j = 1; j < a.length; j++) {
-        if (COMMIT_SELECTING_SHORT.has(a[j])) return `-${a[j]}`;
-        if (COMMIT_VALUE_SHORT.has(a[j])) {
-          if (j === a.length - 1) k++;
-          break;
-        }
-      }
-    } else {
-      return a;
-    }
-  }
-  return "";
-}
-
-/** The arguments (after `commit`) of every `git commit` in the text. */
-function gitCommitArgs(command) {
-  const found = [];
-  walk(command, (words) => {
-    if (!gitVerb(words, ["commit"])) return;
-    found.push(words.slice(words.indexOf("commit") + 1));
-  });
-  return found;
-}
-
 /** Run `visit(words)` on every command in the text, including substitutions and nested shells. */
 function walk(command, visit, depth = 0) {
   if (depth > 8) return;
@@ -287,84 +244,39 @@ export function secretReads(command) {
   return found;
 }
 
-/** The Orchestrator may edit and commit itself only when every open package is low-risk. */
-export function fastTrackOpen(openRoutes) {
-  return fastTrackWhy(openRoutes) === null;
-}
-
-/**
- * Why the fast track is off, in words the Orchestrator can act on: which package, or which
- * lookup problem. `null` when the fast track is open.
- */
-export function fastTrackWhy(openRoutes, reasons = {}) {
-  if (!openRoutes || typeof openRoutes !== "object") {
-    return "the route of the open packages could not be read, so the fast track is closed";
-  }
-  const entries = Object.entries(openRoutes);
-  if (entries.length === 0) return "no package is open, so there is no low-risk package to work on";
-  const others = entries.filter(([, route]) => route !== "low-risk");
-  if (others.length === 0) return null;
-  return `these open packages are not low-risk: ${others.map(([id, route]) => `${id} (${route}${reasons?.[id] ? `: ${reasons[id]}` : ""})`).join(", ")}`;
-}
-
-const DO_INSTEAD =
-  "Do this instead: write the package file with ledger_update (<ID>.package.yaml), then call orch_run " +
-  "with that package id; the worker edits and commits in its own worktree. Do not search the machine for another way.";
-
 function refuseOrchestrator(what, why) {
   return { block: true, reason: `The guard refused ${what}: ${why}` };
 }
 
+const DO_INSTEAD =
+  "Do this instead: open a package with orch_open, then call orch_run with its id. For low-risk work you do " +
+  "yourself, pass self: true and edit in the folder it names; otherwise a worker does it. Do not search the machine for another way.";
+
 /**
- * The Orchestrator's rule. On the low-risk fast track (every open package is low-risk) it
- * may edit, write and run git itself, except `git push`. On any other route it hands
- * edits and git mutations to a worker.
+ * The Orchestrator's rule. It edits only in the folder of a package it does itself, and never
+ * changes Git itself: orch_run commits and merges, and only the human pushes.
  */
-function decideOrchestrator({ toolName, input, fastTrack, why, fastTrackGate }) {
-  const args = input ?? {};
-  const handOff = `the orchestrator only does work itself when every open package is low-risk, and ${why || "the fast track is closed"}. ${DO_INSTEAD}`;
+function decideOrchestrator({ toolName, args, ownFolder }) {
   if (toolName === "edit" || toolName === "write") {
+    if (ownFolder) return null;
     const path = String(args.path ?? args.file_path ?? "");
-    if (/\.(checks|lanes)\.json$/.test(path)) {
-      return refuseOrchestrator(`\`${toolName}\` on \`${path}\``, "check and worker records are written only by orch_run and orch_check_gates.");
-    }
-    return fastTrack ? null : refuseOrchestrator(`\`${toolName}\``, handOff);
+    return refuseOrchestrator(`\`${toolName}\` on \`${path}\``, `the orchestrator edits only in the folder of a package it does itself. ${DO_INSTEAD}`);
   }
   if (toolName === "bash" && typeof args.command === "string") {
-    const always = gitMutations(args.command, ORCHESTRATOR_GIT_ALWAYS_REFUSED);
-    if (always.length) return refuseOrchestrator(`\`git ${always[0]}\``, "only the human pushes. Finish on your branch, then tell the human its name and that it needs pushing; do not retry.");
-    if (fastTrack) return fastTrackCommit(args.command, fastTrackGate);
     const verbs = gitMutations(args.command, ORCHESTRATOR_GIT_REFUSED, true);
-    if (verbs.length) return refuseOrchestrator(`\`git ${verbs[0]}\``, handOff);
+    if (verbs.includes("push")) {
+      return refuseOrchestrator("`git push`", "only the human pushes. Tell the human which branch needs pushing; do not retry.");
+    }
+    if (verbs.length) return refuseOrchestrator(`\`git ${verbs[0]}\``, `orch_run commits and merges. ${DO_INSTEAD}`);
   }
   return null;
 }
 
-const GATE_NEEDED =
-  "on the fast track a commit needs a passing gate for exactly what is staged: stage the change, run orch_check_gates with the package id, " +
-  "then a plain `git commit -m ...`; if the gate fails, fix the change and run it again, or hand the work to a worker.";
-
 /**
- * On the fast track a `git commit` is allowed only for exactly the tree the gate passed:
- * `fastTrackGate` is { staged: tree|null, passed: tree|null }. A commit that stages or selects files
- * itself, or that shares its command with another index change, would commit a different tree.
+ * Allow (null) or refuse ({ block, reason }) one tool call. `ownFolder` says whether an edit or
+ * write lands in the folder of a package the Orchestrator does itself.
  */
-function fastTrackCommit(command, fastTrackGate) {
-  const commits = gitCommitArgs(command);
-  if (!commits.length) return null;
-  const selected = commits.map(commitSelects).find(Boolean);
-  if (selected) {
-    return refuseOrchestrator("`git commit`", `\`${selected}\` stages or selects files itself, so the committed tree would not be the gated one. ${GATE_NEEDED}`);
-  }
-  if (gitMutations(command, ORCHESTRATOR_GIT_REFUSED.filter((v) => v !== "commit" && v !== "push"), true).length) {
-    return refuseOrchestrator("`git commit`", `it shares a command with another git change, so the committed tree would not be the gated one; run the commit alone. ${GATE_NEEDED}`);
-  }
-  const { staged = null, passed = null } = fastTrackGate ?? {};
-  return staged && staged === passed ? null : refuseOrchestrator("`git commit`", GATE_NEEDED);
-}
-
-/** Allow (null) or refuse ({ block, reason }) one tool call. */
-export function decide({ role, toolName, input, fastTrack = false, fastTrackReason = "", fastTrackGate } = {}) {
+export function decide({ role, toolName, input, ownFolder = false } = {}) {
   if (!role) return null;
   const args = input ?? {};
   if (toolName === "read" || toolName === "grep" || toolName === "edit") {
@@ -378,7 +290,6 @@ export function decide({ role, toolName, input, fastTrack = false, fastTrackReas
   if (toolName === "bash" && typeof args.command === "string") {
     const secrets = secretReads(args.command);
     if (secrets.length) return refuseSecret(secrets[0]);
-    if (role === "orchestrator") return decideOrchestrator({ toolName, input, fastTrack, why: fastTrackReason, fastTrackGate });
     if (role === "implementation") {
       const verbs = gitMutations(args.command);
       if (verbs.length) {
@@ -391,7 +302,7 @@ export function decide({ role, toolName, input, fastTrack = false, fastTrackReas
       }
     }
   }
-  if (role === "orchestrator") return decideOrchestrator({ toolName, input, fastTrack, why: fastTrackReason, fastTrackGate });
+  if (role === "orchestrator") return decideOrchestrator({ toolName, args, ownFolder });
   return null;
 }
 

@@ -6,8 +6,7 @@
 // Every case works in its own temp directory, and every directory is removed afterwards.
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
@@ -42,8 +41,9 @@ function seed(name, content) {
   writeFileSync(join(ledger, name), content, "utf8");
 }
 
+/** A ledger file, with the time of each `recorded:` line cut out. */
 function read(name) {
-  return readFileSync(join(ledger, name), "utf8");
+  return readFileSync(join(ledger, name), "utf8").replace(/^recorded: \d{4}-\d\d-\d\dT[\d:.]+Z$/gm, "recorded: NOW");
 }
 
 function write(params) {
@@ -79,7 +79,7 @@ describe("append", () => {
     const now = read("T2-events.md");
     assert.ok(now.startsWith(old), "existing content changed");
     assert.ok(now.split("\n").includes("## Second event"), "heading is not on its own line");
-    assert.ok(now.endsWith("second event body\n"), "body is not at the end");
+    assert.ok(now.endsWith("second event body\nrecorded: NOW\n"), "body is not at the end");
   });
 
   test("refuses a file that does not exist and creates nothing", () => {
@@ -117,19 +117,19 @@ describe("append", () => {
   test("after a file that ends in a blank line, adds no extra separator", () => {
     seed("S1.md", "a\n\n");
     write({ operation: "append", file: "S1.md", heading: "h", body: "b" });
-    assert.equal(read("S1.md"), "a\n\n## h\n\nb\n");
+    assert.equal(read("S1.md"), "a\n\n## h\n\nb\nrecorded: NOW\n");
   });
 
   test("after a file with no final newline, adds a blank line first", () => {
     seed("S2.md", "a");
     write({ operation: "append", file: "S2.md", heading: "h", body: "b" });
-    assert.equal(read("S2.md"), "a\n\n## h\n\nb\n");
+    assert.equal(read("S2.md"), "a\n\n## h\n\nb\nrecorded: NOW\n");
   });
 
   test("into an empty file, writes the section with no leading blank line", () => {
     seed("S3.md", "");
     write({ operation: "append", file: "S3.md", heading: "h", body: "b" });
-    assert.equal(read("S3.md"), "## h\n\nb\n");
+    assert.equal(read("S3.md"), "## h\n\nb\nrecorded: NOW\n");
   });
 });
 
@@ -164,17 +164,6 @@ describe("file names", () => {
 });
 
 describe("package files", () => {
-  test("create accepts a plain .package.yaml name", () => {
-    write({ operation: "create", file: "T12.package.yaml", body: "id: T12" });
-    assert.equal(read("T12.package.yaml"), "id: T12\n");
-  });
-
-  test("create refuses an existing package file", () => {
-    seed("T12.package.yaml", "id: T12\n");
-    refused(() => write({ operation: "create", file: "T12.package.yaml", body: "id: T13" }));
-    assert.equal(read("T12.package.yaml"), "id: T12\n");
-  });
-
   for (const file of ["../x.package.yaml", "sub/x.package.yaml", ".x.package.yaml", "x..package.yaml", "a\nb.package.yaml", "x.yaml"]) {
     test(`refuses ${JSON.stringify(file)}`, () => {
       const before = snapshot();
@@ -183,12 +172,14 @@ describe("package files", () => {
     });
   }
 
-  test("append to a package file is refused and says it is written once", () => {
+  test("orch_open writes them, and the refusal says so", () => {
     seed("T12.package.yaml", "id: T12\n");
-    assert.throws(
-      () => write({ operation: "append", file: "T12.package.yaml", heading: "h", body: "b" }),
-      (error) => error.name === "LedgerRefusal" && /written once/.test(error.message) && /new package id/.test(error.message),
-    );
+    for (const operation of ["create", "append"]) {
+      assert.throws(
+        () => write({ operation, file: "T12.package.yaml", heading: "h", body: "b" }),
+        (error) => error.name === "LedgerRefusal" && /orch_open/.test(error.message) && /replaces/.test(error.message),
+      );
+    }
     assert.equal(read("T12.package.yaml"), "id: T12\n");
   });
 });
@@ -248,7 +239,7 @@ describe("supersedes", () => {
     write({ operation: "append", file: "T11.md", heading: "Accepted (corrected)", supersedes: "Accepted", body: "P1 accepted on Tuesday" });
     const now = read("T11.md");
     assert.ok(now.startsWith(old), "existing content changed");
-    assert.ok(now.endsWith("## Accepted (corrected)\n\nSupersedes: Accepted\n\nP1 accepted on Tuesday\n"), now);
+    assert.ok(now.endsWith("## Accepted (corrected)\n\nSupersedes: Accepted\n\nP1 accepted on Tuesday\nrecorded: NOW\n"), now);
   });
 
   test("refuses to supersede a section the file does not have, and writes nothing", () => {
@@ -333,112 +324,5 @@ describe("fix loop", () => {
 
   test("closing states are free when there is no fix cycle", () => {
     append("ACCEPTED");
-  });
-});
-
-describe("package files are checked when created", () => {
-  const PACKAGE = `id: T1
-objective: "do the thing"
-risk: LOW
-base: main
-branch: pkg/T1
-owned_paths: [src/a.py]
-specs_none: "no spec section"
-contract:
-  - {id: C1, claim: "a works", evidence: "make test"}
-checks: ["true"]
-report: .planning/ledger/T1-report.md
-`;
-
-  function installChecker() {
-    const dir = join(root, ".planning", "orch", "roles");
-    mkdirSync(dir, { recursive: true });
-    copyFileSync(join(import.meta.dirname, "..", "..", "framework", "helpers", "package_file.py"), join(dir, "package_file.py"));
-  }
-
-  const create = (body, file = "T1.package.yaml") => ledgerUpdate({ cwd: root, operation: "create", file, body });
-
-  test("a valid package is written", () => {
-    installChecker();
-    create(PACKAGE);
-    assert.equal(readFileSync(join(ledger, "T1.package.yaml"), "utf8"), PACKAGE);
-  });
-
-  test("a package without report and with hyphenated contract ids is refused, naming each problem", () => {
-    installChecker();
-    const bad = PACKAGE.replace("report: .planning/ledger/T1-report.md\n", "").replace("id: C1", "id: C-1");
-    const before = snapshot();
-    assert.throws(() => create(bad), (e) => /not a valid package file/.test(e.message) && /report/.test(e.message) && /C-1/.test(e.message));
-    assert.deepEqual(snapshot(), before);
-  });
-
-  test("a base that is no local branch is refused, and the same id can be used again", () => {
-    installChecker();
-    execFileSync("git", ["init", "-q", "-b", "main", root]);
-    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "a"]);
-    const sha = execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-    assert.throws(() => create(PACKAGE.replace("base: main", `base: ${sha}`)), /base must be a local branch, such as main/);
-    create(PACKAGE);
-    assert.equal(readFileSync(join(ledger, "T1.package.yaml"), "utf8"), PACKAGE);
-  });
-
-  test("a checker from an older install, which takes only a path, still works", () => {
-    installChecker();
-    const old = 'import sys\nsys.exit(0 if len(sys.argv) == 2 else 2)\n';
-    writeFileSync(join(root, ".planning", "orch", "roles", "package_file.py"), old);
-    create(PACKAGE);
-    assert.equal(readFileSync(join(ledger, "T1.package.yaml"), "utf8"), PACKAGE);
-  });
-
-  test("an id that does not match the file name is refused", () => {
-    installChecker();
-    assert.throws(() => create(PACKAGE, "T2.package.yaml"), /does not match the file name/);
-  });
-
-  test("without the checker the body is written as before", () => {
-    create("anything: goes\n");
-    assert.equal(readFileSync(join(ledger, "T1.package.yaml"), "utf8"), "anything: goes\n");
-  });
-
-  test("markdown files are never checked", () => {
-    installChecker();
-    ledgerUpdate({ cwd: root, operation: "create", file: "T1.md", body: "# T1\n" });
-  });
-});
-
-describe("a created package announces its route", () => {
-  const PACKAGE = `id: T1
-objective: "do the thing"
-risk: LOW
-base: main
-branch: pkg/T1
-owned_paths: [src/a.py]
-specs_none: "no spec section"
-contract:
-  - {id: C1, claim: "a works", evidence: "make test"}
-checks: ["true"]
-report: .planning/ledger/T1-report.md
-`;
-
-  function install(size) {
-    const roles = join(root, ".planning", "orch", "roles");
-    mkdirSync(roles, { recursive: true });
-    const helpers = join(import.meta.dirname, "..", "..", "framework", "helpers");
-    for (const f of ["package_file.py", "choose_route.py", "checks_record.py"]) copyFileSync(join(helpers, f), join(roles, f));
-    writeFileSync(join(roles, "models.yaml"), `implementation:\n  size: ${size}\n`);
-  }
-  const create = () => ledgerUpdate({ cwd: root, operation: "create", file: "T1.package.yaml", body: PACKAGE });
-
-  test("LOW work is announced as low-risk whatever the model size", () => {
-    for (const size of ["small", "large"]) {
-      rmSync(join(root, ".planning"), { recursive: true, force: true });
-      install(size);
-      assert.equal(create().route, "low-risk (risk tier LOW)");
-    }
-  });
-
-  test("no routing file, no announcement; markdown files never announce", () => {
-    assert.equal(create().route, undefined);
-    assert.equal(ledgerUpdate({ cwd: root, operation: "create", file: "T1.md", body: "# T1\n" }).route, undefined);
   });
 });

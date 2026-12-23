@@ -14,7 +14,8 @@ specs: non-empty list of "<path>.md" or "<path>.md#<heading>" (repo-relative).
 specs_none: a reason string, when the package implements no spec section.
 Optional: route (low-risk|medium-risk|high-risk, ROUTES lowest first; choose_route
 may only be raised by it), plan (path of the Planner's plan report, when the package
-is one of several from that plan), worktree, protected_paths, executor, skills (narrows the executor
+is one of several from that plan), replaces (id of the package this one corrects, which is then
+closed), worktree, protected_paths, executor, skills (narrows the executor
 card's skill list; build_brief refuses others), tests_may_change
 (list of globs, owns semantics: test files exempt from the tests-kept check).
 A contract item may also carry regression_test: a shell command that must fail
@@ -32,6 +33,7 @@ where "*" and "?" never cross "/".
 spec_refs(pkg): list of (path, heading or None) from specs; [] for specs_none.
 """
 
+import glob
 import os
 import re
 import subprocess
@@ -46,7 +48,7 @@ RISKS = ("LOW", "MEDIUM", "HIGH")
 ROUTES = ("low-risk", "medium-risk", "high-risk")
 REQUIRED = ("id", "objective", "risk", "base", "branch", "owned_paths", "contract", "checks", "report")
 SPEC_KEYS = ("specs", "specs_none")
-OPTIONAL = ("route", "plan", "worktree", "protected_paths", "executor", "skills", "tests_may_change", "refactor")
+OPTIONAL = ("route", "plan", "replaces", "worktree", "protected_paths", "executor", "skills", "tests_may_change", "refactor")
 REFACTOR_KEYS = ("metric", "measure", "direction", "golden")
 DIRECTIONS = ("lower", "higher")
 SUFFIX = ".package.yaml"
@@ -123,7 +125,11 @@ def load(path):
         raise PackageError([f"invalid YAML in {path}: {str(exc).splitlines()[0]}"])
     if not isinstance(data, dict):
         raise PackageError(["package file must be a mapping of fields"])
+    return check(data, path)
 
+
+def check(data, path):
+    """The fields, if they make a valid package file at `path`; else PackageError with every problem."""
     probs = []
     for key in data:
         if key not in REQUIRED and key not in OPTIONAL and key not in SPEC_KEYS:
@@ -150,7 +156,7 @@ def load(path):
         probs.append(f"risk must be one of {'|'.join(RISKS)}, got {data['risk']!r}")
     if _str(data.get("branch")) and data.get("branch") == data.get("base"):
         probs.append("branch must differ from base")
-    for key in ("plan", "worktree", "executor"):
+    for key in ("plan", "replaces", "worktree", "executor"):
         if key in data and not _str(data[key]):
             probs.append(f"{key} must be a non-empty string")
     if "route" in data and data["route"] not in ROUTES:
@@ -204,6 +210,20 @@ def base_problem(repo, base):
     if git("rev-parse", "--git-dir") != 0 or git("rev-parse", "--verify", "-q", f"refs/heads/{base}") == 0:
         return None
     return f"base must be a local branch, such as main; there is no branch {base}"
+
+
+def replaced_by(repo, pkg_id):
+    """The id of the package that says it replaces pkg_id, or None. Read from the package files,
+    so there is no second record that could disagree."""
+    for path in sorted(glob.glob(os.path.join(repo, ".planning", "ledger", "*" + SUFFIX))):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = yaml.safe_load(fh)
+        except (OSError, yaml.YAMLError):
+            continue
+        if isinstance(data, dict) and data.get("replaces") == pkg_id:
+            return os.path.basename(path)[: -len(SUFFIX)]
+    return None
 
 
 def find(repo, pkg_id):

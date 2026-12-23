@@ -4,7 +4,8 @@
     merge_package.py <repo> <ID> [--dry-run | --status]
 
 --status changes nothing: it prints what steps 2 and 3 below would read, as one JSON object
-(state, authorized, scope, head, missing, merged, review, route, reason, report), for orch_run.
+(state, authorized, scope, head, missing, merged, review, route, reason, report, replaced_by),
+for orch_run.
 `missing` is the check the gate still refuses on (handoff, route, review or null); `merged` is
 the commit of an earlier merge of the branch head, or null.
 
@@ -147,6 +148,7 @@ def status(repo, pkg):
         "route": route,
         "reason": reason,
         "report": pkg["report"],
+        "replaced_by": package_file.replaced_by(repo, pkg["id"]),
     }
 
 
@@ -202,6 +204,9 @@ def main(argv):
         return 0
     if state not in MERGEABLE:
         fail(3, f"not authorized: ledger state is {state or 'unknown'}, need ACCEPTED or AWAITING_INTEGRATION")
+    newer = package_file.replaced_by(repo, pkg_id)
+    if newer:
+        fail(3, f"{pkg_id} was replaced by {newer}")
     if not authorized:
         fail(3, f"not authorized: no '## Merge authorized' section with '{scope}'")
 

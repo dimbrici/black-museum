@@ -1,7 +1,7 @@
 # `orch-dispatch.ts` — Orchestrator dispatch tools
 
-One extension, seven tools (`orch_run`, `orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`,
-`orch_check_gates`, `orch_check_spec_refs`), for starting a worker on the model
+One extension, seven tools (`orch_open`, `orch_run`, `orch_dispatch`, `orch_status`, `orch_stop`,
+`orch_sweep`, `orch_check_spec_refs`), for starting a worker on the model
 and skills its **role** is assigned, watching it, retiring it, keeping the workspace clean, and
 checking, reviewing and merging a package.
 
@@ -11,6 +11,8 @@ Files that make up this extension:
 graph TD
   E["orch-dispatch.ts<br/><i>the seven tools + the guards</i>"]
   E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
+  E --> OP["lib/open-package.ts<br/><i>orch_open: judgments -> open package</i>"]
+  OP --> LA
   E --> RP["lib/run-package.ts<br/><i>orch_run: carries out the open step</i>"]
   RP --> NS["lib/next-step.ts<br/>record -> the one open step"]
   RP --> LA["lib/lanes.ts<br/>worker names + what became of them"]
@@ -411,15 +413,35 @@ leaving labelled human layout panes untouched:
 3. **Untracked worktree files:** lists untracked files (such as stranded evidence reports) in linked worktrees so the Orchestrator can collect them explicitly before disposal; never deletes them.
 4. **Prunable worktrees:** runs `git worktree prune` when linked worktree directories are already gone.
 
-## Tool 5 — `orch_run`
+## Tool 5 — `orch_open`
+
+> Open a package from judgments; code fills in the facts (`open_package.py`).
+
+| Who | Fields |
+| --- | --- |
+| The Orchestrator gives | `objective`, `risk`, `owned_paths`, `contract` (`claim`, `evidence`, `regression_test` for a bug fix), `specs` or `specs_none` |
+| when needed | `checks`, `refactor`, `tests_may_change`, `protected_paths`, `route`, `plan`, `skills`, `id`, `replaces` |
+| Code fills in | `id` (next free `T<n>`), claim ids, `base` (the branch checked out in the main tree), `branch` (`pkg/<id>`), `report`, `checks` (those of the package merged last), and the `READY` ledger section with route, commit and time |
+
+Before it writes anything it tries the commands in an export of the base. A check that cannot run at all is
+refused, and for a refactor so is any command that fails, since old and new could not be compared. A check that
+only fails today is told in the answer.
+
+`replaces: <id>` corrects an open package. The other fields are copied, the new branch starts from the old
+one's work, the old file stays as it is, and the old package is closed: `orch_run` and the merge refuse it.
+Whether a package was replaced is read from the package files (`replaces`), so there is no second record.
+
+## Tool 6 — `orch_run`
 
 > Take a package from its package file to the merge, one call per stop.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
-| `id` | — | Package id; reads `.planning/ledger/<id>.package.yaml`, which the Orchestrator creates once with `ledger_update`. |
+| `id` | — | Package id; reads `.planning/ledger/<id>.package.yaml`, which `orch_open` or a Planner wrote. |
 | `mergeApproval` | none | The human's own words that approve this merge. They are recorded in the ledger at once, so they can be given early. |
 | `message` | none | For the package's worker that asked something or stopped: the answer or instruction. |
+| `self` | none | `true`: the Orchestrator does this low-risk work itself. `false`: hand work it started to a worker. |
+| `shown` | none | Hands in the Orchestrator's own work: how each contract id and spec reference was shown, and an open `doubt`. |
 
 ```mermaid
 flowchart LR
@@ -443,6 +465,7 @@ nothing that is done, so it is also how a new session picks a package up.
 | --- | --- |
 | `started` | A worker was started. Wait for its report. |
 | `waiting` | A worker is still open. Nothing was changed, except that a given `message` was passed on. |
+| `own_work` | The Orchestrator does the work; the text names the folder, or says what to put right before handing in again. |
 | `question` | A worker asks something. Answer with `message`. |
 | `handoff_returned` | The handoff check failed and went back to the executor. |
 | `handoff_failed` | It failed and cannot go back: the executor is gone, or it already went back twice. |
@@ -456,7 +479,15 @@ nothing that is done, so it is also how a new session picks a package up.
 **The record.** The ledger holds the states, the fix cycles (`commit:` and `findings:` lines) and the approval.
 `<id>.checks.json` holds what the checks said, and at which commit. `<id>.lanes.json` holds the last worker of
 each kind: read-back, implementation, review. All sit in `.planning/ledger/`, and the guard refuses hand edits
-of the two JSON files. A worker's result counts only when it is newer than its start or its last message.
+of them. A worker's result counts only when it is newer than its start or its last message.
+
+**Own work** (`own_work.py`) takes the same path as a worker's. `self: true` prepares the same worktree and
+branch and records the Orchestrator as the implementation in `<id>.lanes.json`, with the folder. While that
+entry is open, the guard allows edits in that folder and nowhere else. `shown` commits the work as one commit,
+made anew on every hand-in so nothing a check refused stays in the history, and writes the report and the
+result file. The handoff check then runs with `--own`, which adds the package's `checks`. They run in a
+`git archive` export, so checks that need untracked or ignored files (installed dependencies, build output)
+must set them up themselves. On a merge conflict the base is merged into the folder, markers included.
 
 **Workers** are named `<id>_executor`, `<id>_review`, `<id>_readback`, with a number from the second one on. A review goes to
 `<report>-review<n>.md`. A worker that vanished without a result is replaced.
@@ -483,17 +514,7 @@ The rules stay in the helpers installed beside `start-agent.sh`:
   `.planning/` never count as a dirty tree. Preparing an Executor's worktree also adds
   `__pycache__/` to the repo's `info/exclude`, so Python's cache folders do not either.
 
-## Tools 6 and 7 — `orch_check_gates` and `orch_check_spec_refs`
-
-`orch_check_gates` takes the package `id` and is the correctness floor for the fast track: it
-checks what is staged in the main tree against `HEAD` with the same list (as shipped: the battery passes
-in the staged tree, no test weakened, each `regression_test` fails on `HEAD` and passes staged,
-only owned paths, no secret) and records the result in `.planning/ledger/fast-track.checks.json`.
-The guard allows the Orchestrator's `git commit` on the fast track only after a pass for exactly
-the staged tree. CRAP and duplication are noted, not gated, unless the list says otherwise. It refuses a package
-that is not on the low-risk route, and a refactor package must also pass its baseline check. The
-battery runs in a `git archive` export of the staged tree, so a battery that needs untracked or
-ignored files (installed dependencies, build output) must set them up itself.
+## Tool 7 — `orch_check_spec_refs`
 
 `orch_check_spec_refs` takes no package id. It runs `check_spec_refs.py` over `.planning/specs` and
 lists every cited file path and symbol that no longer exists, then writes the same result as a
