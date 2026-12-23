@@ -32,7 +32,7 @@ for t in "$root"/*/; do
       [ -f "$f" ] || continue
       v=$(mktemp -d); cp -r "$w/." "$v/"
       if ! (cd "$v" && patch -p1 -s -F0 < "$f" >/dev/null 2>&1); then echo "BAD  $n $(basename "$f") does not apply"; bad=1
-      elif (cd "$v" && tmo 120 python3 -m pytest -q -p no:cacheprovider _hidden $([ -d _edge ] && echo _edge) >/dev/null 2>&1); then echo "BAD  $n $(basename "$f") is not caught"; bad=1; fi
+      elif (cd "$v" && suites=(_hidden) && if [ -d _edge ]; then suites+=(_edge); fi && tmo 120 python3 -m pytest -q -p no:cacheprovider "${suites[@]}" >/dev/null 2>&1); then echo "BAD  $n $(basename "$f") is not caught"; bad=1; fi
       rm -rf "$v"
     done
   fi
