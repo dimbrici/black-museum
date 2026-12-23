@@ -1,0 +1,124 @@
+Change: coupons, half-even rounding helpers, tax on the discounted subtotal and flat shipping.
+--- a/cart/models.py
++++ b/cart/models.py
+@@ -18,6 +18,7 @@
+         if type(tax_bps) is not int or not 0 <= tax_bps <= 10000:
+             raise ValueError("tax_bps must be an int between 0 and 10000")
+         self.tax_bps = tax_bps
++        self.coupon = None
+         self._lines = {}
+ 
+     def add_item(self, sku, unit_cents, quantity=1):
+@@ -26,7 +27,7 @@
+             raise ValueError("sku must not be empty")
+         if type(unit_cents) is not int or unit_cents < 0:
+             raise ValueError("unit price must be a non-negative int of cents")
+-        if type(quantity) is not int or quantity < 1:
++        if type(quantity) is not int or quantity == 0:
+             raise ValueError("quantity must be a positive integer")
+         old = self._lines.get(sku)
+         if old is not None and old.unit_cents != unit_cents:
+@@ -37,6 +38,15 @@
+     def remove_item(self, sku):
+         self._lines.pop(sku.strip().upper(), None)
+ 
++    def apply_coupon(self, kind, value):
++        if kind not in ("percent", "fixed"):
++            raise ValueError("unknown coupon kind")
++        if type(value) is not int or value < 0:
++            raise ValueError("coupon value must be a non-negative int")
++        if kind == "percent" and value > 10000:
++            raise ValueError("percent coupon is in basis points, at most 10000")
++        self.coupon = (kind, value)
++
+     def lines(self):
+         return sorted(self._lines.values(), key=lambda line: line.sku)
+ 
+--- a/cart/pricing.py
++++ b/cart/pricing.py
+@@ -1,15 +1,50 @@
+ """Price a cart: coupon, tax, shipping, receipt."""
++from .rounding import div_half_even, div_half_up
+ 
++FREE_SHIPPING_CENTS = 5000
++SHIPPING_CENTS = 599
+ 
+-def tax_cents(subtotal, bps):
+-    return subtotal * bps // 10000
+ 
++def discount_cents(subtotal, coupon):
++    """Discount for a subtotal, never more than the subtotal."""
++    if coupon is None:
++        return 0
++    kind, value = coupon
++    if kind == "percent":
++        whole, rest = divmod(subtotal * value, 10000)
++        raw = whole + (1 if rest > 5000 or (rest == 5000 and whole & 1) else 0)
++    else:
++        raw = value
++    return min(raw, subtotal)
+ 
++
++def discounted_subtotal(subtotal, discount):
++    # discount is already capped, the clamp keeps callers with a raw
++    # discount from going below zero
++    return max(0, subtotal - discount)
++
++
++def tax_cents(taxable, bps):
++    """Tax on the whole discounted subtotal, rounded to whole cents."""
++    return div_half_up(taxable * bps, 10000)
++
++
+ def quote(cart):
+     """All amounts for the cart, in cents."""
+     subtotal = cart.subtotal_cents()
+-    tax = tax_cents(subtotal, cart.tax_bps)
+-    return {"subtotal": subtotal, "tax": tax, "total": subtotal + tax}
++    discount = discount_cents(subtotal, cart.coupon)
++    taxable = discounted_subtotal(subtotal, discount)
++    tax = tax_cents(taxable, cart.tax_bps)
++    # flat shipping, free for big carts, none for an empty cart; not taxed
++    shipping = 0 if subtotal == 0 or subtotal >= FREE_SHIPPING_CENTS else SHIPPING_CENTS
++    return {
++        "subtotal": subtotal,
++        "discount": discount,
++        "taxable": taxable,
++        "tax": tax,
++        "shipping": shipping,
++        "total": taxable + tax + shipping,
++    }
+ 
+ 
+ def format_cents(cents):
+@@ -28,6 +63,9 @@
+             f" = {format_cents(line.subtotal_cents)}"
+         )
+     out.append("subtotal " + format_cents(q["subtotal"]))
++    if q["discount"]:
++        out.append("discount -" + format_cents(q["discount"]))
+     out.append("tax " + format_cents(q["tax"]))
++    out.append("shipping " + format_cents(q["shipping"]))
+     out.append("total " + format_cents(q["total"]))
+     return "\n".join(out)
+--- /dev/null
++++ b/cart/rounding.py
+@@ -0,0 +1,18 @@
++"""Integer rounding helpers. Everything here works on ints only."""
++
++
++def div_half_even(numerator, denominator):
++    """numerator / denominator rounded to the nearest int, ties to even.
++
++    Both arguments must be ints, numerator >= 0, denominator > 0.
++    """
++    quotient, remainder = divmod(numerator, denominator)
++    twice = remainder * 2
++    if twice > denominator or (twice == denominator and quotient % 2 == 1):
++        quotient += 1
++    return quotient
++
++
++def div_half_up(numerator, denominator):
++    """numerator / denominator rounded to the nearest int, ties upwards."""
++    return (numerator * 2 + denominator) // (denominator * 2)

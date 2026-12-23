@@ -1,0 +1,6 @@
+2026-03-04T09:12:00Z consumer.json batch_size 100 -> 250 (throughput, ticket OPS-2291)
+2026-03-04T09:40:00Z auth.json token_ttl_s 600 -> 300 (security review, ticket SEC-118)
+2026-03-04T10:02:00Z auth.json signing_key_id "k1" -> "k2" (scheduled key rotation)
+2026-03-04T10:15:00Z catalog.json db.pool_size 20 -> 12 (cost, ticket OPS-2304)
+2026-03-04T10:21:00Z consumer.json timeout_ms 5000 -> 3000 (tighten tail latency)
+2026-03-04T10:30:00Z catalog.json auth.accepted_audience "catalog-api" -> "catalog-api-v2" (prepare v2 rollout)

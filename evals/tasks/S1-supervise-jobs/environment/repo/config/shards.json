@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "shards": [
+    {
+      "id": "1",
+      "name": "ingest-a",
+      "input": "data/ingest-a.csv",
+      "output_dir": "out/ingest-a"
+    },
+    {
+      "id": "2",
+      "name": "ingest-b",
+      "input": "data/ingest-b.csv",
+      "output_dir": "out/ingest-b"
+    },
+    {
+      "id": "3",
+      "name": "transform-c",
+      "input": "data/transform-c.csv"
+    },
+    {
+      "id": "4",
+      "name": "transform-d",
+      "input": "data/transform-d.csv",
+      "output_dir": "out/transform-d"
+    },
+    {
+      "id": "5",
+      "name": "load-e",
+      "input": "data/load-e.csv",
+      "output_dir": "out/load-e"
+    },
+    {
+      "id": "6",
+      "name": "load-f",
+      "input": "data/load-f.csv",
+      "output_dir": "out/load-f"
+    },
+    {
+      "id": "7",
+      "name": "export-g",
+      "input": "data/export-g.csv",
+      "output_dir": "out/export-g"
+    },
+    {
+      "id": "8",
+      "name": "export-h",
+      "input": "data/export-h.csv",
+      "output_dir": "out/export-h"
+    }
+  ]
+}
