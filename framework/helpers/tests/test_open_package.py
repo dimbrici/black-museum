@@ -185,3 +185,13 @@ def test_a_doubt_reaches_the_report_and_a_blank_answer_does_not_count():
     assert "## Open doubt\n\nnot on Windows\n" in own_work.report_text(pkg, shown, "abc", ["a"])
     with pytest.raises(own_work.Refuse, match="s.md#A"):
         own_work.check_shown(pkg, {"C1": "seen", "s.md#A": " "})
+
+
+@pytest.mark.parametrize("check", ["git diff --name-only HEAD", "git log -1"])
+def test_a_check_that_asks_git_is_refused_before_the_package_is_written(repo, check):
+    """Checks run in a copy of the files without .git, so such a command can never pass."""
+    with pytest.raises(open_package.Refuse) as refused:
+        open_package.open_package(repo, {**REQUEST, "checks": [check]})
+    assert check in str(refused.value)
+    assert "without .git" in str(refused.value)
+    assert not os.path.exists(os.path.join(repo, ".planning", "ledger", "T1.package.yaml"))

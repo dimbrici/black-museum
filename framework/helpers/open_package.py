@@ -22,9 +22,9 @@ in its worktree committed first. The old file is not touched. A package that ano
 replaces is closed (package_file.replaced_by).
 
 The commands are tried in an export of the base before anything is written, so a command that
-can never work costs no work. Refused: a check that cannot run at all, and for a refactor any
-command that fails, since the old and the new code could not be compared. A check that merely
-fails today is told in `notes`.
+can never work costs no work. Refused: a check that cannot run at all (the export has no .git, so
+this includes a failing git command), and for a refactor any command that fails, since the old and
+the new code could not be compared. A check that merely fails today is told in `notes`.
 
 Prints {"id", "branch", "base", "commit", "report", "route", "reason", "checks", "checks_from",
 "replaces", "changed", "notes"} (exit 0). Any problem: "open_package: <problem>" lines on stderr,
@@ -57,6 +57,8 @@ JUDGMENTS = ("objective", "risk", "route", "owned_paths", "protected_paths", "te
 CALL_FIELDS = ("id", "replaces", "report_dir")
 NUMBERED = re.compile(r"^T(\d+)")
 CANNOT_RUN = (126, 127)
+# git's own exit codes when it is run where there is no repository.
+NO_REPOSITORY = (128, 129)
 # Says more than package_file can: where the field could have come from.
 NO_CHECKS = ("missing required field: checks (name the commands that must pass on the result, such as the test command; "
              f"{change_checks.LIST_RELATIVE} lists no `commands`, and no package was merged yet to take them from)")
@@ -184,13 +186,16 @@ def compose(repo, request):
 
 
 def failure(tree, cmd):
-    """(how the command failed in `tree`, in one line, or None when it passed; its exit code)."""
+    """(how the command failed in `tree`, in one line, or None when it passed; whether it can never work)."""
     code, _, err = check_baseline.run_full(cmd, tree)
     if code == 0:
-        return None, 0
+        return None, False
     lines = [l for l in err.decode("utf-8", "replace").splitlines() if l.strip()]
     said = f": {lines[-1].strip()}" if lines else ""
-    return f"`{cmd}` {check_baseline.exit_text(code)}{said}", code
+    no_git = code in NO_REPOSITORY and b"not a git repository" in err.lower()
+    if no_git:
+        said = ": git finds no repository, because checks run in a copy of the files without .git"
+    return f"`{cmd}` {check_baseline.exit_text(code)}{said}", no_git or code in CANNOT_RUN
 
 
 def try_on_base(repo, pkg):
@@ -202,8 +207,8 @@ def try_on_base(repo, pkg):
         refactor = pkg.get("refactor")
         problems, notes = [], []
         for cmd in pkg["checks"]:
-            why, code = failure(tree, cmd)
-            if why and (refactor or code in CANNOT_RUN):
+            why, never_works = failure(tree, cmd)
+            if why and (refactor or never_works):
                 problems.append(f"checks: on {pkg['base']}, {why}")
             elif why:
                 notes.append(f"fails on {pkg['base']} today: {cmd}")
