@@ -59,9 +59,7 @@ const EXPECTED_INSTALL = [
   `${ORCH}/roles/resolve_skills.py`,
   `${ORCH}/roles/review_snapshot.py`,
   `${ORCH}/roles/routing_lookup.py`,
-  `${ORCH}/roles/start-agent.sh`,
   `${ORCH}/relay-lib.sh`,
-  `${ORCH}/relay-template.sh`,
   `${ORCH}/skills/brainstorming/SKILL.md`,
   `${ORCH}/skills/make-plan/SKILL.md`,
   `${ORCH}/skills/make-plan/templates/task.md`,
@@ -97,8 +95,6 @@ test('install: writes exactly the owned content table, byte for byte, with the e
       assert.equal(fs.readFileSync(path.join(home, rel as string), 'utf8'), fixture.content, `${source} content`);
     }
 
-    const startAgent = fs.statSync(path.join(home, ORCH, 'roles/start-agent.sh'));
-    assert.notEqual(startAgent.mode & 0o111, 0, 'start-agent.sh stays executable');
     for (const rel of installed) {
       if (!rel.endsWith('.sh')) continue;
       assert.notEqual(fs.statSync(path.join(home, rel)).mode & 0o111, 0, `${rel} is executable`);
@@ -403,7 +399,7 @@ test('apply: the protected-path guard refuses a hand-made plan before any write'
     };
     const homeBefore = hashTree(home);
     assert.throws(
-      () => apply(plan, payload, { home, project, identity: 'current-ref' }),
+      () => apply(plan, payload, { home, project }),
       (error: unknown) => error instanceof BmError && error.kind === 'guard',
     );
     assert.deepEqual(diffHashes(homeBefore, hashTree(home)), [], 'the guard fires before the first write');
@@ -429,7 +425,7 @@ test('apply: a blocked plan is refused rather than partially executed', () => {
       exitCode: 5,
     };
     assert.throws(
-      () => apply(plan, payload, { home, project, identity: 'current-ref' }),
+      () => apply(plan, payload, { home, project }),
       (error: unknown) => error instanceof BmError && error.kind === 'apply',
     );
     assert.equal(fs.existsSync(path.join(home, FRAMEWORK_HOME)), false);
@@ -439,11 +435,6 @@ test('apply: a blocked plan is refused rather than partially executed', () => {
 });
 
 void PRODUCED_FILES;
-
-// The record is the only thing `check --identity recorded` can compare against, so
-// an install that leaves the tree healthy must leave a usable record behind, even
-// when it wrote no file: otherwise its own check fails on the home it just blessed.
-
 
 test('install: a foreign path in any owned root blocks the run and deletes nothing', () => {
   const root = tempDir('apply-foreign-any-root');

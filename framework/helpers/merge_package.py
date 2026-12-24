@@ -24,7 +24,7 @@ Run in the main tree. Steps, stopping at the first failure:
   8. run the checks again; a check that passed before and fails now: abort
   9. commit "merge(<ID>): <branch> into <base>"
 
-A merge that is stopped (SIGTERM, SIGINT) stops its running check, undoes the merge and
+A merge that is stopped (SIGTERM, SIGINT, or SIGHUP from a closed terminal) stops its running check, undoes the merge and
 exits 3. One that is killed cannot undo anything, so the next merge does it first; if
 something else changed in the tree since, it refuses instead.
 
@@ -111,19 +111,13 @@ def ledger_state_and_auth(repo, pkg):
     return state, authorized, scope
 
 
-def route_of(repo, pkg):
-    models = os.path.join(repo, ".planning", "orch", "roles", "models.yaml")
-    choose_route.load_models(models)
-    return choose_route.current(repo, pkg)
-
-
 def missing_check(repo, pkg, head):
     """The first check the merge still lacks at `head`, as (kind, why), else (None, None)."""
     if not checks_record.current(repo, pkg["id"], "handoff", head):
         return "handoff", (f"no handoff check recorded at {pkg['branch']} head {head[:7]}: "
                            "run orch_run, which runs it (a later commit makes the record stale)")
     try:
-        route, reason = route_of(repo, pkg)
+        route, reason = choose_route.current(repo, pkg)
     except choose_route.RouteError as exc:
         return "route", f"cannot tell the route, so cannot tell whether a review is needed: {exc}"
     if route != "low-risk":
@@ -151,7 +145,7 @@ def status(repo, pkg):
     head = checks_record.branch_head(repo, pkg["branch"])
     review = checks_record.current(repo, pkg["id"], "review", head) if head else None
     try:
-        route, reason = route_of(repo, pkg)
+        route, reason = choose_route.current(repo, pkg)
     except choose_route.RouteError as exc:
         route, reason = None, str(exc)
     return {
@@ -197,7 +191,7 @@ class Checks:
     def __init__(self):
         self.stopped = False
         self._running = None
-        for sig in (signal.SIGTERM, signal.SIGINT):
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(sig, self._stop)
 
     def _stop(self, *_):

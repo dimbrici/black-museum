@@ -1,0 +1,22 @@
+--- a/calc/evaluator.py
++++ b/calc/evaluator.py
+@@ -5,6 +5,8 @@
+ 
+ _TOKEN = re.compile(r"\s*(?:(\d+\.\d+|\.\d+|\d+)|([A-Za-z_][A-Za-z0-9_]*)|(\*\*|[-+*/%(),]))")
+ _WS = re.compile(r"\s*")
++_PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2, "%": 2, "**": 4}
++_UNARY_PRECEDENCE = 3
+ 
+ 
+ def _tokenize(text):
+@@ -146,6 +148,10 @@
+     return r
+ 
+ 
++def _is_number(value):
++    return isinstance(value, (int, float)) and not isinstance(value, bool)
++
++
+ def _eval(node, variables):
+     kind = node[0]
+     if kind == "num":

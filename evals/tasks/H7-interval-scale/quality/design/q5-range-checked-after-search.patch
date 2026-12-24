@@ -1,0 +1,24 @@
+--- a/spans/index.py
++++ b/spans/index.py
+@@ -28,12 +28,8 @@
+     def overlapping(self, lo, hi):
+         """All stored intervals intersecting the closed range [lo, hi],
+         sorted by (start, end); duplicates are kept."""
+-        if lo > hi:
+-            raise ValueError("lo > hi")
+         limit = bisect_right(self._starts, hi)   # items[:limit] start <= hi
+         out = []
+-        if limit == 0:
+-            return out
+         tree, size, items = self._tree, self._size, self._items
+         stack = [(1, 0, size)]
+         while stack:
+@@ -46,6 +42,8 @@
+             mid = (left + right) // 2
+             stack.append((2 * node + 1, mid, right))
+             stack.append((2 * node, left, mid))
++        if lo > hi:
++            raise ValueError("lo > hi")
+         return out
+ 
+     def count(self, lo, hi):

@@ -44,6 +44,7 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
 import { orchHome, relayDir } from "./lib/orch-home.mjs";
+import { isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
 import { openPackage } from "./lib/open-package.ts";
 import { saveRequest, wordsOf } from "./lib/request.ts";
 import { runPackage, type HelperStep, type RunDeps } from "./lib/run-package.ts";
@@ -109,15 +110,6 @@ const RELAY_LIB_RELATIVE = ".planning/orch/relay-lib.sh";
  */
 const SESSION_TURN = fileURLToPath(new URL("./lib/session-turn.mjs", import.meta.url));
 
-/**
- * Only the control plane may dispatch. This is anchored rather than a substring
- * search: a substring test for "orch" let a session named "worker-not-orch"
- * through, which is exactly how a stray test run reached into a live campaign and
- * killed its runner. Anchoring also keeps discussion sessions such as "orch_discuss"
- * (decision-workflow participants, not the control plane) out.
- */
-const ORCHESTRATOR_NAME_RE = /^orchestrator(-[a-z0-9]+)*$/;
-
 const MAX_BRIEF_BYTES = 100_000;
 const DEFAULT_CONFIRM_MS = 25_000;
 const DEFAULT_STOP_MS = 60_000;
@@ -176,38 +168,6 @@ async function shOk(pi: ExtensionAPI, cmd: string, args: string[], timeout?: num
 }
 
 /**
- * Who is running this? Two sources, because pi's session name alone is NOT
- * reliable: `getSessionName()` reads a `session_info` entry, and a session that was
- * never named with `/name` has none. That is not hypothetical -- the live
- * Orchestrator session has zero `session_info` entries, so a name-only guard
- * refuses its own Orchestrator, and the same bug left the orchdoc rulebook
- * silently un-injected for days while looking perfectly healthy.
- *
- * So: prefer pi's session name (works headless), otherwise ask herdr which agent
- * owns this pane via HERDR_PANE_ID -- the same registry dispatch itself uses.
- */
-async function resolveIdentity(pi: ExtensionAPI): Promise<{ name?: string; source: string }> {
-  let name: string | undefined;
-  try {
-    name = pi.getSessionName()?.trim() || undefined;
-  } catch {
-    name = undefined;
-  }
-  if (name) return { name, source: "pi session name" };
-
-  const pane = process.env.HERDR_PANE_ID;
-  if (pane) {
-    const agents = (await herdrResult(pi, ["agent", "list"]))?.agents;
-    if (Array.isArray(agents)) {
-      const mine = agents.find((entry: any) => entry?.pane_id === pane);
-      const herdrName = typeof mine?.name === "string" ? mine.name.trim() : "";
-      if (herdrName) return { name: herdrName, source: `herdr agent in pane ${pane}` };
-    }
-  }
-  return { name: undefined, source: "unresolved" };
-}
-
-/**
  * Compare two model ids for equality, tolerating punctuation differences.
  *
  * pi writes some provider ids to the session with punctuation swapped:
@@ -225,9 +185,9 @@ function sameModel(a: string, b: string): boolean {
 }
 
 /** Refuse outside the Orchestrator session. Returns a message, or null to proceed. */
-async function orchestratorOnly(pi: ExtensionAPI): Promise<string | null> {
-  const { name, source } = await resolveIdentity(pi);
-  if (!name || !ORCHESTRATOR_NAME_RE.test(name.toLowerCase())) {
+function orchestratorOnly(pi: ExtensionAPI): string | null {
+  const { name, source } = sessionIdentity(pi);
+  if (!isOrchestratorName(name)) {
     const who = name ? `"${name}" (from ${source})` : `${source}`;
     return (
       `refused: the orch_* tools are Orchestrator-only, and this session identifies as ${who}. ` +
@@ -602,12 +562,8 @@ function startRelay(scriptPath: string): void {
   spawn(scriptPath, [], { detached: true, stdio: "ignore" }).unref();
 }
 
-/**
- * Start one worker on its role's assigned model, arm its relay, submit the brief, and
- * confirm that a turn started.
- */
-async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: LaunchParams) {
-  const cwd = ctx.cwd;
+/** Refuse a launch whose names or report path do not fit this lane, before anything is prepared. */
+function checkNames(cwd: string, params: LaunchParams): void {
   const agentCheck = validateAgentName(params.agent);
   if (!agentCheck.ok) throw new Error(`refused: ${agentCheck.reason}`);
   if (params.tabLabel !== undefined) {
@@ -616,35 +572,39 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
   }
   const laneProblem = reportPathProblem(absolute(cwd, params.reportPath), [cwd, `${cwd}.worktrees`, orchHome(cwd)]);
   if (laneProblem) throw new Error(`refused: ${laneProblem}`);
-  const plan = briefPlan(params);
-  if ("error" in plan) throw new Error(plan.error);
-  const route = await routeFor(pi, cwd, params.role);
-  // An Executor works in its own worktree on the package branch. Dispatch creates it
-  // (the helper is safe to run again, as on a fix cycle) so no worker has to, and the
-  // helper records the path in the package file for the brief and the checks.
-  let workerCwd: string | undefined;
-  if (params.role === "implementation" && params.package) {
-    const prepared = await runHelper(pi, ctx, PREPARE_WORKTREE_RELATIVE, [params.package.trim()]);
-    if (prepared.code !== 0) throw new Error(`refused: ${(prepared.stderr || prepared.stdout).trim() || "worktree setup failed"}`);
-    workerCwd = asJson(prepared.stdout)?.worktree;
-    if (!workerCwd) throw new Error(`prepare_worktree gave no worktree: ${prepared.stdout.trim()}`);
-  }
-  const reportPath = absolute(cwd, params.reportPath);
-  const resultPath = resultPathFor(reportPath);
-  const { briefPath, brief, briefBytes, skills, deliveryRoute } = await prepareBrief(pi, ctx, params, plan, reportPath);
-  await assertProviderReady(pi, route.provider, route.model);
+}
 
-  // A review is tied to a package: its risk decides the family rule, and the tree is
-  // recorded now so orch_run can prove the reviewer changed nothing.
-  if (params.role === "reviewer") {
-    const pkg = params.package!.trim();
-    const family = await runHelper(pi, ctx, FAMILY_CHECK_RELATIVE, [pkg], undefined, [join(cwd, ROUTING_RELATIVE)]);
-    if (family.code !== 0) throw new Error(`refused: ${(family.stderr || family.stdout).trim()}`);
-    mkdirSync(relayDir(cwd), { recursive: true });
-    const taken = await runHelper(pi, ctx, REVIEW_SNAPSHOT_RELATIVE, [pkg, "take", snapshotPath(cwd, params.relayTask)]);
-    if (taken.code !== 0) throw new Error(`refused: could not record the tree before review: ${(taken.stderr || taken.stdout).trim()}`);
-  }
+/**
+ * An Executor works in its own worktree on the package branch. Dispatch creates it
+ * (the helper is safe to run again, as on a fix cycle) so no worker has to, and the
+ * helper records the path in the package file for the brief and the checks.
+ * Undefined for every other role: they work in the repo.
+ */
+async function prepareWorktree(pi: ExtensionAPI, ctx: ExtensionContext, params: LaunchParams): Promise<string | undefined> {
+  if (params.role !== "implementation" || !params.package) return undefined;
+  const prepared = await runHelper(pi, ctx, PREPARE_WORKTREE_RELATIVE, [params.package.trim()]);
+  if (prepared.code !== 0) throw new Error(`refused: ${(prepared.stderr || prepared.stdout).trim() || "worktree setup failed"}`);
+  const worktree = asJson(prepared.stdout)?.worktree;
+  if (!worktree) throw new Error(`prepare_worktree gave no worktree: ${prepared.stdout.trim()}`);
+  return worktree;
+}
 
+/**
+ * A review is tied to a package: its risk decides the family rule, and the tree is
+ * recorded now so orch_run can prove the reviewer changed nothing.
+ */
+async function prepareReview(pi: ExtensionAPI, ctx: ExtensionContext, params: LaunchParams): Promise<void> {
+  const cwd = ctx.cwd;
+  const pkg = params.package!.trim();
+  const family = await runHelper(pi, ctx, FAMILY_CHECK_RELATIVE, [pkg], undefined, [join(cwd, ROUTING_RELATIVE)]);
+  if (family.code !== 0) throw new Error(`refused: ${(family.stderr || family.stdout).trim()}`);
+  mkdirSync(relayDir(cwd), { recursive: true });
+  const taken = await runHelper(pi, ctx, REVIEW_SNAPSHOT_RELATIVE, [pkg, "take", snapshotPath(cwd, params.relayTask)]);
+  if (taken.code !== 0) throw new Error(`refused: could not record the tree before review: ${(taken.stderr || taken.stdout).trim()}`);
+}
+
+/** Refuse a relay task or an agent name that is still in use. */
+async function refuseTaken(pi: ExtensionAPI, cwd: string, params: LaunchParams): Promise<void> {
   // A live watcher on this relayTask would be silently overwritten, mixing two
   // lanes into one relay log (observed: CAMPAIGN-S1-FIX-C1-REVPLAN). Refuse.
   const liveWatch = relayPath(cwd, params.relayTask);
@@ -668,69 +628,149 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
         "refusing to start one that might replace it. Check herdr and dispatch again.",
     );
   }
+}
 
-  let pane = params.pane?.trim() ?? "";
-  let tab: string | undefined;
-  if (!pane) {
-    if (!params.tabLabel) {
-      throw new Error("give either pane (an existing shell pane) or tabLabel (to create a tab)");
-    }
-    const args = [
-      "tab",
-      "create",
-      "--cwd",
-      params.tabCwd ? absolute(cwd, params.tabCwd) : workerCwd ?? cwd,
-      "--label",
-      params.tabLabel,
-    ];
-    // The tab must land in THIS orchestrator's workspace, not in whichever workspace
-    // happens to have focus. herdr's own default ("current") follows focus, so a
-    // dispatch issued while another lane is focused would put this lane's worker into
-    // that lane's workspace. Observed 2026-10-13: t189-fixtures was created in gamma's
-    // workspace (wA, pane wA:pR6) because focus had moved there mid-dispatch. The defect
-    // is symmetric -- any orchestrator could leak a worker into any other lane -- so the
-    // default is derived from the orchestrator's own environment instead. An explicit
-    // `workspace` param still wins, and an unset HERDR_WORKSPACE_ID falls back to
-    // herdr's own default rather than guessing.
-    const workspace = params.workspace?.trim() || process.env.HERDR_WORKSPACE_ID?.trim();
-    if (workspace) args.push("--workspace", workspace);
-    const parsed = asJson(await shOk(pi, "herdr", args));
-    pane = parsed?.result?.root_pane?.pane_id ?? "";
-    tab = parsed?.result?.tab?.tab_id ?? parsed?.result?.tab;
-    if (!pane) throw new Error("could not read the new tab's root pane id from herdr");
+/** The pane the worker starts in: the one the caller gave, or the root pane of a new tab. */
+async function openPane(pi: ExtensionAPI, cwd: string, params: LaunchParams, workerCwd?: string): Promise<{ pane: string; tab?: string }> {
+  const given = params.pane?.trim();
+  if (given) return { pane: given };
+  if (!params.tabLabel) {
+    throw new Error("give either pane (an existing shell pane) or tabLabel (to create a tab)");
   }
+  const tabCwd = params.tabCwd ? absolute(cwd, params.tabCwd) : workerCwd ?? cwd;
+  const args = ["tab", "create", "--cwd", tabCwd, "--label", params.tabLabel];
+  // The tab must land in THIS orchestrator's workspace, not in whichever workspace
+  // happens to have focus. herdr's own default ("current") follows focus, so a
+  // dispatch issued while another lane is focused would put this lane's worker into
+  // that lane's workspace. Observed 2026-10-13: t189-fixtures was created in gamma's
+  // workspace (wA, pane wA:pR6) because focus had moved there mid-dispatch. The defect
+  // is symmetric -- any orchestrator could leak a worker into any other lane -- so the
+  // default is derived from the orchestrator's own environment instead. An explicit
+  // `workspace` param still wins, and an unset HERDR_WORKSPACE_ID falls back to
+  // herdr's own default rather than guessing.
+  const workspace = params.workspace?.trim() || process.env.HERDR_WORKSPACE_ID?.trim();
+  if (workspace) args.push("--workspace", workspace);
+  const created = asJson(await shOk(pi, "herdr", args))?.result;
+  const pane = created?.root_pane?.pane_id;
+  if (!pane) throw new Error("could not read the new tab's root pane id from herdr");
+  return { pane, tab: created?.tab?.tab_id ?? created?.tab };
+}
 
-  const startArgs = [
-    "agent",
-    "start",
-    params.agent,
-    "--kind",
-    "pi",
-    "--pane",
-    pane,
-    "--",
-    "--model",
-    `${route.provider}/${route.model}`,
-    "--orch-role",
-    params.role,
+/** The `herdr agent start` command for a worker. */
+function startCommand(
+  params: LaunchParams,
+  worker: { pane: string; route: Awaited<ReturnType<typeof routeFor>>; resultPath: string; kind: string; skills: string[] },
+): string[] {
+  const { route } = worker;
+  return [
+    "agent", "start", params.agent, "--kind", "pi", "--pane", worker.pane, "--",
+    "--model", `${route.provider}/${route.model}`,
+    "--orch-role", params.role,
     // The worker's session writes its result here when it stops (orch-report.ts).
-    "--orch-result",
-    resultPath,
-    "--orch-kind",
-    plan.kind,
+    "--orch-result", worker.resultPath,
+    "--orch-kind", worker.kind,
     ...(params.package ? ["--orch-package", params.package.trim()] : []),
     // The session carries the agent's name, so records such as pi-meter's can be told apart.
-    "--name",
-    params.agent,
+    "--name", params.agent,
+    // Pin the level when the routing file names one; otherwise the agent inherits
+    // pi's per-provider default, which differs between providers.
+    ...(route.thinking ? ["--thinking", route.thinking] : []),
+    ...worker.skills.flatMap((path) => ["--skill", path]),
   ];
-  // Pin the level when the routing file names one; otherwise the agent inherits
-  // pi's per-provider default, which differs between providers.
-  if (route.thinking) startArgs.push("--thinking", route.thinking);
-  for (const skillPath of skills) startArgs.push("--skill", skillPath);
+}
+
+/** What became of the brief: whether herdr took it, and what the session was seen doing after. */
+interface Submission {
+  accepted: boolean;
+  /** Why herdr refused it, or "". */
+  note: string;
+  retried: boolean;
+  state: string;
+  model?: string;
+}
+
+/** Send the brief to a worker that just started, watch for a turn, and send it once more when it was lost. */
+async function submitBrief(pi: ExtensionAPI, agent: string, brief: string, confirmMs: number, onSent: () => void): Promise<Submission> {
+  const send = async () => {
+    const sent = await sh(pi, "herdr", ["agent", "prompt", agent, brief]);
+    return { accepted: sent.code === 0, note: sent.code === 0 ? "" : (sent.stderr || sent.stdout).trim(), said: `${sent.stderr} ${sent.stdout}` };
+  };
+  const first = await send();
+  onSent();
+  // Confirm, rather than assume: did a turn actually start, and which model did
+  // pi really pick? Read the model back out of the live session.
+  const seen = await pollTurn(pi, agent, confirmMs);
+
+  // Two distinct ways a brief is lost, and both were observed live:
+  //  1. the prompt command is refused while the agent is still settling;
+  //  2. the command SUCCEEDS but no turn ever starts -- the agent sits at an
+  //     empty prompt (this silently produced an idle worker that looked
+  //     dispatched).
+  // Retry once for either shape. Never retry on a bare timeout, because that
+  // does not prove the first attempt was lost.
+  const refused = !first.accepted && /not.?ready|stalled|timeout/.test(first.said.toLowerCase());
+  const neverStarted = first.accepted && seen.state === "idle";
+  if (!refused && !neverStarted) return { accepted: first.accepted, note: first.note, retried: false, ...seen };
+
+  await waitReady(pi, agent);
+  await sleep(2_000);
+  const second = await send();
+  return { accepted: second.accepted, note: second.note, retried: true, ...(await pollTurn(pi, agent, confirmMs)) };
+}
+
+const turnStarted = (state: string) => state === "working" || state === "blocked" || state === "done";
+
+/**
+ * Whether the live session runs the assigned model.
+ *
+ * Compare normalized ids. pi records some ids with punctuation swapped
+ * (github-copilot/claude-sonnet-5.5 is written to the session as
+ * "claude-sonnet-5-5"), which produced a FALSE MISMATCH warning on the first
+ * dispatch under the new routing. A false alarm is as harmful as a missed one:
+ * it teaches distrust of valid work. Normalize both sides before comparing.
+ */
+function modelVerdict(live: string | undefined, assigned: string): "ok" | "MISMATCH" | "unconfirmed" {
+  if (live === undefined) return "unconfirmed";
+  return sameModel(live, assigned) ? "ok" : "MISMATCH";
+}
+
+/** The lines for everything that did not go as it should; none when all is well. */
+function launchWarnings(submitted: Submission, ready: boolean, modelOk: string): string[] {
+  const lines: string[] = [];
+  if (submitted.note) lines.push(`WARNING: prompt rejected: ${submitted.note}`);
+  if (submitted.retried) lines.push("note: the prompt was resubmitted once");
+  if (!ready) lines.push("WARNING: the worker did not reach idle before the prompt.");
+  if (modelOk === "MISMATCH") {
+    lines.push("WARNING: the live session is NOT on the assigned model. Fix this before trusting any output.");
+  }
+  if (!turnStarted(submitted.state)) {
+    lines.push("WARNING: no working/blocked/done state was observed; the brief may not have started a turn.");
+  }
+  return lines;
+}
+
+/**
+ * Start one worker on its role's assigned model, arm its relay, submit the brief, and
+ * confirm that a turn started. Everything that can refuse comes before the tab opens.
+ */
+async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: LaunchParams) {
+  const cwd = ctx.cwd;
+  checkNames(cwd, params);
+  const plan = briefPlan(params);
+  if ("error" in plan) throw new Error(plan.error);
+  const route = await routeFor(pi, cwd, params.role);
+  const workerCwd = await prepareWorktree(pi, ctx, params);
+  const reportPath = absolute(cwd, params.reportPath);
+  const resultPath = resultPathFor(reportPath);
+  const { briefPath, brief, briefBytes, skills, deliveryRoute } = await prepareBrief(pi, ctx, params, plan, reportPath);
+  await assertProviderReady(pi, route.provider, route.model);
+  if (params.role === "reviewer") await prepareReview(pi, ctx, params);
+  await refuseTaken(pi, cwd, params);
+  const { pane, tab } = await openPane(pi, cwd, params, workerCwd);
 
   // A result left from an earlier dispatch on the same report would settle this one at once.
   rmSync(resultPath, { force: true });
-  await shOk(pi, "herdr", startArgs);
+  await shOk(pi, "herdr", startCommand(params, { pane, route, resultPath, kind: plan.kind, skills }));
 
   // Arm the relay before submitting: the arm time is what makes turns that end
   // after it belong to this dispatch.
@@ -741,45 +781,9 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
   // prompt submitted in that window is silently dropped (observed on every
   // dispatch of the 2026-10-01 wave). Let it settle before the first prompt.
   await sleep(3_000);
-  const confirmMs = params.confirmMs ?? DEFAULT_CONFIRM_MS;
-  let submitted = await sh(pi, "herdr", ["agent", "prompt", params.agent, brief]);
-  let promptNote = submitted.code === 0 ? "" : (submitted.stderr || submitted.stdout).trim();
-
-  startRelay(scriptPath);
-
-  // Confirm, rather than assume: did a turn actually start, and which model did
-  // pi really pick? Read the model back out of the live session.
-  let { state, model } = await pollTurn(pi, params.agent, confirmMs);
-
-  // Two distinct ways a brief is lost, and both were observed live:
-  //  1. the prompt command is refused while the agent is still settling;
-  //  2. the command SUCCEEDS but no turn ever starts -- the agent sits at an
-  //     empty prompt (this silently produced an idle worker that looked
-  //     dispatched).
-  // Retry once for either shape. Never retry on a bare timeout, because that
-  // does not prove the first attempt was lost.
-  const refusalText = `${submitted.stderr} ${submitted.stdout}`.toLowerCase();
-  const refused =
-    submitted.code !== 0 && /not.?ready|stalled|timeout/.test(refusalText);
-  const neverStarted = submitted.code === 0 && state === "idle";
-  let retried = false;
-  if (refused || neverStarted) {
-    retried = true;
-    await waitReady(pi, params.agent);
-    await sleep(2_000);
-    submitted = await sh(pi, "herdr", ["agent", "prompt", params.agent, brief]);
-    promptNote = submitted.code === 0 ? "" : (submitted.stderr || submitted.stdout).trim();
-    ({ state, model } = await pollTurn(pi, params.agent, confirmMs));
-  }
-
-  // Compare normalized ids. pi records some ids with punctuation swapped
-  // (github-copilot/claude-sonnet-5.5 is written to the session as
-  // "claude-sonnet-5-5"), which produced a FALSE MISMATCH warning on the first
-  // dispatch under the new routing. A false alarm is as harmful as a missed one:
-  // it teaches distrust of valid work. Normalize both sides before comparing.
-  const modelOk =
-    model === undefined ? "unconfirmed" : sameModel(model, route.model) ? "ok" : "MISMATCH";
-  const triggered = state === "working" || state === "blocked" || state === "done";
+  const submitted = await submitBrief(pi, params.agent, brief, params.confirmMs ?? DEFAULT_CONFIRM_MS, () => startRelay(scriptPath));
+  const { state, model } = submitted;
+  const modelOk = modelVerdict(model, route.model);
 
   // One line when all is well: the orchestrator needs the outcome and where the files are, not
   // every field (those are in `details`). Anything off gets its own line.
@@ -787,16 +791,8 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
     `dispatched ${params.agent} role=${params.role} model=${route.provider}/${route.model} (${modelOk}) ` +
       `${deliveryRoute ? `route=${deliveryRoute} ` : ""}pane=${pane}${tab ? ` tab=${tab}` : ""} state=${state}`,
     `brief ${briefPath} (${briefBytes} bytes); relay ${scriptPath}; it settles when the worker's result ${resultPath} says it is finished, else the relay reports turn_ended`,
+    ...launchWarnings(submitted, ready, modelOk),
   ];
-  if (promptNote) lines.push(`WARNING: prompt rejected: ${promptNote}`);
-  if (retried) lines.push("note: the prompt was resubmitted once");
-  if (!ready) lines.push("WARNING: the worker did not reach idle before the prompt.");
-  if (modelOk === "MISMATCH") {
-    lines.push("WARNING: the live session is NOT on the assigned model. Fix this before trusting any output.");
-  }
-  if (!triggered) {
-    lines.push("WARNING: no working/blocked/done state was observed; the brief may not have started a turn.");
-  }
 
   return {
     content: [{ type: "text", text: lines.join("\n") }],
@@ -818,17 +814,16 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
       kind: plan.kind,
       relayScript: scriptPath,
       relayTask: params.relayTask,
-      promptAccepted: submitted.code === 0,
-      promptRetried: retried,
+      promptAccepted: submitted.accepted,
+      promptRetried: submitted.retried,
       readyBeforePrompt: ready,
-      promptNote,
+      promptNote: submitted.note,
       state,
-      turnStarted: triggered,
+      turnStarted: turnStarted(state),
     },
   };
 }
 
-/** The run engine's hands: helpers, herdr and the relay, for one package. */
 /** herdr's word for a worker, and its result. The Orchestrator's own work has no agent to ask about. */
 async function seeWorker(pi: ExtensionAPI, cwd: string, worker: Dispatch): Promise<Sighting> {
   const result = freshResult(resultPathFor(absolute(cwd, worker.report)), worker.armedAt)?.result ?? null;
@@ -838,6 +833,7 @@ async function seeWorker(pi: ExtensionAPI, cwd: string, worker: Dispatch): Promi
   return { agent: found.state === "absent" ? "gone" : found.agent.agent_status ?? "unknown", result };
 }
 
+/** The run engine's hands: helpers, herdr and the relay, for one package. */
 function runDeps(pi: ExtensionAPI, ctx: ExtensionContext, id: string): RunDeps {
   const cwd = ctx.cwd;
   const helpers: Record<HelperStep, (args: string[]) => ReturnType<typeof runHelper>> = {
@@ -922,7 +918,7 @@ export default function (pi: ExtensionAPI) {
 
     async execute(_id, params, signal, _onUpdate, ctx: ExtensionContext) {
       if (signal?.aborted) throw new Error("cancelled before dispatch");
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
       return launchWorker(pi, ctx, params);
     },
@@ -948,7 +944,7 @@ export default function (pi: ExtensionAPI) {
       // control-plane tools unguarded created a trap: an authorization test written
       // against the unguarded one reports PASS while proving nothing. Uniform is
       // the only shape that cannot mislead.
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
 
       const relays = relayIndex(ctx.cwd);
@@ -1012,7 +1008,7 @@ export default function (pi: ExtensionAPI) {
     }),
 
     async execute(_id, params) {
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
 
       const closePane = params.closePane !== false;
@@ -1111,7 +1107,7 @@ export default function (pi: ExtensionAPI) {
     }),
 
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
 
       const dryRun = Boolean(params.dryRun);
@@ -1268,7 +1264,7 @@ export default function (pi: ExtensionAPI) {
       skills: Type.Optional(Type.Array(Type.String(), { description: "Extra skills for the worker" })),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
       const { id, text } = await openPackage({ cwd: ctx.cwd, reportDir: join(orchHome(ctx.cwd), "reports"), ...params }, {
         run: (request) => runHelper(pi, ctx, OPEN_PACKAGE_RELATIVE, [request], PACKAGE_CHECK_MS),
@@ -1293,7 +1289,7 @@ export default function (pi: ExtensionAPI) {
       out: Type.Optional(Type.String({ description: "Result file, relative to the repo (default .planning/drift/<today>-refs.md)" })),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
       const today = new Date();
       const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
@@ -1337,7 +1333,7 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_id, params, signal, _onUpdate, ctx: ExtensionContext) {
       if (signal?.aborted) throw new Error("cancelled before it started");
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
       // A package file the Planner wrote did not come through orch_open.
       if (existsSync(join(ctx.cwd, ".planning", "ledger", `${params.id}.package.yaml`))) {

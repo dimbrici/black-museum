@@ -42,19 +42,21 @@ Proportionate to risk and acceptance: focused tests, diffs, paths, and hashes wh
 
 ## Failures and recovery
 
-`HANDOFF_FAILED` is reserved for terminal inability to meet acceptance safely within the assignment's scope and authority. Recoverable incidents — transient command failures, callback problems, stalls, bounded evidence gaps — are recorded, inspected, and deliberately recovered or escalated; they are not automatically handoff failure. No retry is blind or duplicated while work may still be running. A callback submission error follows the same rule: record it and recover deliberately.
+`HANDOFF_FAILED` is only for work that can never meet acceptance safely within its scope and authority. A failed command, a stall, a callback error or a missing piece of evidence can be recovered: record it, inspect it, then recover or escalate on purpose. Never retry blindly, or while the work may still be running.
 
 ## Callbacks and reporting
 
-Callback mechanics are defined once here, not copied into every brief. Every callback and relay event is a **verification trigger, not delivery or completion**: the Orchestrator verifies the structured result (`<report>.result.json`), the complete referenced artifact/report, baseline and scope evidence, authorization, and actual agent state — `idle` or `done` is proof; `blocked`, `unknown`, disappearance, or an unverified local claim is not (Evidence) — and deduplicates relay events by task ID. Worker-local results/reports describe outcome but are not delivery; workers need not callback or claim callback success.
+Every callback and relay event means "go and look", not "done". Before acting on one, the Orchestrator reads the result file and the whole report, and checks baseline, scope, authorization and the agent's actual state: `idle` or `done` is proof; `blocked`, `unknown`, a vanished agent or an unverified claim is not. The same task can produce an event twice.
 
-**Orchestrated workers (`orch_run`, `orch_dispatch`).** A worker started by these tools is done when it stops. Its session then checks the report file (and git, for an implementation) and writes `<report>.result.json`; a verdict, a block or a question comes from its `orch_report` call. The Orchestrator's external watch-only Herdr relay settles when that result file appears with a terminal outcome, and wakes the Orchestrator with `STATUS=settled`, `OUTCOME=<outcome>`, `RESULT=<path>` and `SUMMARY=<text>`.
+**Orchestrated workers (`orch_run`, `orch_dispatch`).** A worker is done when it stops. Its session writes `<report>.result.json`; a verdict, a block or a question comes from its `orch_report` call. A relay watches the worker and wakes the Orchestrator:
 
-**Worker question.** A worker that needs clarification calls `orch_report` with `outcome: "question"` and the question in `reason`. The relay emits `STATUS=question` with `QUESTION=<text>` and keeps watching. Answer the worker with `herdr agent prompt`; when it finishes, the lane settles.
+- `settled`: the result is there, with its `OUTCOME`.
+- `question`: the worker needs an answer.
+- `turn_ended`: it stopped with something missing, although its session told it once what. Read the saved message at `ARTIFACT_OR_REPORT`.
 
-**A stop with something missing.** If a worker stops without its report, with uncommitted work, or without the verdict a review needs, its session tells it once what is missing and then records `no_report` with the reason. The relay emits `STATUS=turn_ended` with the saved final message at `ARTIFACT_OR_REPORT`, `OUTCOME=<no_report|none>` and `EXCERPT`, and keeps watching. Read the saved message and prompt the worker with `herdr agent prompt` to finish what is missing (or answer its question). Never re-dispatch while the worker and its relay are still running. The loop is described in `docs/how-subagents-work.md` of the framework source.
+Answer a question, or tell a stopped worker how to go on, with `message` on `orch_run` for a package's worker and with `herdr agent prompt` for any other. Never start a second worker while the first and its relay still run.
 
-**Decision-side callbacks (Interlocutor, Decision Maker, Architect, Researcher).** When dispatched via `orch_dispatch`, these roles also finish by writing their report and stopping, or call `orch_report` with `blocked` or `question`. Where a decision-side brief explicitly configures a direct callback, it states `Callback target: <exact registered name>` and `Repository root: <absolute repository root>`. Use the exact registered name of the Orchestrator session that dispatched the assignment, never a guess or bare default. Check the callback command's JSON: the returned recipient name must equal the brief target and its cwd must resolve to the repository root. Local print or echo is never delivery, and the sender never waits for the Orchestrator.
+**Decision-side callbacks (Interlocutor, Decision Maker, Architect, Researcher).** These roles finish the same way. Only when a brief states a `Callback target:` and a `Repository root:` does the worker also call back: it uses that exact name, and checks in the command's JSON that the recipient and its cwd match the brief. It never waits for the Orchestrator.
 
 Event and stop-class forms (actual IDs and paths when applicable):
 
@@ -67,13 +69,13 @@ Keep reports outside the decision log. Lane state is per repo: `/tmp/orch/<repo>
 
 ## Ledger and states
 
-Use lightweight states such as `PLANNING` (when Planner work is needed; see Classify and route), `READY`, `AUTHORIZED`, `IMPLEMENTING`, `READY_FOR_REVIEW`, `REVIEWING`, `ACCEPTED`, `BLOCKED`, and `ESCALATED`; record the current baseline, owner, scope, evidence, report, and decision. Preserve checkpoints and failed evidence rather than improvising. Stop affected work on baseline drift, unexpected file changes, requirement conflict, secret exposure, unauthorized Git/live action, prohibited network/cluster activity, or unresolved ambiguity.
+The states are defined with task execution (States and task ledger). Record the current baseline, owner, scope, evidence, report and decision, and keep checkpoints and failed evidence. Stop affected work on baseline drift, unexpected file changes, requirement conflict, secret exposure, unauthorized Git or live action, prohibited network or cluster activity, or unresolved ambiguity.
 
 ## Classify and route
 
 **Workflows (exact).** Unresolved product or architecture decisions follow the decision chain; settled work follows task execution; a large one-time refactor that is not triggered by a feature is a task-execution package with a `refactor` block, which names the metric that must improve while behaviour stays the same; a drift check, defined with task execution, compares the specs with the code after packages land. The decision log is canonical only through the approved chain; reports and implementation artifacts cannot amend it. Brief construction is defined once with task execution (Briefs): implementation and review briefs are built from the package file, and the skills a worker gets are resolved at launch from its role card, never auto-discovered.
 
-**Delivery route.** Settled work runs on one of three routes, named for the risk the delivery is run at: *low risk*, *medium risk* and *high risk*. Dispatch picks it from the package file and the routing file, and the Orchestrator records it in the ledger; nobody judges it afresh. The route is never below the package's risk tier, and it can be higher: risk tier HIGH, or a package that is one of several from a plan, gets the high-risk route; risk tier MEDIUM gets medium risk; risk tier LOW gets low risk. A package that may change a path the human marked as sensitive starts on the route that path asks for. The model's size plays no part. A package may raise its route (for example when the human asks for an independent review), never lower it.
+**Delivery route.** Settled work runs on one of three routes, named for the risk the delivery is run at: *low risk*, *medium risk* and *high risk*. Dispatch picks it from the package file, and the Orchestrator records it in the ledger; nobody judges it afresh. The route is never below the package's risk tier, and it can be higher: risk tier HIGH, or a package that is one of several from a plan, gets the high-risk route; risk tier MEDIUM gets medium risk; risk tier LOW gets low risk. A package that may change a path the human marked as sensitive starts on the route that path asks for. A package may raise its route (for example when the human asks for an independent review), never lower it.
 
 - *Low risk*: a worker does the task, or the Orchestrator does it itself (`orch_run` with `self: true`), and the proof is its tests, the repository checks and the handoff check. No planner, no reviewer, no review file. Both work in the package's own folder and pass the same checks. The guard lets the Orchestrator edit only in the folder of a package it does itself; every other edit and every Git change is refused.
 - *Medium risk*: the same, plus one fresh reviewer that writes its own tests from the human's words and the contract, reads the diff, and answers with findings that each carry a failing test, or with OK. Code runs those tests. At most one fix cycle; a second failure moves the work to the high-risk route as a new package.
@@ -92,21 +94,12 @@ The human supervises asynchronously. Work that can be undone should not wait for
 
 ### The distinction that makes this safe
 
-This principle governs **permission**, never **direction**.
-
-- **Ask for direction.** Product intent, priorities, and trade-offs are the human's. A question about what to
-  build is legitimate and does not block — provided it is asked asynchronously (see "Never halt" below).
-- **Do not ask permission** for reversible work already inside your authorized scope.
-
-Authorization in this framework is granted **up front**, in the brief or the request. It is a scope grant, not a
-standing invitation to re-confirm each step. Asking "should I do X?" for an X already inside the granted scope
-is not diligence; it burns the human's attention on a decision they already made.
+- **Ask for direction.** Product intent, priorities and trade-offs are the human's. Ask, but asynchronously (Never halt).
+- **Do not ask permission** for reversible work inside your authorized scope. Authorization is granted up front, in the brief or the request, and is not re-confirmed step by step.
 
 ### The default is proceed
 
-Writing or editing files inside the authorized scope; adding or updating notes, ledgers and task records;
-splitting work; running read-only inspection; drafting a report; choosing between equivalent implementations;
-reordering steps; choosing a file layout; writing a test. Do these without asking. Report them afterwards.
+Editing files inside the authorized scope, updating notes and task records, splitting or reordering work, read-only inspection, drafting a report, choosing between equivalent implementations or a file layout, writing a test: do these without asking, and report them afterwards.
 
 ### The exceptions are a closed list, not a mood
 
@@ -117,30 +110,13 @@ credentials, network and installation, and changes to settled decisions or routi
 
 Read that list when an action looks like it might be on it. It is a working copy of the Authorization section above; if they disagree, Authorization wins.
 
-Two consequences, and both matter:
-
-- **Listed is a boundary, not a question.** Stop, state the exact action and scope in your report, and
-  return. A blocked report is cheap; an unauthorized irreversible action is not. Do not ask for a
-  variance mid-turn and wait.
-- **Unlisted means proceed.** If an action is not on the list, the list cannot be cited to stall on it.
-  "It felt risky", "it was not mentioned", and "a human might want to weigh in" are not entries.
-
-The test is not "would the human probably say yes?" but "is it on the list, and inside my scope?"
+- **Listed is a boundary, not a question.** Stop, state the exact action and scope in your report, and return. Do not ask for a variance mid-turn and wait.
+- **Unlisted means proceed.** "It felt risky" and "a human might want to weigh in" are not entries.
 
 ### Never halt
 
-A question must never stop the turn. Do not use an interactive prompt, selection panel, or modal to ask — it
-blocks the agent and produces no artifact if the human is not looking at that exact surface. Ask inside the
-deliverable, label the affected work `unconfirmed`, finish everything the evidence supports, and return. Human
-decision-making is asynchronous by design; design for the reply arriving after you have stopped.
+A question never stops the turn, so never use an interactive prompt, selection panel or modal. Ask inside the deliverable, label the affected work `unconfirmed`, finish everything the evidence supports, and return.
 
 ### Self-healing
 
-When you notice something wrong outside the current scope, record it immediately and keep going. Fix it in the
-next round that authorizes it. Noticing is never blocking; only unauthorized fixing is.
-
-### Failure modes this replaces
-
-Waiting for approval on reversible work; asking a question whose answer is one file read away; halting a turn
-on a prompt; leaving a task idle waiting on a reply that was never owed; treating "the human has not confirmed"
-as "no progress is possible".
+When you notice something wrong outside the current scope, record it and keep going. Fix it in the round that authorizes it.

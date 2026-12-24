@@ -34,7 +34,6 @@ export const FIXTURE_TREE: Record<string, FixtureFile> = {
   'framework/skills/brainstorming/SKILL.md': { content: '# brainstorming\n' },
   'framework/skills/make-plan/SKILL.md': { content: '# make plan\n' },
   'framework/skills/make-plan/templates/task.md': { content: '# task template\n' },
-  'framework/helpers/start-agent.sh': { content: '#!/bin/sh\necho start\n', mode: 0o755 },
   'framework/helpers/routing_lookup.py': { content: 'print("route")\n' },
   'framework/helpers/resolve_skills.py': { content: 'print("skills")\n' },
   'framework/helpers/package_file.py': { content: 'print("package")\n' },
@@ -58,7 +57,6 @@ export const FIXTURE_TREE: Record<string, FixtureFile> = {
   'framework/helpers/check_metrics.py': { content: 'print("metrics")\n' },
   'framework/helpers/check_spec_refs.py': { content: 'print("spec refs")\n' },
   'framework/helpers/relay-lib.sh': { content: '#!/bin/sh\nrelay() { :; }\n', mode: 0o755 },
-  'framework/helpers/relay-template.sh': { content: '#!/bin/sh\ntemplate() { :; }\n', mode: 0o755 },
   'README.md': { content: '# readme\n' },
   'docs/guide.md': { content: '# guide\n' },
   'pi-extensions/alpha/index.ts': { content: 'export const alpha = 1;\n' },
@@ -400,20 +398,16 @@ export const EXPECTED_INSTALLED = [
   '.planning/orch/roles/resolve_skills.py',
   '.planning/orch/roles/review_snapshot.py',
   '.planning/orch/roles/routing_lookup.py',
-  '.planning/orch/roles/start-agent.sh',
   '.planning/orch/relay-lib.sh',
-  '.planning/orch/relay-template.sh',
   '.planning/orch/skills/brainstorming/SKILL.md',
   '.planning/orch/skills/make-plan/SKILL.md',
   '.planning/orch/skills/make-plan/templates/task.md',
 ];
 
 // Installed files that arrive with the executable bit, as the source tree declares
-// it for `framework/helpers/start-agent.sh` and the owned relay helpers.
+// it for the relay library.
 export const EXECUTABLE_INSTALLED = [
-  '.planning/orch/roles/start-agent.sh',
   '.planning/orch/relay-lib.sh',
-  '.planning/orch/relay-template.sh',
 ];
 
 export function readInitRecordFile(project: string): Record<string, unknown> {

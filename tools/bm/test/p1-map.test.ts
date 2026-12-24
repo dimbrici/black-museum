@@ -34,11 +34,11 @@ import { cleanup, makeHome, makeProject, tempDir } from './fixture.ts';
 const HOME = '/tmp/bm-map-home';
 const PROJECT = '/tmp/bm-map-project';
 
-test('table: declared shape, unique ids, and the four-plus-two-plus-two split', () => {
+test('table: declared shape, unique ids, and the split into roots, files and seeds', () => {
   const table = loadOwnedTable();
   assert.equal(TABLE_VERSION, 'bm-owned-table/v1');
   assert.equal(table.roots.length, 3);
-  assert.equal(table.files.length, 2);
+  assert.equal(table.files.length, 1);
   assert.equal(table.seeds.length, 2);
   assert.ok(table.excluded.length >= 2, 'docs and README are declared excluded');
 
@@ -51,12 +51,6 @@ test('table: declared shape, unique ids, and the four-plus-two-plus-two split', 
     assert.ok(root.selections.length > 0, `${root.id} declares at least one selection`);
     const ownedRel = root.id === 'extensions' ? '.pi/agent/' : '.planning/orch/';
     assert.equal(root.destRel.startsWith(ownedRel), true, `${root.id} destination is an owned path`);
-  }
-
-  const extensionRoot = table.roots.find((root) => root.id === 'extensions');
-  assert.ok(extensionRoot !== undefined && extensionRoot.gate !== null, 'extensions root is gated');
-  for (const root of table.roots) {
-    if (root.id !== 'extensions') assert.equal(Boolean(root.gate), false, `${root.id} is not gated`);
   }
 });
 

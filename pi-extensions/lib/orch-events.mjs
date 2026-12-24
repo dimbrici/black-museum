@@ -17,7 +17,6 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { herdrBin, whoami } from "./run-identity.mjs";
 // The inbox root is per repo (/tmp/orch/<repo>/relay-inbox), never one project's
 // hardcoded path; see ./orch-home.mjs for the convention and the pin file.
 import { inboxDir as resolveInboxDir } from "./orch-home.mjs";
@@ -26,9 +25,6 @@ import { inboxDir as resolveInboxDir } from "./orch-home.mjs";
 
 /** Every event file carries this `kind`; it is not a per-sender choice. */
 export const EVENT_KIND = "relay";
-
-/** Anchored: a substring test would also match a worker named "orch-something". */
-export const ORCHESTRATOR_NAME_RE = /^orchestrator(-[a-z0-9]+)*$/;
 
 /** The twelve keys every event carries, in the order they are written. */
 export const EVENT_KEYS = [
@@ -317,26 +313,4 @@ export function startInboxWatch({ inboxDir, env = process.env, deliver = () => {
       }
     },
   };
-}
-
-/**
- * The name this session is, for the gate. pi's own name first -- it is what `/name`
- * sets -- then herdr's registry for this pane, which is what dispatch uses. Returns
- * `null` when neither answers, and callers must not guess at that point.
- */
-export async function resolveGateName(pi, env = process.env) {
-  let name;
-  try {
-    name = pi?.getSessionName?.()?.trim() || undefined;
-  } catch {
-    name = undefined;
-  }
-  if (name) return name.toLowerCase();
-  const identity = whoami(env, herdrBin(env));
-  return identity?.name ? identity.name.toLowerCase() : null;
-}
-
-/** True when this session may not talk about itself: the control plane is watched, not watching. */
-export function isOrchestratorName(name) {
-  return typeof name === "string" && ORCHESTRATOR_NAME_RE.test(name);
 }

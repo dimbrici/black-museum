@@ -136,77 +136,109 @@ def load(path):
     return check(data, path)
 
 
-def check(data, path):
-    """The fields, if they make a valid package file at `path`; else PackageError with every problem."""
-    probs = []
-    for key in data:
-        if key not in REQUIRED and key not in OPTIONAL and key not in SPEC_KEYS:
-            probs.append(f"unknown key: {key}")
-    for key in REQUIRED:
-        # An empty list of checks says that no command of the repository concerns this package.
-        if key not in data or data[key] in (None, "", []) and not (key == "checks" and data[key] == []):
-            probs.append(f"missing required field: {key}")
+def _empty(value):
+    """A field that was left blank; "missing required field" says so already."""
+    return value in (None, "", [])
 
-    probs += _spec_problems(data)
 
+def _key_problems(data):
+    allowed = (*REQUIRED, *OPTIONAL, *SPEC_KEYS)
+    probs = [f"unknown key: {key}" for key in data if key not in allowed]
+    # An empty list of checks says that no command of the repository concerns this package.
+    probs += [
+        f"missing required field: {key}"
+        for key in REQUIRED
+        if _empty(data.get(key)) and not (key == "checks" and data.get(key) == [])
+    ]
+    return probs
+
+
+def _id_problems(data, path):
     pkg_id = data.get("id")
-    if pkg_id is not None and pkg_id != "":
-        if not isinstance(pkg_id, str) or not ID_RE.match(pkg_id):
-            probs.append(f"id {pkg_id!r} must match {ID_RE.pattern}")
-        else:
-            name = os.path.basename(path)
-            stem = name[: -len(SUFFIX)] if name.endswith(SUFFIX) else None
-            if stem != pkg_id:
-                probs.append(f"id {pkg_id!r} does not match the file name {name!r}")
-    for key in ("objective", "base", "branch", "report"):
-        if data.get(key) not in (None, "") and not _str(data[key]):
-            probs.append(f"{key} must be a non-empty string")
-    if "risk" in data and data["risk"] not in (None, "") and data["risk"] not in risk_answers.RISKS:
+    if pkg_id is None or pkg_id == "":
+        return []
+    if not isinstance(pkg_id, str) or not ID_RE.match(pkg_id):
+        return [f"id {pkg_id!r} must match {ID_RE.pattern}"]
+    name = os.path.basename(path)
+    if name != pkg_id + SUFFIX:
+        return [f"id {pkg_id!r} does not match the file name {name!r}"]
+    return []
+
+
+def _text_problems(data):
+    """The fields that hold one value: text, or one of a few words."""
+    probs = [
+        f"{key} must be a non-empty string"
+        for key in ("objective", "base", "branch", "report")
+        if data.get(key) not in (None, "") and not _str(data[key])
+    ]
+    if data.get("risk") not in (None, "", *risk_answers.RISKS):
         probs.append(f"risk must be one of {'|'.join(risk_answers.RISKS)}, got {data['risk']!r}")
-    if "risk_answers" in data:
-        probs += risk_answers.problems(data["risk_answers"])
-    if _str(data.get("branch")) and data.get("branch") == data.get("base"):
+    if _str(data.get("branch")) and data["branch"] == data.get("base"):
         probs.append("branch must differ from base")
-    for key in ("plan", "replaces", "worktree", "executor"):
-        if key in data and not _str(data[key]):
-            probs.append(f"{key} must be a non-empty string")
+    probs += [
+        f"{key} must be a non-empty string"
+        for key in ("plan", "replaces", "worktree", "executor")
+        if key in data and not _str(data[key])
+    ]
     if "route" in data and data["route"] not in ROUTES:
         probs.append(f"route must be one of {'|'.join(ROUTES)}, got {data['route']!r}")
-    for key in ("owned_paths", "checks"):
-        if data.get(key) not in (None, "", []) and not is_str_list(data[key]):
-            probs.append(f"{key} must be a list of non-empty strings")
-    for key in ("protected_paths", "skills", "tests_may_change"):
-        if key in data and not (data[key] == [] or is_str_list(data[key])):
-            probs.append(f"{key} must be a list of strings")
+    return probs
 
+
+def _list_problems(data):
+    probs = [
+        f"{key} must be a list of non-empty strings"
+        for key in ("owned_paths", "checks")
+        if not _empty(data.get(key)) and not is_str_list(data[key])
+    ]
+    probs += [
+        f"{key} must be a list of strings"
+        for key in ("protected_paths", "skills", "tests_may_change")
+        if key in data and not is_str_list(data[key])
+    ]
+    return probs
+
+
+def _contract_item_problems(i, item, seen):
+    """Problems of the i-th contract item. Adds its id to `seen`."""
+    if not isinstance(item, dict):
+        return [f"contract item {i} must be a mapping"]
+    probs = []
+    cid = item.get("id")
+    if not isinstance(cid, str) or not CONTRACT_ID_RE.match(cid):
+        probs.append(f"contract item {i}: id {cid!r} must match {CONTRACT_ID_RE.pattern}")
+    elif cid in seen:
+        probs.append(f"contract: duplicate id {cid}")
+    else:
+        seen.add(cid)
+    probs += [f"contract item {i}: missing {field}" for field in ("claim", "evidence") if not _str(item.get(field))]
+    if "regression_test" in item and not _str(item["regression_test"]):
+        probs.append(f"contract item {i}: regression_test must be a non-empty string")
+    extra = set(item) - {"id", "claim", "evidence", "regression_test"}
+    if extra:
+        probs.append(f"contract item {i}: unknown key {min(extra)}")
+    return probs
+
+
+def _contract_problems(contract):
+    if _empty(contract):
+        return []
+    if not isinstance(contract, list):
+        return ["contract must be a list"]
+    seen = set()
+    return [p for i, item in enumerate(contract, 1) for p in _contract_item_problems(i, item, seen)]
+
+
+def check(data, path):
+    """The fields, if they make a valid package file at `path`; else PackageError with every problem."""
+    probs = _key_problems(data) + _spec_problems(data) + _id_problems(data, path)
+    probs += _text_problems(data) + _list_problems(data)
     if "refactor" in data:
         probs += _refactor_problems(data["refactor"])
-
-    contract = data.get("contract")
-    if contract not in (None, "", []):
-        if not isinstance(contract, list):
-            probs.append("contract must be a list")
-        else:
-            seen = set()
-            for i, item in enumerate(contract, 1):
-                if not isinstance(item, dict):
-                    probs.append(f"contract item {i} must be a mapping")
-                    continue
-                cid = item.get("id")
-                if not isinstance(cid, str) or not CONTRACT_ID_RE.match(cid):
-                    probs.append(f"contract item {i}: id {cid!r} must match {CONTRACT_ID_RE.pattern}")
-                elif cid in seen:
-                    probs.append(f"contract: duplicate id {cid}")
-                else:
-                    seen.add(cid)
-                for field in ("claim", "evidence"):
-                    if not _str(item.get(field)):
-                        probs.append(f"contract item {i}: missing {field}")
-                if "regression_test" in item and not _str(item["regression_test"]):
-                    probs.append(f"contract item {i}: regression_test must be a non-empty string")
-                extra = set(item) - {"id", "claim", "evidence", "regression_test"}
-                if extra:
-                    probs.append(f"contract item {i}: unknown key {min(extra)}")
+    if "risk_answers" in data:
+        probs += risk_answers.problems(data["risk_answers"])
+    probs += _contract_problems(data.get("contract"))
     if probs:
         raise PackageError(probs)
     return data

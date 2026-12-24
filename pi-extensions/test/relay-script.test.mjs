@@ -616,16 +616,6 @@ describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
     ]);
   });
 
-  test("orch-dispatch.ts runs the check before any herdr work, flag-gated", () => {
-    const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
-    const guard = text.indexOf("if (!params.allowUnmatchedBrief)");
-    const check = text.indexOf("briefMismatch(brief,");
-    const firstHerdrWork = text.indexOf("let pane = params.pane");
-    assert.ok(guard !== -1 && check > guard, "check must sit behind the allowUnmatchedBrief guard");
-    assert.ok(firstHerdrWork > check, "cross-check must precede the first herdr tab/agent call");
-    assert.match(text, /allowUnmatchedBrief: Type\.Optional\(\s*Type\.Boolean/);
-  });
-
   test("orch-dispatch.ts never runs a command without a timeout", () => {
     const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
     const body = text.slice(text.indexOf("async function sh("), text.indexOf("async function shOk("));
@@ -641,15 +631,6 @@ describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
     assert.match(text, /node: process\.execPath/);
     assert.match(text, /armedAt[,:]/);
     assert.match(text, /finalDir: /);
-  });
-
-  test("orch-dispatch.ts refuses a relayTask whose watcher is still alive", () => {
-    const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
-    const refusal = text.indexOf("relayTask ${params.relayTask} still has a live watcher");
-    const firstHerdrWork = text.indexOf("let pane = params.pane");
-    assert.ok(refusal !== -1, "the duplicate-relayTask refusal is missing");
-    assert.ok(text.indexOf("existsSync(liveWatch) && (await relayAlive(pi, liveWatch))") < firstHerdrWork);
-    assert.ok(refusal < firstHerdrWork, "refusal must precede the first herdr tab/agent call");
   });
 
   test("orch-dispatch.ts settles nothing by itself: orch_status reads the fresh result and last saved turn", () => {
@@ -677,16 +658,6 @@ describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
       const name = file.split("/").pop();
       assert.doesNotMatch(readFileSync(file, "utf8"), /\.includes\(\s*(?:[\w.]+\.)?marker\b/, name);
     }
-  });
-
-  test("orch-dispatch.ts resolves role skills before herdr work and passes --skill flags", () => {
-    const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
-    const resolveCall = text.indexOf("skillsFor(pi, cwd, params.role)");
-    const firstHerdrWork = text.indexOf("let pane = params.pane");
-    assert.ok(resolveCall !== -1, "skillsFor() call is missing");
-    assert.ok(resolveCall < firstHerdrWork, "skill resolution must precede the first herdr call");
-    assert.match(text, /resolve_skills\.py/);
-    assert.match(text, /startArgs\.push\("--skill",\s*skillPath\)/);
   });
 });
 

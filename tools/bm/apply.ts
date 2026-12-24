@@ -9,7 +9,6 @@ import {
   expectedFromPayload,
   inspectHome,
   readInstallRecord,
-  type CheckIdentity,
   type Expected,
 } from './inspect.ts';
 import {
@@ -57,7 +56,6 @@ export type ApplyResult = {
   roots: RootApplyResult[];
   files: FileApplyResult[];
   seeds: SeedApplyResult[];
-  deferred: string[];
   notes: string[];
   recordPath: string | null;
 };
@@ -65,16 +63,14 @@ export type ApplyResult = {
 export type ApplyContext = {
   home: string;
   project: string;
-  identity: CheckIdentity;
 };
 
 export type ApplyOptions = {
   // Test-only fault injection point: abort right after the named root is swapped.
   faultAfterRoot?: string;
   now?: () => Date;
-  // Gate 3 is open (per-run archive versus Git): this tool writes no archive. A
-  // `.old/` copy exists only for in-run recovery and is removed on success unless
-  // this flag keeps it.
+  // Git has the history, so this tool writes no archive. A `.old/` copy exists only
+  // for in-run recovery and is removed on success unless this flag keeps it.
   keepOldCopies?: boolean;
 };
 
@@ -205,19 +201,17 @@ function writeSeed(action: WriteSeedAction, payload: Payload): SeedApplyResult {
 // The record says what is installed: the sha, and each file with its hash, so that a
 // later version can tell its own old files from anyone else's. A record that already
 // says so is left alone, which keeps `installedAt` meaningful and a repeated install a
-// true no-op. `expected` is the payload that was actually installed. A deferred root
-// was not written, so its earlier list stays.
+// true no-op. `expected` is the payload that was actually installed.
 export function writeInstallRecord(
   home: string,
   project: string,
   expected: Expected,
-  options: { now?: () => Date; deferred?: string[] } = {},
+  options: { now?: () => Date } = {},
 ): string | null {
   const existing = readInstallRecord(home);
   const { resolved } = expected;
   const files = { ...existing.files };
   for (const root of expected.roots) {
-    if (options.deferred?.includes(root.destAbs)) continue;
     files[root.id] = Object.fromEntries(root.files.map((file) => [file.rel, file.sha256]));
   }
   if (existing.sha === resolved.sha && isDeepStrictEqual(existing.files, files)) return null;
@@ -235,12 +229,12 @@ export function writeInstallRecord(
   return recordAbs;
 }
 
-// Re-inspect only what this run claimed to write: a deferred root is not this
-// run's responsibility, and a seed kept in place is not a failure.
+// Re-inspect only what this run claimed to write: a seed kept in place is
+// not a failure.
 function verifyAfter(plan: Plan, expected: Expected, result: ApplyResult): string[] {
   const replaced = new Set(result.roots.map((root) => root.id));
   const written = new Set(result.files.filter((file) => file.status === 'written').map((file) => file.id));
-  const report = inspectHome(expected, { stale: null });
+  const report = inspectHome(expected);
   const problems: string[] = [];
   for (const root of report.roots) {
     if (!replaced.has(root.id)) continue;
@@ -326,7 +320,6 @@ export function apply(
   const recordAbs = installRecordPath(context.home);
   assertWritable(recordAbs, guardRoots);
   for (const action of plan.actions) {
-    if (action.kind === 'defer-gated') continue;
     assertWritable(action.destAbs, guardRoots);
   }
 
@@ -336,7 +329,6 @@ export function apply(
     roots: [],
     files: [],
     seeds: [],
-    deferred: [],
     notes: [],
     recordPath: null,
   };
@@ -352,11 +344,6 @@ export function apply(
   const swapped: Restorable[] = [];
   try {
     for (const action of plan.actions) {
-      if (action.kind === 'defer-gated') {
-        result.deferred.push(action.destAbs);
-        result.notes.push(`deferred ${action.rootId}: ${action.gate}`);
-        continue;
-      }
       if (action.kind === 'replace-root') {
         const rootResult = replaceRoot(action, expected, payload, result.notes);
         result.roots.push(rootResult);
@@ -390,7 +377,6 @@ export function apply(
     // A record that already matches is not rewritten: `changed` describes the tree.
     result.recordPath = writeInstallRecord(context.home, context.project, expected, {
       now: options.now,
-      deferred: result.deferred,
     });
 
     if (options.keepOldCopies !== true) {

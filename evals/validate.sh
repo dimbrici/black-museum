@@ -24,15 +24,28 @@ for t in "$root"/*/; do
   if [ $before -ne 0 ] && [ $after -eq 0 ]; then echo "OK   $n"; else echo "BAD  $n (before=$before after=$after)"; bad=1; fi
   # quality data: edge tests pass on the reference; every planted fault applies and is caught
   if [ -d "$t/quality" ]; then
-    if [ -d "$t/quality/edge" ]; then
-      cp -r "$t/quality/edge" "$w/_edge"
-      (cd "$w" && tmo 120 python3 -m pytest -q -p no:cacheprovider _edge >/dev/null 2>&1) || { echo "BAD  $n edge tests fail on the reference"; bad=1; }
-    fi
+    passes() { # $1 tree: the hidden suite, then the edge suite, each without the other in the tree
+      local d=$1
+      rm -rf "$d/_edge"; (cd "$d" && tmo 120 python3 -m pytest -q -p no:cacheprovider _hidden >/dev/null 2>&1) || return 1
+      [ -d "$t/quality/edge" ] || return 0
+      cp -r "$t/quality/edge" "$d/_edge"; rm -rf "$d/_hidden.off"; mv "$d/_hidden" "$d/_hidden.off"
+      (cd "$d" && tmo 120 python3 -m pytest -q -p no:cacheprovider _edge >/dev/null 2>&1); local rc=$?
+      mv "$d/_hidden.off" "$d/_hidden"; rm -rf "$d/_edge"; return $rc
+    }
+    passes "$w" || { echo "BAD  $n hidden or edge tests fail on the reference"; bad=1; }
+    # planted design flaws: each applies to the reference and keeps the behaviour (tests still pass)
+    for f in "$t"/quality/design/*.patch; do
+      [ -f "$f" ] || continue
+      v=$(mktemp -d); cp -r "$w/." "$v/"
+      if ! (cd "$v" && patch -p1 -s -F0 < "$f" >/dev/null 2>&1); then echo "BAD  $n $(basename "$f") does not apply"; bad=1
+      elif ! passes "$v"; then echo "BAD  $n $(basename "$f") breaks behaviour"; bad=1; fi
+      rm -rf "$v"
+    done
     for f in "$t"/quality/faults/*.patch; do
       [ -f "$f" ] || continue
       v=$(mktemp -d); cp -r "$w/." "$v/"
       if ! (cd "$v" && patch -p1 -s -F0 < "$f" >/dev/null 2>&1); then echo "BAD  $n $(basename "$f") does not apply"; bad=1
-      elif (cd "$v" && suites=(_hidden) && if [ -d _edge ]; then suites+=(_edge); fi && tmo 120 python3 -m pytest -q -p no:cacheprovider "${suites[@]}" >/dev/null 2>&1); then echo "BAD  $n $(basename "$f") is not caught"; bad=1; fi
+      elif passes "$v"; then echo "BAD  $n $(basename "$f") is not caught"; bad=1; fi
       rm -rf "$v"
     done
   fi

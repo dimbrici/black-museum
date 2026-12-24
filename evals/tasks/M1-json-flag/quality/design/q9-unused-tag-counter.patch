@@ -1,0 +1,17 @@
+--- a/inventory/cli.py
++++ b/inventory/cli.py
+@@ -33,6 +33,14 @@
+     rec = item.to_record()
+     rec["value"] = item.value
+     return rec
++
++
++def tag_counts(items: list) -> dict:
++    counts = {}
++    for item in items:
++        for tag in item.tags:
++            counts[tag] = counts.get(tag, 0) + 1
++    return counts
+ 
+ 
+ def cmd_list(args, store: Store) -> int:

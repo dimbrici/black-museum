@@ -71,7 +71,6 @@ def env(tmp_path):
     git(e.repo, "checkout", "-q", "main")
     e.write_pkg()
     e.ledger("## ACCEPTED\n\nreviewed\n\n" + AUTH)
-    write(os.path.join(e.repo, ".planning", "orch", "roles", "models.yaml"), "implementation:\n  size: large\n")
     e.record("handoff")
     return e
 
@@ -311,6 +310,14 @@ def medium(env):
     write(path, text)
 
 
+def lower_the_route(env):
+    """A route below the package's own risk, which choose_route refuses."""
+    medium(env)
+    path = os.path.join(env.repo, ".planning", "ledger", "T1.package.yaml")
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write("route: low-risk\n")
+
+
 def test_medium_risk_needs_a_review_pass(env):
     medium(env)
     env.assert_refused(3, "no PASS review is recorded")
@@ -333,13 +340,8 @@ def test_recorded_metrics_do_not_ask_for_a_review(env):
     assert env.run_merge("--dry-run").returncode == 0
 
 
-def test_small_model_does_not_lift_low_work(env):
-    write(os.path.join(env.repo, ".planning", "orch", "roles", "models.yaml"), "implementation:\n  size: small\n")
-    assert env.run_merge("--dry-run").returncode == 0
-
-
 def test_unknown_route_refuses(env):
-    os.remove(os.path.join(env.repo, ".planning", "orch", "roles", "models.yaml"))
+    lower_the_route(env)
     env.assert_refused(3, "cannot tell the route")
 
 
@@ -404,7 +406,7 @@ def kill_and_go_on(env, proc):
     env.write_pkg()
 
 
-@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
 def test_a_merge_that_is_stopped_leaves_main_as_it_was(env, slow_merge, sig):
     before = env.head()
     slow_merge.send_signal(sig)
@@ -537,7 +539,7 @@ def test_status_names_the_missing_review_the_merge_would_refuse(env):
 
 
 def test_status_names_an_unknown_route(env):
-    os.remove(os.path.join(env.repo, ".planning", "orch", "roles", "models.yaml"))
+    lower_the_route(env)
     assert status_of(env)["missing"] == "route"
 
 

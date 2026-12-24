@@ -5,10 +5,6 @@
 #
 # Every routed role explicitly pins thinking: high; no role inherits a provider default.
 # Keep this setting visible with each assignment so dispatch is deterministic.
-#
-# `size: small | large` on the implementation route is optional and unused by routing.
-# Size no longer picks the delivery route: the risk tier does. CRAP and duplication are
-# recorded, never used to move a package to another route.
 planning:
   provider: github-copilot
   model: gpt-6.1-sol
@@ -19,7 +15,6 @@ implementation:
   model: gpt-6-luna
   thinking: high
   family: gpt
-  size: small
 reviewer:
   provider: opencode-go
   model: deepseek-v4.1-flash

@@ -74,7 +74,7 @@ The diagram's refactoring column still shows the old eight-step refactor variant
 | Diagnose (`review-structure`), gate (`code-factory`), human authorizes owned paths | REF (Entry) |
 | `refactor` block: metric, measure command, direction, golden commands; no metric, no start | REF (Contract) |
 | Handoff check runs battery, golden and measure on base and head; base green, results equal, metric better | REF (Proof) |
-| Route chosen by risk and size like any package | REF; EXEC (routes) |
+| Route chosen by risk like any package | REF; EXEC (routes) |
 | A step that breaks behaviour is reverted, not patched forward | REF (Failure) |
 
 ## Roles, independence, relay, states

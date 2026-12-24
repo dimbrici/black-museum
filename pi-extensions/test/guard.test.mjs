@@ -333,10 +333,10 @@ describe("guard.ts entry: an unnamed session in a herdr pane", () => {
 });
 
 describe("pi started from a shell", () => {
-  const starts = ["pi providers", "pi", 'pi -p "hello"', "pi --model x/y", "cd /x && pi models", "echo hi | pi -p", "bash -c 'pi providers'"];
+  const starts = ["pi providers", "pi", "command pi providers", 'pi -p "hello"', "pi --model x/y", "cd /x && pi models", "echo hi | pi -p", "bash -c 'pi providers'"];
   const harmless = [
     "pi list", "pi --help", "pi -h", "pi --version", "pi -v", "pi --list-models glm", "pi auth check", "pi update pi",
-    "pi mcp list", "pi install npm:x", "ls pi", "which pi", "pip install x", "npm view pi", "echo pi providers",
+    "pi mcp list", "pi install npm:x", "ls pi", "which pi", "command -v pi", "command -V pi", "if ! command -v pi; then echo no; fi", "pip install x", "npm view pi", "echo pi providers",
   ];
 
   for (const command of starts) {

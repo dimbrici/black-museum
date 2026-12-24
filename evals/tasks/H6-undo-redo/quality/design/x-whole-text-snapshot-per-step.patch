@@ -1,0 +1,79 @@
+--- a/texted/editor.py
++++ b/texted/editor.py
+@@ -2,10 +2,12 @@
+ 
+ 
+ class _Step:
+-    __slots__ = ("ops", "before", "after", "typing")
++    __slots__ = ("changed", "old_text", "new_text", "before", "after", "typing")
+ 
+     def __init__(self, before):
+-        self.ops = []          # (start, removed, inserted)
++        self.changed = False
++        self.old_text = ""
++        self.new_text = ""
+         self.before = before   # cursor before the step
+         self.after = before    # cursor after the step
+         self.typing = False
+@@ -48,10 +50,12 @@
+     def begin_group(self):
+         self._typing_end = None
+         self._open = _Step(self.cursor)
++        self._open.old_text = self.text
+ 
+     def end_group(self):
+         step, self._open = self._open, None
+-        if step.ops:
++        if step.changed:
++            step.new_text = self.text
+             step.after = self.cursor
+             self._push(step)
+ 
+@@ -62,8 +66,7 @@
+         if not self._undo:
+             return False
+         step = self._undo.pop()
+-        for start, removed, inserted in reversed(step.ops):
+-            self.text = self.text[:start] + removed + self.text[start + len(inserted):]
++        self.text = step.old_text
+         self.cursor = step.before
+         self._redo.append(step)
+         self._typing_end = None
+@@ -73,8 +76,7 @@
+         if not self._redo:
+             return False
+         step = self._redo.pop()
+-        for start, removed, inserted in step.ops:
+-            self._apply(start, removed, inserted)
++        self.text = step.new_text
+         self.cursor = step.after
+         self._undo.append(step)
+         self._typing_end = None
+@@ -89,22 +91,23 @@
+             self.cursor = cursor_after
+             self._typing_end = None
+             return False
++        old_text = self.text
+         self._apply(start, removed, new)
+         self.cursor = cursor_after
+         if self._open is not None:
+-            self._open.ops.append((start, removed, new))
++            self._open.changed = True
+             return True
+         if (typing and self._typing_end == before and self._undo
+                 and self._undo[-1].typing and self.max_history > 0):
+             top = self._undo[-1]
+-            s0, _, ins = top.ops[0]
+-            top.ops[0] = (s0, "", ins + new)
++            top.new_text = self.text
+             top.after = cursor_after
+             self._redo.clear()
+             self._typing_end = cursor_after
+             return True
+         step = _Step(before)
+-        step.ops.append((start, removed, new))
++        step.old_text = old_text
++        step.new_text = self.text
+         step.after = cursor_after
+         step.typing = typing
+         self._push(step)

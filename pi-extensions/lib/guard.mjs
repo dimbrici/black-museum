@@ -145,6 +145,8 @@ function stripPrefix(words) {
     const w = words[k];
     if (KEYWORDS.has(w) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) {
       k++;
+    } else if (w === "command" && /^-[vV]$/.test(words[k + 1] ?? "")) {
+      return []; // asks where a program is, and runs nothing
     } else if (WRAPPERS.has(base(w))) {
       k++;
       while (k < words.length && words[k].startsWith("-")) {

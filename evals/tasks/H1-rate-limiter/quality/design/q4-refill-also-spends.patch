@@ -1,0 +1,37 @@
+--- a/shipdesk/ratelimit.py
++++ b/shipdesk/ratelimit.py
+@@ -19,15 +19,19 @@
+         self.clock = clock
+         self._buckets = {}
+ 
+-    def _refill(self, key):
++    def _refill(self, key, cost=None):
+         now = self.clock()
+         b = self._buckets.get(key)
+         if b is None:
+             b = self._buckets[key] = [float(self.capacity), now]
+-            return b
+-        elapsed = max(0.0, now - b[1])
+-        b[0] = min(float(self.capacity), b[0] + elapsed * self.refill_rate)
+-        b[1] = max(b[1], now)
++        else:
++            elapsed = max(0.0, now - b[1])
++            b[0] = min(float(self.capacity), b[0] + elapsed * self.refill_rate)
++            b[1] = max(b[1], now)
++        if cost is not None:
++            if b[0] < cost:
++                raise RateLimited((cost - b[0]) / self.refill_rate)
++            b[0] -= cost
+         return b
+ 
+     def tokens(self, key):
+@@ -36,8 +40,4 @@
+     def acquire(self, key, cost=1):
+         if cost <= 0 or cost > self.capacity:
+             raise ValueError("cost must be in (0, capacity]")
+-        b = self._refill(key)
+-        if b[0] >= cost:
+-            b[0] -= cost
+-            return None
+-        raise RateLimited((cost - b[0]) / self.refill_rate)
++        self._refill(key, cost)
