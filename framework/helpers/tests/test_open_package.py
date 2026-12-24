@@ -262,3 +262,13 @@ def test_a_package_that_may_change_a_sensitive_path_starts_higher(repo, owned, a
     assert (got["route"], got["reason"]) == route
     pkg = package_file.load(package_file.find(repo, "T1"))
     assert choose_route.current(repo, pkg) == route
+
+
+@pytest.mark.parametrize("check", ["git diff --name-only HEAD", "git log -1"])
+def test_a_check_that_asks_git_is_refused_before_the_package_is_written(repo, check):
+    """Checks run in a copy of the files without .git, so such a command can never pass."""
+    with pytest.raises(open_package.Refuse) as refused:
+        open_package.open_package(repo, {**REQUEST, "checks": [check]})
+    assert check in str(refused.value)
+    assert "without .git" in str(refused.value)
+    assert not os.path.exists(os.path.join(repo, ".planning", "ledger", "T1.package.yaml"))

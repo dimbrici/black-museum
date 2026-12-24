@@ -4,7 +4,7 @@ Task sets for comparing coding setups on the same work. This folder holds the ta
 
 ## Layout
 
-Each task is a folder under `tasks/`, named by difficulty and number: `E1`–`E7` easy, `M1`–`M7` medium, `H1`–`H7` hard. The real-work tasks are `W1`–`W3` (easy), `R1`, `R2`, `G1` (medium) and `S1`, `D1`, `T1` (hard); see `EVAL-TASKS.md`.
+Each task is a folder under `tasks/`, named by difficulty and number: `E1`–`E7` easy, `M1`–`M7` medium, `H1`–`H7` hard. The real-work tasks are `W1`–`W4` (easy), `R1`, `R2`, `G1` (medium) and `S1`, `D1`, `T1` (hard); see `EVAL-TASKS.md`.
 
 ```text
 tasks/E1-slugify-punctuation/
@@ -31,7 +31,7 @@ Needs Python 3.12 with `pytest`, and optionally a `timeout` command (without one
 bash evals/validate.sh evals/tasks
 ```
 
-For every task it checks that the hidden tests fail on the starting repo and pass once `solution/overlay` is applied. A correct run prints 30 `OK` lines. Tasks with git state have `environment/setup.sh`; `validate.sh` runs it in the temporary copy.
+For every task it checks that the hidden tests fail on the starting repo and pass once `solution/overlay` is applied. A correct run prints 31 `OK` lines. Tasks with git state have `environment/setup.sh`; `validate.sh` runs it in the temporary copy.
 
 ## Why the checks skip this folder
 

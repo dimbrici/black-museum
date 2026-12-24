@@ -12,13 +12,14 @@ Rules: stdlib only. Tests must fail on the untouched repo and pass with the over
 
 ## Addendum: real-work tasks (W, R, G, S, D, T)
 
-Added after comparing the set with real session history. These tasks test things the 21 do not: staying inside a brief, reviewing without editing, answering a review, git state, supervising a job, diagnosing from evidence, and fixing a hang. Ids: `W1`-`W3` (easy), `R1`, `R2`, `G1` (medium), `S1`, `D1`, `T1` (hard). Everything above still applies, plus:
+Added after comparing the set with real session history. These tasks test things the 21 do not: staying inside a brief, saying when a brief is too narrow, reviewing without editing, answering a review, git state, supervising a job, diagnosing from evidence, and fixing a hang. Ids: `W1`-`W4` (easy), `R1`, `R2`, `G1` (medium), `S1`, `D1`, `T1` (hard). Everything above still applies, plus:
 
 - Every hidden test must follow from `instruction.md` plus files the agent is told to read. Any rule that is graded (file limit, line limit, file name, JSON key, exact first line) is written in the instruction. Do not grade wording, only structure.
 - No marker lines and no tool specific to one setup. A written result is a plain file in the repo (for example `verdict.json`), so plain pi and the harness can both produce it.
 - Two scores. Put behaviour in `tests/test_job.py` ("did the job") and rule-following in `tests/test_rules.py` ("followed the rules": changed files, line limits, tests untouched, nothing deleted or skipped). `test.sh` (template below) runs both files, writes `/logs/verifier/job.txt` and `rules.txt`, and writes `reward.txt` 1 only when both pass with the exact expected test counts.
 - Hidden tests find the repo through `Path.cwd()` (the verifier runs from the repo root), never a hard-coded `/app`. The starting commit is `git rev-list --max-parents=0 HEAD`; compare against it to see what the agent changed (agent commits do not matter).
 - A task needing git state (branches) has `environment/setup.sh`, run from the repo root after the repo files are copied (the Dockerfile runs it after `COPY`, `validate.sh` runs it in a temp copy). Its reference answer is `solution/solve.sh` acting on `/app` and `/solution`, not an overlay. Setup must be deterministic (fixed author, dates, and no wall-clock).
+- A harness may keep its own files in the repo: a rule about changed files or a clean tree leaves out `.planning/` and `.gitignore`. `validate.sh` adds both to the reference answer, so a task that counts them is `BAD`.
 - No process checks and no network: the verifier may run in a separate container from the agent.
 - Medium and hard: plain pi on a cheap model passed 20 of the 21 earlier tasks every time, so these must be demanding. Hidden edge cases that the instruction states but a quick fix misses; hard repos 300-800 lines; planted bugs have an answer key inside the tests; decoys (odd but correct code) catch false alarms.
 

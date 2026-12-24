@@ -430,9 +430,9 @@ appears beside the route in the answer, the ledger and the briefs. When `owned_p
 marks with `use: touches` and `then: raise ...`, the package starts on that route. `route` asks for a stricter one; a
 correction keeps at least the risk of the package it replaces.
 
-Before it writes anything it tries the commands in an export of the base. A check that cannot run at all is
-refused, and for a refactor so is any command that fails, since old and new could not be compared. A check that
-only fails today is told in the answer.
+Before it writes anything it tries the commands in an export of the base, which has no `.git`. A check that cannot
+run at all is refused, also a `git` command that finds no repository there, and for a refactor so is any command
+that fails, since old and new could not be compared. A check that only fails today is told in the answer.
 
 `replaces: <id>` corrects an open package. The other fields are copied, the new branch starts from the old
 one's work, the old file stays as it is, and the old package is closed: `orch_run` and the merge refuse it.
