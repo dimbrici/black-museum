@@ -27,7 +27,7 @@ import { join } from "node:path";
 import { runsDir as resolveRunsDir } from "./orch-home.mjs";
 
 import { shellQuote } from "./relay-script.mjs";
-import { whoami } from "./run-identity.mjs";
+import { isOrchestratorName, whoami } from "./run-identity.mjs";
 
 // --- the fence: defaults, and the ceiling a value may not pass ---------------
 // The ceiling guards against a wedged Executor switching its own monitoring off.
@@ -46,9 +46,6 @@ export const KNOCK_GRACE_SECONDS = 600;
 const LOG_TAIL_LINES = 40;
 const STACK_DUMP_LINES = 80;
 const TAIL_READ_BYTES = 262_144;
-
-/** The control plane is not allowed to detach work: it must stay reachable. */
-const ORCHESTRATOR_NAME_RE = /^orchestrator(-[a-z0-9]+)*$/;
 
 /** Local commands only: nothing that reaches a cluster or a cloud may be detached. */
 const FORBIDDEN_COMMAND_WORDS = [
@@ -362,7 +359,8 @@ export function startRun({ command, cwd, stall, overlong, env = process.env, now
       "cannot resolve this session to a herdr agent (no HERDR_PANE_ID, or it is not in the registry), so nothing could be told what the run is doing",
     );
   }
-  if (ORCHESTRATOR_NAME_RE.test(owner.name)) {
+  // The control plane is not allowed to detach work: it must stay reachable.
+  if (isOrchestratorName(owner.name)) {
     throw new Error(`run_command is for workers, not the control plane: '${owner.name}' is an Orchestrator`);
   }
 

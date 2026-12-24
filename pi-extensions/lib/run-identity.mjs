@@ -6,6 +6,18 @@
 
 import { spawnSync } from "node:child_process";
 
+/**
+ * Anchored: a substring test for "orch" let a session named "worker-not-orch" dispatch, and a
+ * stray test run killed a live campaign's runner. It also keeps out discussion sessions such as
+ * "orch_discuss". relay-lib.sh has the same pattern.
+ */
+const ORCHESTRATOR_NAME_RE = /^orchestrator(-[a-z0-9]+)*$/;
+
+/** True for the name of the control plane. */
+export function isOrchestratorName(name) {
+  return typeof name === "string" && ORCHESTRATOR_NAME_RE.test(name.toLowerCase());
+}
+
 /** The herdr binary to call: test override, then herdr's own path, then PATH. */
 export function herdrBin(env = process.env) {
   return env.RUN_RELAY_HERDR_BIN || env.HERDR_BIN_PATH || "herdr";
@@ -64,4 +76,28 @@ export function whoami(env = process.env, bin = herdrBin(env)) {
   const mine = agents.find((entry) => entry?.pane_id === pane);
   if (!mine || typeof mine.name !== "string" || !mine.name) return null;
   return { name: mine.name, pane_id: pane, session_file: env.PI_SESSION_FILE || sessionOf(mine) };
+}
+
+/**
+ * The name of this pi session and where it comes from: pi's own name first, which `/name` sets,
+ * then the herdr agent in this pane, which is what dispatch uses. A session that was never
+ * named has no pi name, so pi alone is not enough. `name` is null when neither knows it, and
+ * callers must not guess then.
+ */
+export function sessionIdentity(pi, env = process.env) {
+  let name;
+  try {
+    name = pi?.getSessionName?.()?.trim();
+  } catch {
+    // no name to read
+  }
+  if (name) return { name, source: "pi session name" };
+  const agent = whoami(env);
+  if (agent) return { name: agent.name.trim(), source: `herdr agent in pane ${agent.pane_id}` };
+  return { name: null, source: "unresolved" };
+}
+
+/** True when this pi session is the control plane. */
+export function isOrchestrator(pi, env = process.env) {
+  return isOrchestratorName(sessionIdentity(pi, env).name);
 }

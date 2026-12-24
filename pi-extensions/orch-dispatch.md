@@ -82,8 +82,8 @@ pattern is anchored: a substring test would match a worker named
 `orch-something`). Anything else is refused with instructions to run `/name
 orchestrator`.
 
-The same pattern is reused by `lib/orch-events.mjs` and `lib/run-store.mjs`, and the
-shell side mirrors it in `.planning/orch/relay-lib.sh`.
+Both the lookup and the pattern live in `lib/run-identity.mjs`, which every extension uses. The
+shell side mirrors the pattern in `.planning/orch/relay-lib.sh`.
 
 ---
 
@@ -630,7 +630,6 @@ Compile-time constants in `orch-dispatch.ts`:
 | `POLL_MS` | `1_500` | Stop polling interval. |
 | `DEFAULT_EXEC_MS` | `60_000` | Timeout on every command the extension runs (herdr included). |
 | `SESSION_SCAN_BYTES` | `262_144` | Head of the session file scanned for the model id. |
-| `ORCHESTRATOR_NAME_RE` | `^orchestrator(-[a-z0-9]+)*$` | Who may use these tools. |
 
 ---
 

@@ -44,6 +44,7 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
 import { orchHome, relayDir } from "./lib/orch-home.mjs";
+import { isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
 import { openPackage } from "./lib/open-package.ts";
 import { saveRequest, wordsOf } from "./lib/request.ts";
 import { runPackage, type HelperStep, type RunDeps } from "./lib/run-package.ts";
@@ -109,15 +110,6 @@ const RELAY_LIB_RELATIVE = ".planning/orch/relay-lib.sh";
  */
 const SESSION_TURN = fileURLToPath(new URL("./lib/session-turn.mjs", import.meta.url));
 
-/**
- * Only the control plane may dispatch. This is anchored rather than a substring
- * search: a substring test for "orch" let a session named "worker-not-orch"
- * through, which is exactly how a stray test run reached into a live campaign and
- * killed its runner. Anchoring also keeps discussion sessions such as "orch_discuss"
- * (decision-workflow participants, not the control plane) out.
- */
-const ORCHESTRATOR_NAME_RE = /^orchestrator(-[a-z0-9]+)*$/;
-
 const MAX_BRIEF_BYTES = 100_000;
 const DEFAULT_CONFIRM_MS = 25_000;
 const DEFAULT_STOP_MS = 60_000;
@@ -176,38 +168,6 @@ async function shOk(pi: ExtensionAPI, cmd: string, args: string[], timeout?: num
 }
 
 /**
- * Who is running this? Two sources, because pi's session name alone is NOT
- * reliable: `getSessionName()` reads a `session_info` entry, and a session that was
- * never named with `/name` has none. That is not hypothetical -- the live
- * Orchestrator session has zero `session_info` entries, so a name-only guard
- * refuses its own Orchestrator, and the same bug left the orchdoc rulebook
- * silently un-injected for days while looking perfectly healthy.
- *
- * So: prefer pi's session name (works headless), otherwise ask herdr which agent
- * owns this pane via HERDR_PANE_ID -- the same registry dispatch itself uses.
- */
-async function resolveIdentity(pi: ExtensionAPI): Promise<{ name?: string; source: string }> {
-  let name: string | undefined;
-  try {
-    name = pi.getSessionName()?.trim() || undefined;
-  } catch {
-    name = undefined;
-  }
-  if (name) return { name, source: "pi session name" };
-
-  const pane = process.env.HERDR_PANE_ID;
-  if (pane) {
-    const agents = (await herdrResult(pi, ["agent", "list"]))?.agents;
-    if (Array.isArray(agents)) {
-      const mine = agents.find((entry: any) => entry?.pane_id === pane);
-      const herdrName = typeof mine?.name === "string" ? mine.name.trim() : "";
-      if (herdrName) return { name: herdrName, source: `herdr agent in pane ${pane}` };
-    }
-  }
-  return { name: undefined, source: "unresolved" };
-}
-
-/**
  * Compare two model ids for equality, tolerating punctuation differences.
  *
  * pi writes some provider ids to the session with punctuation swapped:
@@ -225,9 +185,9 @@ function sameModel(a: string, b: string): boolean {
 }
 
 /** Refuse outside the Orchestrator session. Returns a message, or null to proceed. */
-async function orchestratorOnly(pi: ExtensionAPI): Promise<string | null> {
-  const { name, source } = await resolveIdentity(pi);
-  if (!name || !ORCHESTRATOR_NAME_RE.test(name.toLowerCase())) {
+function orchestratorOnly(pi: ExtensionAPI): string | null {
+  const { name, source } = sessionIdentity(pi);
+  if (!isOrchestratorName(name)) {
     const who = name ? `"${name}" (from ${source})` : `${source}`;
     return (
       `refused: the orch_* tools are Orchestrator-only, and this session identifies as ${who}. ` +
@@ -912,7 +872,7 @@ export default function (pi: ExtensionAPI) {
 
     async execute(_id, params, signal, _onUpdate, ctx: ExtensionContext) {
       if (signal?.aborted) throw new Error("cancelled before dispatch");
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
       return launchWorker(pi, ctx, params);
     },
@@ -938,7 +898,7 @@ export default function (pi: ExtensionAPI) {
       // control-plane tools unguarded created a trap: an authorization test written
       // against the unguarded one reports PASS while proving nothing. Uniform is
       // the only shape that cannot mislead.
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
 
       const relays = relayIndex(ctx.cwd);
@@ -1002,7 +962,7 @@ export default function (pi: ExtensionAPI) {
     }),
 
     async execute(_id, params) {
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
 
       const closePane = params.closePane !== false;
@@ -1101,7 +1061,7 @@ export default function (pi: ExtensionAPI) {
     }),
 
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
 
       const dryRun = Boolean(params.dryRun);
@@ -1248,7 +1208,7 @@ export default function (pi: ExtensionAPI) {
       skills: Type.Optional(Type.Array(Type.String(), { description: "Extra skills for the worker" })),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
       const { id, text } = await openPackage({ cwd: ctx.cwd, reportDir: join(orchHome(ctx.cwd), "reports"), ...params }, {
         run: (request) => runHelper(pi, ctx, OPEN_PACKAGE_RELATIVE, [request], PACKAGE_CHECK_MS),
@@ -1273,7 +1233,7 @@ export default function (pi: ExtensionAPI) {
       out: Type.Optional(Type.String({ description: "Result file, relative to the repo (default .planning/drift/<today>-refs.md)" })),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
       const today = new Date();
       const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
@@ -1317,7 +1277,7 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_id, params, signal, _onUpdate, ctx: ExtensionContext) {
       if (signal?.aborted) throw new Error("cancelled before it started");
-      const refusal = await orchestratorOnly(pi);
+      const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
       // A package file the Planner wrote did not come through orch_open.
       if (existsSync(join(ctx.cwd, ".planning", "ledger", `${params.id}.package.yaml`))) {

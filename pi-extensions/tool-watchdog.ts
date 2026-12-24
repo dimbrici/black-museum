@@ -20,12 +20,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { spawnSync } from "node:child_process";
 
-import {
-  emitEvent,
-  isOrchestratorName,
-  resolveGateName,
-} from "./lib/orch-events.mjs";
-import { herdrBin } from "./lib/run-identity.mjs";
+import { emitEvent } from "./lib/orch-events.mjs";
+import { herdrBin, isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
 import {
   ALERT_KINDS,
   computeAlerts,
@@ -51,7 +47,7 @@ export default function (pi: ExtensionAPI) {
   let timer = null;
 
   pi.on("session_start", async () => {
-    const name = await resolveGateName(pi);
+    const { name } = sessionIdentity(pi);
     gate = { resolved: true, name, orchestrator: isOrchestratorName(name) };
     // The control plane is watched, not watching: it must never alarm about itself.
     // An UNRESOLVED identity still watches: it is a worker whose name we could not
