@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, beforeEach, describe, test } from "node:test";
 import { readRequest } from "../lib/request.ts";
 import { jitiStaticPath, packageEntry } from "./jiti-path.mjs";
 
@@ -107,34 +107,45 @@ before(async () => {
   // The relays run for real, as their own processes. To them every worker is gone, so they end.
   writeFileSync(join(root, "fake", "herdr"), `#!/bin/sh\necho '{"error":{"code":"agent_not_found"}}' >&2\nexit 1\n`, { mode: 0o755 });
   process.env.PATH = `${join(root, "fake")}:${savedPath}`;
-  put(".planning/orch/roles/models.yaml", "implementation:\n  provider: fake\n  model: coder\n  family: a\n  size: large\nresearch:\n  provider: fake\n  model: coder\n  family: a\nreviewer:\n  provider: fake\n  model: judge\n  family: b\n");
+  put(".planning/orch/roles/models.yaml", "implementation:\n  provider: fake\n  model: coder\n  family: a\n  size: large\nresearch:\n  provider: fake\n  model: coder\n  family: a\nreviewer:\n  provider: fake\n  model: judge\n  family: b\nghost:\n  provider: fake\n  model: coder\n  family: a\n");
 });
 
 after(() => {
   if (savedHome === undefined) delete process.env.ORCH_HOME;
   else process.env.ORCH_HOME = savedHome;
   process.env.PATH = savedPath;
-  rmSync(root, { recursive: true, force: true });
+  // The relays of the last dispatches may still be writing there. Their scripts are in `root`.
+  spawnSync("pkill", ["-f", root]);
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 /** Only herdr, pi and the running relays are faked, and they answer from the files in `fake`. */
 const fake = (name) => join(root, "fake", name);
 const agentFile = (name) => fake(`${name}.json`);
 let tabsCreated = 0;
+/** Every herdr command, as the extension gave it. */
+const herdrCalls = [];
+/** What the fake herdr does wrong for the next dispatch. */
+let trouble = {};
 
 function fakeCommand(cmd, args) {
   const answer = (value) => ({ stdout: JSON.stringify(value), stderr: "", code: 0 });
-  if (cmd === "pgrep") return { stdout: "", stderr: "", code: 1 };
+  if (cmd === "pgrep") return trouble.relayRuns ? { stdout: "4242\n", stderr: "", code: 0 } : { stdout: "", stderr: "", code: 1 };
   if (cmd === "pi") return { stdout: "ready\n", stderr: "", code: 0 };
   if (cmd !== "herdr") return null;
   const [group, verb, name] = args;
+  herdrCalls.push(args);
   if (group === "tab" && verb === "create") tabsCreated += 1;
   if (group === "tab") return answer({ result: { root_pane: { pane_id: "w1:p1" }, tab: { tab_id: "w1:t1" } } });
   if (verb === "start") {
-    const model = args[args.indexOf("--model") + 1].split("/")[1];
+    const model = trouble.model ?? args[args.indexOf("--model") + 1].split("/")[1];
     writeFileSync(fake("session.jsonl"), JSON.stringify({ model }));
     writeFileSync(agentFile(name), "idle");
     writeFileSync(fake("last-start"), args.join(" "));
+  }
+  if (verb === "prompt" && trouble.dropPrompts > 0) {
+    trouble.dropPrompts -= 1;
+    return trouble.refusal ? { stdout: "", stderr: trouble.refusal, code: 1 } : answer({});
   }
   if (verb === "prompt") {
     writeFileSync(agentFile(name), "working");
@@ -226,4 +237,104 @@ test("a dispatch refused because the name is taken opens no tab", async (t) => {
   const before = tabsCreated;
   await assert.rejects(dispatchTool.execute("id", params, undefined, undefined, { cwd: repo }), /already exists/);
   assert.equal(tabsCreated, before);
+});
+
+describe("orch_dispatch", () => {
+  const dispatch = async (n, extra = {}) => {
+    const reportPath = join(root, "home", `D${n}.md`);
+    put(`brief-d${n}.md`, `Look into it. Write your report to ${reportPath}\n`);
+    herdrCalls.length = 0;
+    const agent = `d${n}_research`;
+    const params = {
+      role: "research", agent, briefPath: `brief-d${n}.md`, reportPath, relayTask: `D${n}-RESEARCH`,
+      tabLabel: `d${n} - look into it`, confirmMs: 1_000, ...extra,
+    };
+    const result = await dispatchTool.execute("id", params, undefined, undefined, { cwd: repo });
+    return { reportPath, agent, text: result.content[0].text, details: result.details };
+  };
+  const call = (group, verb) => herdrCalls.find((args) => args[0] === group && args[1] === verb);
+  const prompts = () => herdrCalls.filter((args) => args[1] === "prompt").length;
+
+  beforeEach(() => {
+    trouble = {};
+  });
+
+  test("starts the worker on the model of its role, and says so in two lines", async (t) => {
+    if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+    const { reportPath, agent, text, details } = await dispatch(1, { workspace: "wB" });
+    assert.deepEqual(call("tab", "create"), ["tab", "create", "--cwd", repo, "--label", "d1 - look into it", "--workspace", "wB"]);
+    const start = call("agent", "start");
+    const skillsFrom = start.indexOf("--skill");
+    assert.deepEqual(start.slice(0, skillsFrom), [
+      "agent", "start", agent, "--kind", "pi", "--pane", "w1:p1", "--", "--model", "fake/coder", "--orch-role", "research",
+      "--orch-result", `${reportPath}.result.json`, "--orch-kind", "other", "--name", agent,
+    ]);
+    assert.deepEqual(start.slice(skillsFrom), details.skills.flatMap((path) => ["--skill", path]));
+    assert.ok(details.skills.length > 0);
+    assert.equal(prompts(), 1);
+    assert.equal(text.split("\n").length, 2, text);
+    assert.match(text, /^dispatched d1_research role=research model=fake\/coder \(ok\) pane=w1:p1 tab=w1:t1 state=working$/m);
+    assert.deepEqual([details.promptRetried, details.turnStarted, details.modelConfirmed], [false, true, true]);
+  });
+
+  test("a pane that is given is used, and no tab is opened", async (t) => {
+    if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+    const { text } = await dispatch(2, { pane: "w9:p9", tabLabel: undefined });
+    assert.equal(call("tab", "create"), undefined);
+    assert.match(text, /pane=w9:p9 state=working/);
+  });
+
+  for (const [n, how, refusal] of [[3, "is dropped", undefined], [4, "is refused because the session is not ready", "agent_not_ready"]]) {
+    test(`a prompt that ${how} is sent once more`, async (t) => {
+      if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+      trouble = { dropPrompts: 1, refusal };
+      const { text, details } = await dispatch(n);
+      assert.equal(prompts(), 2);
+      assert.match(text, /note: the prompt was resubmitted once/);
+      assert.deepEqual([details.promptAccepted, details.promptRetried, details.turnStarted], [true, true, true]);
+    });
+  }
+
+  test("a prompt that fails for another reason is not sent again, and the reply warns", async (t) => {
+    if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+    trouble = { dropPrompts: 1, refusal: "no such pane" };
+    const { text } = await dispatch(5);
+    assert.equal(prompts(), 1);
+    assert.match(text, /WARNING: prompt rejected: no such pane/);
+    assert.match(text, /WARNING: no working\/blocked\/done state was observed/);
+  });
+
+  test("a session on another model is reported", async (t) => {
+    if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+    trouble = { model: "other" };
+    const { text, details } = await dispatch(6);
+    assert.match(text, /\(MISMATCH\)/);
+    assert.match(text, /WARNING: the live session is NOT on the assigned model/);
+    assert.equal(details.modelConfirmed, false);
+  });
+
+  for (const [what, extra, why, how = {}] of [
+    ["a report in another project's folder", { reportPath: "/tmp/orch/other/x.md" }, /refused/],
+    ["a bad name", { agent: "Research One" }, /refused/],
+    ["neither a pane nor a tab label", { tabLabel: undefined }, /give either pane/],
+    ["a role with no skills", { role: "ghost" }, /ghost/],
+    ["a task whose earlier relay still runs", { relayTask: "D1-RESEARCH" }, /still has a live watcher/, { relayRuns: true }],
+  ]) {
+    test(`${what} is refused before anything starts`, async (t) => {
+      if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+      trouble = how;
+      await assert.rejects(dispatch(7, extra), why);
+      assert.equal(call("agent", "start"), undefined);
+      assert.equal(call("tab", "create"), undefined);
+    });
+  }
+
+  test("a brief that names another report is refused before anything starts, unless the call allows it", async (t) => {
+    if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+    const reportPath = join(root, "home", "ELSEWHERE.md");
+    await assert.rejects(dispatch(8, { reportPath }), /reportPath/);
+    assert.equal(call("tab", "create"), undefined);
+    await dispatch(8, { reportPath, allowUnmatchedBrief: true });
+    assert.ok(call("agent", "start"));
+  });
 });

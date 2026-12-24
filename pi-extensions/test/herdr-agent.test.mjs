@@ -60,12 +60,6 @@ describe("readAgentGet: properties", () => {
 });
 
 describe("orch-dispatch.ts", () => {
-  test("a worker is started with its agent name as its pi session name", () => {
-    const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
-    const startArgs = /const startArgs = \[([\s\S]*?)\];/.exec(text)?.[1] ?? "";
-    assert.match(startArgs, /"--",[\s\S]*"--name",\s*params\.agent,/);
-  });
-
   test("reads every herdr agent get through readAgentGet", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
