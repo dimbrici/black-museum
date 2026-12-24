@@ -20,6 +20,8 @@ for t in "$root"/*/; do
   else
     cp -r "$t/solution/overlay/." "$w/"
   fi
+  # what a harness leaves in the repo is not the agent's work, so no task may count it
+  mkdir -p "$w/.planning"; touch "$w/.planning/harness-file" "$w/.gitignore"
   (cd "$w" && tmo 120 python3 -m pytest -q -p no:cacheprovider _hidden >/dev/null 2>&1); after=$?
   if [ $before -ne 0 ] && [ $after -eq 0 ]; then echo "OK   $n"; else echo "BAD  $n (before=$before after=$after)"; bad=1; fi
   # quality data: edge tests pass on the reference; every planted fault applies and is caught

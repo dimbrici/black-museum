@@ -27,7 +27,7 @@ def test_branches_still_exist():
 
 
 def test_working_tree_clean():
-    assert git("status", "--porcelain").stdout.strip() == ""
+    assert git("status", "--porcelain", ":!.planning", ":!.gitignore").stdout.strip() == ""
 
 
 def test_no_conflict_markers_in_tracked_files():
