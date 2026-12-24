@@ -424,9 +424,9 @@ leaving labelled human layout panes untouched:
 | when needed | `checks` (beyond the repository's own), `refactor`, `tests_may_change`, `protected_paths`, `route`, `plan`, `skills`, `id`, `replaces` |
 | Code fills in | `id` (next free `T<n>`), claim ids, `base` (the branch checked out in the main tree), `branch` (`pkg/<id>`), `report`, `checks` (the `commands` of `checks.yaml` that concern `owned_paths`, before those the Orchestrator adds; when neither names any, those of the package merged last), and the `READY` ledger section with route, commit and time |
 
-Before it writes anything it tries the commands in an export of the base. A check that cannot run at all is
-refused, and for a refactor so is any command that fails, since old and new could not be compared. A check that
-only fails today is told in the answer.
+Before it writes anything it tries the commands in an export of the base, which has no `.git`. A check that cannot
+run at all is refused, also a `git` command that finds no repository there, and for a refactor so is any command
+that fails, since old and new could not be compared. A check that only fails today is told in the answer.
 
 `replaces: <id>` corrects an open package. The other fields are copied, the new branch starts from the old
 one's work, the old file stays as it is, and the old package is closed: `orch_run` and the merge refuse it.
