@@ -24,7 +24,7 @@ Run in the main tree. Steps, stopping at the first failure:
   8. run the checks again; a check that passed before and fails now: abort
   9. commit "merge(<ID>): <branch> into <base>"
 
-A merge that is stopped (SIGTERM, SIGINT) stops its running check, undoes the merge and
+A merge that is stopped (SIGTERM, SIGINT, or SIGHUP from a closed terminal) stops its running check, undoes the merge and
 exits 3. One that is killed cannot undo anything, so the next merge does it first; if
 something else changed in the tree since, it refuses instead.
 
@@ -197,7 +197,7 @@ class Checks:
     def __init__(self):
         self.stopped = False
         self._running = None
-        for sig in (signal.SIGTERM, signal.SIGINT):
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(sig, self._stop)
 
     def _stop(self, *_):
