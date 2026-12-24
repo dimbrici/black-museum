@@ -20,9 +20,6 @@ export type OwnedRoot = {
   base: OwnedBase;
   destRel: string;
   selections: Selection[];
-  // Gated roots are inspected by every verb but only written when the caller
-  // supplies explicit authority (Gate 1, QP-009 / T248).
-  gate?: string;
 };
 
 export type OwnedFile = {
@@ -72,7 +69,6 @@ export const OWNED_ROOTS: OwnedRoot[] = [
     base: 'home',
     destRel: '.pi/agent/extensions',
     selections: [{ from: 'pi-extensions', depth: 'recursive' }],
-    gate: 'Gate 1 (QP-009 / T248): extension deploy authority',
   },
 ];
 

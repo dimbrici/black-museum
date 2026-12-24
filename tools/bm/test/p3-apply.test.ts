@@ -398,7 +398,7 @@ test('apply: the protected-path guard refuses a hand-made plan before any write'
     };
     const homeBefore = hashTree(home);
     assert.throws(
-      () => apply(plan, payload, { home, project, identity: 'current-ref' }),
+      () => apply(plan, payload, { home, project }),
       (error: unknown) => error instanceof BmError && error.kind === 'guard',
     );
     assert.deepEqual(diffHashes(homeBefore, hashTree(home)), [], 'the guard fires before the first write');
@@ -424,7 +424,7 @@ test('apply: a blocked plan is refused rather than partially executed', () => {
       exitCode: 5,
     };
     assert.throws(
-      () => apply(plan, payload, { home, project, identity: 'current-ref' }),
+      () => apply(plan, payload, { home, project }),
       (error: unknown) => error instanceof BmError && error.kind === 'apply',
     );
     assert.equal(fs.existsSync(path.join(home, FRAMEWORK_HOME)), false);
@@ -434,11 +434,6 @@ test('apply: a blocked plan is refused rather than partially executed', () => {
 });
 
 void PRODUCED_FILES;
-
-// The record is the only thing `check --identity recorded` can compare against, so
-// an install that leaves the tree healthy must leave a usable record behind, even
-// when it wrote no file: otherwise its own check fails on the home it just blessed.
-
 
 test('install: a foreign path in any owned root blocks the run and deletes nothing', () => {
   const root = tempDir('apply-foreign-any-root');

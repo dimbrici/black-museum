@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { apply, writeInstallRecord } from './apply.ts';
-import { expectedFromPayload, inspectHome, type CheckIdentity } from './inspect.ts';
+import { expectedFromPayload, inspectHome } from './inspect.ts';
 import { localPayload } from './local-source.ts';
 import { applyProviderOverrides, readProviderOverrides } from './overrides.ts';
 import { installPackages, type Flags, type PiPackage } from './packages.ts';
@@ -34,16 +34,8 @@ export type MachineOptions = {
   sink: (line: string) => void;
 };
 
-const IDENTITY: CheckIdentity = 'current-ref';
-
-// The machine is set up by npm, not by a launcher directory on PATH, so the
-// prerequisites `install` used to demand do not apply here.
 function inspect(options: MachineOptions, payload: Payload) {
-  const report = inspectHome(
-    expectedFromPayload(payload, { home: options.home, project: options.project, identity: IDENTITY }),
-    { stale: null },
-  );
-  return { ...report, prerequisites: { missing: [], present: [], checked: [] } };
+  return inspectHome(expectedFromPayload(payload, { home: options.home, project: options.project }));
 }
 
 function sourcePayload(options: MachineOptions, stage: string): Payload {
@@ -58,7 +50,7 @@ export function machineIsCurrent(options: MachineOptions): { current: boolean; s
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-stage-'));
   try {
     const payload = sourcePayload(options, stage);
-    const plan = planApply(inspect(options, payload), { allowGatedExtensions: true });
+    const plan = planApply(inspect(options, payload));
     return { current: plan.kind === 'no-op', sha: payload.resolved.shortSha };
   } finally {
     removeTree(stage);
@@ -66,8 +58,8 @@ export function machineIsCurrent(options: MachineOptions): { current: boolean; s
 }
 
 function applyFiles(options: MachineOptions, payload: Payload): { lines: string[]; code: number; changed: boolean } {
-  const context = { home: options.home, project: options.project, identity: IDENTITY };
-  const plan = planApply(inspect(options, payload), { allowGatedExtensions: true });
+  const context = { home: options.home, project: options.project };
+  const plan = planApply(inspect(options, payload));
   const lines = plan.notes.map((note) => `note: ${note}`);
   if (plan.kind === 'blocked') {
     for (const blocked of plan.blocked) lines.push(`blocked (${blocked.kind}): ${blocked.detail}`);

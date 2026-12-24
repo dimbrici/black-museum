@@ -1,8 +1,7 @@
-// P2 inspect half: one inspection shared by both verbs. It hashes every
+// P2 inspect half: one inspection of the home. It hashes every
 // destination this tool owns against the fetched payload, detects files present in
 // an owned root that the payload does not explain (foreign, a stop condition),
-// detects an extension Pi would load twice, checks prerequisites, and reads the
-// install record used by the "recorded" comparison identity.
+// and detects an extension Pi would load twice.
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -14,7 +13,6 @@ import {
   mapSourceToDest,
   projectExtensionRoot,
   seedRelsForRoot,
-  TABLE_VERSION,
 } from './map.ts';
 import type { Payload } from './source.ts';
 import {
@@ -25,14 +23,7 @@ import {
   sha256OfFile,
   snapshotDirs,
   walkTree,
-  whichBinary,
 } from './util.ts';
-
-// Gate 2 is open: the comparison identity is a parameter supplied by the caller,
-// never a default chosen here.
-export type CheckIdentity = 'recorded' | 'current-ref';
-
-export const CHECK_IDENTITIES: CheckIdentity[] = ['recorded', 'current-ref'];
 
 export type ExpectedFile = {
   rel: string;
@@ -45,7 +36,6 @@ export type ExpectedFile = {
 export type ExpectedRoot = {
   id: string;
   destAbs: string;
-  gate: string | null;
   // Destination-relative paths a seed may occupy inside this root. Absent from a
   // clean root is a failure; present with space-edited content is not drift.
   seedRels: string[];
@@ -69,7 +59,6 @@ export type ExpectedSeed = {
 
 export type Expected = {
   resolved: Payload['resolved'];
-  identity: CheckIdentity;
   home: string;
   project: string;
   frameworkHome: string;
@@ -81,7 +70,7 @@ export type Expected = {
 
 export function expectedFromPayload(
   payload: Payload,
-  context: { home: string; project: string; identity: CheckIdentity },
+  context: { home: string; project: string },
 ): Expected {
   const table = loadOwnedTable();
   const home = path.resolve(context.home);
@@ -91,7 +80,6 @@ export function expectedFromPayload(
   const roots: ExpectedRoot[] = table.roots.map((root) => ({
     id: root.id,
     destAbs: mapSourceToDest(root, home),
-    gate: root.gate ?? null,
     seedRels: seedRelsForRoot(root, home),
     files: payload.files
       .filter((file) => file.rootId === root.id)
@@ -107,7 +95,6 @@ export function expectedFromPayload(
 
   return {
     resolved: payload.resolved,
-    identity: context.identity,
     home,
     project: path.resolve(context.project),
     frameworkHome: frameworkHomeOf(home),
@@ -138,7 +125,6 @@ export type RootStatus = 'match' | 'absent' | 'drift' | 'symlink';
 export type RootCheck = {
   id: string;
   destAbs: string;
-  gate: string | null;
   present: boolean;
   symlink: boolean;
   status: RootStatus;
@@ -174,17 +160,8 @@ export type SeedCheck = {
 // Per root id: the sha256 of each installed file, by its path in that root.
 export type InstalledFiles = Record<string, Record<string, string>>;
 
-export type RecordCheck = {
-  path: string;
-  exists: boolean;
-  // A record file that is present but cannot be read as a record is corruption,
-  // not absence: `check` says so, and `install` repairs it rather than reporting
-  // a fresh install as having no record at all.
-  corrupt: boolean;
-  tableVersion: string | null;
+export type InstallRecord = {
   sha: string | null;
-  shortSha: string | null;
-  installedAt: string | null;
   // What the last run installed. Empty for a record of an earlier bm version.
   files: InstalledFiles;
 };
@@ -195,22 +172,13 @@ export type DuplicateCheck = {
   projectPath: string;
 };
 
-export type PrerequisiteReport = { missing: string[]; present: string[]; checked: string[] };
-
 export type Report = {
   home: string;
   project: string;
-  frameworkHome: string;
-  resolved: Payload['resolved'];
-  identity: CheckIdentity;
-  prerequisites: PrerequisiteReport;
   roots: RootCheck[];
   ownedFiles: OwnedFileCheck[];
   seeds: SeedCheck[];
-  extensions: { destAbs: string; names: string[]; foreign: string[]; present: boolean };
   duplicates: DuplicateCheck[];
-  record: RecordCheck;
-  stale: { recordedSha: string; currentSha: string; isStale: boolean } | null;
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -230,42 +198,14 @@ function installedFiles(raw: unknown): InstalledFiles {
   return out;
 }
 
-export function readInstallRecord(home: string): RecordCheck {
-  const recordPath = installRecordPath(home);
-  const raw = readJsonIfExists(recordPath);
-  const asRecord = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+// A missing or unreadable record reads as empty, and the next install writes it anew.
+export function readInstallRecord(home: string): InstallRecord {
+  const raw = readJsonIfExists(installRecordPath(home));
+  const record = isObject(raw) ? raw : {};
   return {
-    path: recordPath,
-    exists: exists(recordPath),
-    corrupt: exists(recordPath) && asRecord === null,
-    tableVersion: typeof asRecord?.tableVersion === 'string' ? asRecord.tableVersion : null,
-    sha: typeof asRecord?.sha === 'string' ? asRecord.sha : null,
-    shortSha: typeof asRecord?.shortSha === 'string' ? asRecord.shortSha : null,
-    installedAt: typeof asRecord?.installedAt === 'string' ? asRecord.installedAt : null,
-    files: installedFiles(asRecord?.files),
+    sha: typeof record.sha === 'string' ? record.sha : null,
+    files: installedFiles(record.files),
   };
-}
-
-export type PrerequisiteEnv = Record<string, string | undefined>;
-
-// Prerequisite list is fixed here (plan §4 P2): git, node, and the resolved home's
-// launcher directory on PATH.
-export function checkPrerequisites(home: string, env: PrerequisiteEnv): PrerequisiteReport {
-  const launcherDir = path.join(path.resolve(home), '.local', 'bin');
-  const checked: string[] = ['git', 'node', launcherDir];
-  const missing: string[] = [];
-  const present: string[] = [];
-  for (const binary of ['git', 'node']) {
-    if (whichBinary(binary, env) === null) missing.push(binary);
-    else present.push(binary);
-  }
-  const pathEntries = (env.PATH ?? '')
-    .split(path.delimiter)
-    .filter((entry) => entry !== '')
-    .map((entry) => path.resolve(entry));
-  if (pathEntries.includes(path.resolve(launcherDir))) present.push(launcherDir);
-  else missing.push(`${launcherDir} (not on PATH)`);
-  return { missing, present, checked };
 }
 
 function parentDirs(rels: Iterable<string>): Set<string> {
@@ -286,7 +226,6 @@ function checkRoot(root: ExpectedRoot, installed: Record<string, string>): RootC
   const base: RootCheck = {
     id: root.id,
     destAbs: root.destAbs,
-    gate: root.gate,
     present: exists(root.destAbs),
     symlink: isSymlink(root.destAbs),
     status: 'absent',
@@ -405,17 +344,10 @@ function checkSeed(expected: ExpectedSeed): SeedCheck {
   };
 }
 
-export type InspectOptions = {
-  env?: PrerequisiteEnv;
-  stale?: { recordedSha: string; currentSha: string } | null;
-};
-
-export function inspectHome(expected: Expected, options: InspectOptions = {}): Report {
-  const env = options.env ?? process.env;
+export function inspectHome(expected: Expected): Report {
   const record = readInstallRecord(expected.home);
   const roots = expected.roots.map((root) => checkRoot(root, record.files[root.id] ?? {}));
   const extensionRoot = expected.roots.find((root) => root.id === 'extensions');
-  const extensionCheck = roots.find((root) => root.id === 'extensions');
   const globalExtensionRoot = extensionRoot?.destAbs ?? '';
   const projectRoot = projectExtensionRoot(expected.project);
   const globalNames = new Set(extensionNames(globalExtensionRoot));
@@ -430,34 +362,9 @@ export function inspectHome(expected: Expected, options: InspectOptions = {}): R
   return {
     home: expected.home,
     project: expected.project,
-    frameworkHome: expected.frameworkHome,
-    resolved: expected.resolved,
-    identity: expected.identity,
-    prerequisites: checkPrerequisites(expected.home, env),
     roots,
     ownedFiles: expected.ownedFiles.map(checkOwnedFile),
     seeds: expected.seeds.map(checkSeed),
-    extensions: {
-      destAbs: globalExtensionRoot,
-      names: [...globalNames].sort(),
-      // Every path in the extensions root the payload does not explain, including
-      // nested ones, because folder replacement would remove all of them.
-      foreign: extensionCheck === undefined ? [] : [...extensionCheck.foreign, ...extensionCheck.foreignDirs],
-      present: extensionCheck?.present ?? false,
-    },
     duplicates,
-    record,
-    stale:
-      options.stale === undefined || options.stale === null
-        ? null
-        : {
-            recordedSha: options.stale.recordedSha,
-            currentSha: options.stale.currentSha,
-            isStale: options.stale.recordedSha !== options.stale.currentSha,
-          },
   };
-}
-
-export function tableVersion(): string {
-  return TABLE_VERSION;
 }
