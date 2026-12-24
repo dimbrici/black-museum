@@ -1,0 +1,32 @@
+--- a/geo/lookup.py
++++ b/geo/lookup.py
+@@ -25,18 +25,17 @@
+     def _fresh(self, stored_at: float, now: float) -> bool:
+         return self.ttl is None or now - stored_at < self.ttl
+ 
+-    def _purge(self) -> None:
++    def _purge_and_get(self, key: Optional[str] = None):
+         now = self.clock()
+         for k in [k for k, (t, _) in self._cache.items() if not self._fresh(t, now)]:
+             del self._cache[k]
++        return self._cache.get(key)
+ 
+     def resolve(self, key: str) -> Optional[dict]:
+         key = normalize_key(key)
+-        entry = self._cache.get(key)
++        entry = self._purge_and_get(key)
+         if entry is not None:
+-            if self._fresh(entry[0], self.clock()):
+-                return entry[1]
+-            del self._cache[key]
++            return entry[1]
+         record = self.backend.fetch(key)
+         if record is None:
+             return None
+@@ -49,5 +48,5 @@
+         return self._cache.pop(normalize_key(key), None) is not None
+ 
+     def __len__(self) -> int:
+-        self._purge()
++        self._purge_and_get()
+         return len(self._cache)

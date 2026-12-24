@@ -1,0 +1,30 @@
+--- a/appconf/toml_loader.py
++++ b/appconf/toml_loader.py
+@@ -4,6 +4,8 @@
+ from .errors import ConfigError
+ from .defaults import fresh_defaults
+ 
++_DEFAULTS = fresh_defaults()
++
+ 
+ def read_toml(path) -> dict:
+     """Parse a TOML file into {section: {key: typed value}} for known keys, type-checked."""
+@@ -14,15 +16,14 @@
+             data = tomllib.load(fh)
+     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+         raise ConfigError(f"{path}: invalid TOML: {exc}") from None
+-    defaults = fresh_defaults()
+     out = {}
+     for section, values in data.items():
+-        if section not in defaults or not isinstance(values, dict):
++        if section not in _DEFAULTS or not isinstance(values, dict):
+             continue
+         for key, value in values.items():
+-            if key not in defaults[section]:
++            if key not in _DEFAULTS[section]:
+                 continue
+-            out.setdefault(section, {})[key] = _check(f"{section}.{key}", value, defaults[section][key])
++            out.setdefault(section, {})[key] = _check(f"{section}.{key}", value, _DEFAULTS[section][key])
+     return out
+ 
+ 

@@ -1,0 +1,61 @@
+--- a/appconf/toml_loader.py
++++ b/appconf/toml_loader.py
+@@ -2,28 +2,17 @@
+ import tomllib
+ 
+ from .errors import ConfigError
+-from .defaults import fresh_defaults
+ 
+ 
+ def read_toml(path) -> dict:
+-    """Parse a TOML file into {section: {key: typed value}} for known keys, type-checked."""
++    """Parse a TOML file into its tables, with typed values."""
+     if not os.path.exists(path):
+         raise ConfigError(f"config file not found: {path}")
+     try:
+         with open(path, "rb") as fh:
+-            data = tomllib.load(fh)
++            return tomllib.load(fh)
+     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+         raise ConfigError(f"{path}: invalid TOML: {exc}") from None
+-    defaults = fresh_defaults()
+-    out = {}
+-    for section, values in data.items():
+-        if section not in defaults or not isinstance(values, dict):
+-            continue
+-        for key, value in values.items():
+-            if key not in defaults[section]:
+-                continue
+-            out.setdefault(section, {})[key] = _check(f"{section}.{key}", value, defaults[section][key])
+-    return out
+ 
+ 
+ def _check(where: str, value, default):
+--- a/appconf/loader.py
++++ b/appconf/loader.py
+@@ -4,7 +4,7 @@
+ from .defaults import fresh_defaults
+ from .env import env_overrides
+ from .ini_loader import read_ini
+-from .toml_loader import read_toml
++from .toml_loader import _check, read_toml
+ 
+ 
+ def _apply(cfg: dict, layer: dict, label: str) -> None:
+@@ -19,10 +19,13 @@
+ 
+ 
+ def _apply_typed(cfg: dict, layer: dict) -> None:
+-    """Merge already-typed (and validated) values; unknown keys are ignored."""
++    """Type-check and merge already-typed values; unknown keys are ignored."""
+     for section, values in layer.items():
+-        if section in cfg:
+-            cfg[section].update({k: v for k, v in values.items() if k in cfg[section]})
++        if section not in cfg or not isinstance(values, dict):
++            continue
++        for key, value in values.items():
++            if key in cfg[section]:
++                cfg[section][key] = _check(f"{section}.{key}", value, cfg[section][key])
+ 
+ 
+ def load_config(path=None, environ=None) -> dict:

@@ -1,0 +1,11 @@
+--- a/shipdesk/worker.py
++++ b/shipdesk/worker.py
+@@ -30,7 +30,7 @@
+                 self.limiter.acquire(f"worker:{job['kind']}")
+             self.results.append(self._dispatch(job))
+         except RateLimited as exc:
+-            self.queue.push_front(job)
++            self.queue._jobs.appendleft(job)
+             self.retry_after = exc.retry_after
+             return "deferred"
+         except ShipDeskError as exc:

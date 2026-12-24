@@ -1,0 +1,42 @@
+--- a/texted/editor.py
++++ b/texted/editor.py
+@@ -38,7 +38,7 @@
+     def redo_depth(self):
+         return len(self._redo)
+ 
+-    def _push(self, step):
++    def _peek_history(self, step):
+         self._redo.clear()
+         if self.max_history <= 0:
+             return
+@@ -53,7 +53,7 @@
+         step, self._open = self._open, None
+         if step.ops:
+             step.after = self.cursor
+-            self._push(step)
++            self._peek_history(step)
+ 
+     def _apply(self, start, removed, inserted):
+         self.text = self.text[:start] + inserted + self.text[start + len(removed):]
+@@ -107,18 +107,18 @@
+         step.ops.append((start, removed, new))
+         step.after = cursor_after
+         step.typing = typing
+-        self._push(step)
++        self._peek_history(step)
+         self._typing_end = cursor_after if typing else None
+         return True
+ 
+-    def _typing_flag(self, s):
++    def _is_newline(self, s):
+         return len(s) == 1 and s != "\n"
+ 
+     def insert(self, s):
+         """Insert ``s`` at the cursor; the cursor ends up after it."""
+         if not s:
+             return
+-        self._edit(self.cursor, self.cursor, s, self.cursor + len(s), typing=self._typing_flag(s))
++        self._edit(self.cursor, self.cursor, s, self.cursor + len(s), typing=self._is_newline(s))
+ 
+     def backspace(self, count=1):
+         """Delete up to ``count`` characters before the cursor."""

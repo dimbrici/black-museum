@@ -1,0 +1,23 @@
+--- a/workpool/pool.py
++++ b/workpool/pool.py
+@@ -130,7 +130,19 @@
+                         return
+                 task = self._queue.popleft()
+                 self._cv.notify_all()
+-            self._execute(task)
++            try:
++                value = task.fn(*task.args, **task.kwargs)
++            except Exception as exc:
++                with self._cv:
++                    self._stats["failed"] += 1
++                errors = task.handle._set_exception(exc)
++            else:
++                with self._cv:
++                    self._stats["completed"] += 1
++                errors = task.handle._set_result(value)
++            if errors:
++                with self._cv:
++                    self._stats["callback_errors"] += errors
+ 
+     def _worker(self):
+         self._local.in_pool = True

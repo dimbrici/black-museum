@@ -1,0 +1,41 @@
+--- a/appconf/loader.py
++++ b/appconf/loader.py
+@@ -25,15 +25,34 @@
+             cfg[section].update({k: v for k, v in values.items() if k in cfg[section]})
+ 
+ 
++class FileFormat:
++    """A config file format: how to read a file and merge it into the config."""
++
++    def merge_into(self, cfg: dict, path: str) -> None:
++        raise NotImplementedError
++
++
++class IniFormat(FileFormat):
++    def merge_into(self, cfg: dict, path: str) -> None:
++        _apply(cfg, read_ini(path), "")
++
++
++class TomlFormat(FileFormat):
++    def merge_into(self, cfg: dict, path: str) -> None:
++        _apply_typed(cfg, read_toml(path))
++
++
++class FormatFactory:
++    def create(self, path: str) -> FileFormat:
++        return TomlFormat() if path.lower().endswith(".toml") else IniFormat()
++
++
+ def load_config(path=None, environ=None) -> dict:
+     """Defaults, then the file at `path` (TOML if *.toml, else INI), then environment."""
+     cfg = fresh_defaults()
+     if path is not None:
+         path = os.fspath(path)
+-        if path.lower().endswith(".toml"):
+-            _apply_typed(cfg, read_toml(path))
+-        else:
+-            _apply(cfg, read_ini(path), "")
++        FormatFactory().create(path).merge_into(cfg, path)
+     if environ is None:
+         environ = os.environ
+     _apply(cfg, env_overrides(environ), "env ")
