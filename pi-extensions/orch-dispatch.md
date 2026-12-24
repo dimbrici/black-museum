@@ -258,8 +258,7 @@ Relays are written fresh to `$ORCH_RELAY_DIR/<TASK>-watch.sh` (by default
 running because bash reads scripts incrementally. Shared relay helpers live in
 `.planning/orch/relay-lib.sh` (`relay_log`, `relay_state`, `relay_is_gone`,
 `relay_blocked_label`, `relay_target`, `relay_fire`, `relay_fire_status`, `relay_settle`,
-`relay_emit_event`), and `.planning/orch/relay-template.sh` is the starting point for a
-new relay. The library derives the repo root from its own location and names no project.
+`relay_emit_event`). The library derives the repo root from its own location and names no project.
 This extension is loaded globally, not per repo, so the path convention in
 `lib/orch-home.mjs` and its shell mirror in `relay-lib.sh` must stay in step.
 
@@ -523,7 +522,7 @@ It then records CRAP and duplication deltas (`crapper` and `dryer` from PATH, ba
 head) on every route. They measure shape, not correctness: the result is a note, never a failed
 check and never moves the package to another route, unless the list says so for `metrics`. Missing tools leave a "not measured" note.
 
-The rules stay in the helpers installed beside `start-agent.sh`:
+The rules stay in the helpers installed in `.planning/orch/roles/`:
 
 - **Review** (`review_snapshot.py`, `review_cases.py`, `record_review.py`): the tree is compared with the record
   taken at dispatch, and only an unchanged tree lets the verdict count. The reviewer hands in its own cases with

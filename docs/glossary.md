@@ -210,7 +210,7 @@ The terminal session manager used to start agents and inspect their live state; 
 
 ### Bash
 
-The command interpreter for helpers. Installed `start-agent.sh` launches roles; installed `relay-lib.sh` and `relay-template.sh` support watchers.
+The command interpreter for helpers. Installed `relay-lib.sh` supports watchers.
 
 ### Python 3 and PyYAML
 

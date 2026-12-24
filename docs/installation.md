@@ -45,7 +45,7 @@ bm init
 
 `bm init` makes `.planning/orch/` point at the machine setup instead of holding its own copy:
 
-- links for `roles/*` (except `models.yaml` and `checks.yaml`), `skills`, `relay-lib.sh` and `relay-template.sh`, so upgrading the CLI upgrades every repository at once;
+- links for `roles/*` (except `models.yaml` and `checks.yaml`), `skills` and `relay-lib.sh`, so upgrading the CLI upgrades every repository at once;
 - `roles/models.yaml`, a real file seeded once and never overwritten, because it is yours;
 - `roles/checks.yaml`, seeded the same way: the checks that run on a finished change, and under `commands` the ones a package has to pass, such as your test commands, each for every package or only for the folders it belongs to. Delete a line to turn a check off, name your sensitive paths, or add a command of your own;
 - a managed block in `.gitignore` for the links and for `.planning/ledger/`, so machine-local files stay out of commits. Specs, decisions and docs under `.planning/` stay committable.

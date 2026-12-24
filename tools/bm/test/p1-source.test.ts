@@ -95,9 +95,9 @@ test('materialize: stages exactly the payload, with payload hashes and file mode
       assert.equal((mode !== 0), file.exec, `exec bit of ${file.sourcePath}`);
     }
 
-    const startAgent = payload.files.find((file) => file.sourcePath === 'framework/helpers/start-agent.sh');
-    assert.ok(startAgent !== undefined, 'start-agent.sh is in the payload');
-    assert.equal(startAgent.exec, true);
+    const relayLib = payload.files.find((file) => file.sourcePath === 'framework/helpers/relay-lib.sh');
+    assert.ok(relayLib !== undefined, 'relay-lib.sh is in the payload');
+    assert.equal(relayLib.exec, true);
 
     // Nothing staged outside the payload.
     const staged: string[] = [];
@@ -138,7 +138,7 @@ test('materialize: the payload excludes docs and README, and carries the seed ap
       0,
       'the seed belongs to no replaced root',
     );
-    assert.equal(staged.length, 32, `expected 32 payload files, got ${staged.length}: ${staged.join(', ')}`);
+    assert.equal(staged.length, 30, `expected 30 payload files, got ${staged.length}: ${staged.join(', ')}`);
     // Every other fixture file is accounted for as either payload or excluded.
     const accounted = new Set([...staged, ...EXCLUDED_FROM_PAYLOAD]);
     for (const rel of Object.keys(FIXTURE_TREE)) {

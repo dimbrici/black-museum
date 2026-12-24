@@ -58,9 +58,7 @@ const EXPECTED_INSTALL = [
   `${ORCH}/roles/resolve_skills.py`,
   `${ORCH}/roles/review_snapshot.py`,
   `${ORCH}/roles/routing_lookup.py`,
-  `${ORCH}/roles/start-agent.sh`,
   `${ORCH}/relay-lib.sh`,
-  `${ORCH}/relay-template.sh`,
   `${ORCH}/skills/brainstorming/SKILL.md`,
   `${ORCH}/skills/make-plan/SKILL.md`,
   `${ORCH}/skills/make-plan/templates/task.md`,
@@ -96,8 +94,6 @@ test('install: writes exactly the owned content table, byte for byte, with the e
       assert.equal(fs.readFileSync(path.join(home, rel as string), 'utf8'), fixture.content, `${source} content`);
     }
 
-    const startAgent = fs.statSync(path.join(home, ORCH, 'roles/start-agent.sh'));
-    assert.notEqual(startAgent.mode & 0o111, 0, 'start-agent.sh stays executable');
     for (const rel of installed) {
       if (!rel.endsWith('.sh')) continue;
       assert.notEqual(fs.statSync(path.join(home, rel)).mode & 0o111, 0, `${rel} is executable`);
