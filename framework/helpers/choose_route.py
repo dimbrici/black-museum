@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Choose the delivery route for a package: low-risk, medium-risk or high-risk.
 
-    choose_route.py <models.yaml> <repo> <ID>    print "<route> (<reason>)", exit 0;
-                                                 any problem: "choose_route: <msg>" on stderr, exit 2
+    choose_route.py <repo> <ID>    print "<route> (<reason>)", exit 0;
+                                   any problem: "choose_route: <msg>" on stderr, exit 2
 
 Rules, in order: risk HIGH -> high-risk; `plan` set -> high-risk; risk MEDIUM ->
 medium-risk; risk LOW -> low-risk. Shape metrics (check_metrics.py) are recorded, never
 read here: they measure shape, not correctness, so they do not move a package.
-Size no longer picks the route: models.yaml is still read, but its `size` is ignored. A
-package `route` can only raise the computed route.
+Which model does the work plays no part. A package `route` can only raise the computed route.
 
 choose() is the route the package starts on. A check on the finished change can raise it
 (change_checks.py): raise_to() saves that in the check record, and current() is the route in force.
@@ -18,28 +17,16 @@ A raise stays for good, also when a later commit no longer has the finding.
 import os
 import sys
 
-import yaml
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import checks_record
 import package_file
 
-USAGE = "usage: choose_route.py <models.yaml> <repo> <ID>"
+USAGE = "usage: choose_route.py <repo> <ID>"
 ROUTES = package_file.ROUTES
 
 
 class RouteError(Exception):
     pass
-
-
-def load_models(path):
-    try:
-        with open(path, encoding="utf-8") as fh:
-            return yaml.safe_load(fh)
-    except OSError as exc:
-        raise RouteError(f"cannot read {path}: {exc.strerror}")
-    except yaml.YAMLError as exc:
-        raise RouteError(f"invalid YAML in {path}: {str(exc).splitlines()[0]}")
 
 
 def _by_risk(pkg):
@@ -89,12 +76,11 @@ def needs_full_review(repo, pkg):
 
 
 def main(argv):
-    if len(argv) != 3:
+    if len(argv) != 2:
         sys.stderr.write(USAGE + "\n")
         return 2
-    models, repo, pkg_id = argv[0], os.path.abspath(argv[1]), argv[2]
+    repo, pkg_id = os.path.abspath(argv[0]), argv[1]
     try:
-        load_models(models)
         pkg = package_file.load(package_file.find(repo, pkg_id))
         route, reason = current(repo, pkg)
     except package_file.PackageError as exc:

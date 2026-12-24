@@ -4,7 +4,7 @@ Standalone behaviour-preserving refactors, moved out of `SKILL.md`. Read this wh
 
 ## Refactor packages
 
-A standalone refactor (a structural change with no new behaviour, not part of a feature) is an ordinary package with a `refactor` block. It follows this lifecycle, on the route its risk and size choose like any other package; size alone does not make it HIGH.
+A standalone refactor (a structural change with no new behaviour, not part of a feature) is an ordinary package with a `refactor` block. It follows this lifecycle, on the route its risk chooses like any other package; a large refactor is not HIGH for its size alone.
 
 - **Entry.** `review-structure` (discover mode, boundaries mode when the change crosses packages, layers or ownership) diagnoses the target, and the complexity gate in `code-factory` (`references/anti-overengineering.md`) may reject the plan. The human authorizes the owned paths before any edit. A backlog entry is not authorization.
 - **Contract.** The `refactor` block names one `metric` that must improve, the `measure` command that prints it as a number, its `direction` (`lower` by default), and optional `golden` commands whose output must not change. Use `measure-code` numbers where crapper, dryer and mutator are installed; otherwise a module or edge count from a structure scan. A refactor that cannot name its metric does not start. The diagnosis's not-to-change list becomes `protected_paths`, and the `checks` are the battery that proves behaviour.

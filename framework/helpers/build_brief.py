@@ -11,8 +11,7 @@ role's fragments from <skills-dir>/deliver-task/fragments
 ({{id}}, {{report}}, {{fix_cycle}}, {{findings}} are the only placeholders), then
 the sections the role card lists in `brief_sections` (`<skill-id>#<heading>`).
 
-The route (low-risk, medium-risk, high-risk) comes from choose_route.py, using
-models.yaml next to the role cards; it is shown in the header and sets the review
+The route (low-risk, medium-risk, high-risk) comes from choose_route.py; it is shown in the header and sets the review
 fragments: review-cases.md, then medium-risk gets review-checked.md, high-risk gets review.md (plus
 review-full.md for risk tier HIGH), low-risk has no reviewer. The medium-risk route
 allows one fix cycle.
@@ -288,7 +287,6 @@ def build(args):
     if args.readback or (args.role == "implementation" and args.fix is None):
         check_list_works(args.repo)
     try:
-        choose_route.load_models(os.path.join(args.roles_dir, "models.yaml"))
         route, reason = choose_route.current(args.repo, pkg)
     except choose_route.RouteError as exc:
         raise Refuse(str(exc))
