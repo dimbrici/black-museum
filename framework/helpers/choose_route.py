@@ -10,8 +10,9 @@ read here: they measure shape, not correctness, so they do not move a package.
 Size no longer picks the route: models.yaml is still read, but its `size` is ignored. A
 package `route` can only raise the computed route.
 
-choose() is the route the package starts on. A check on the finished change can raise it
-(change_checks.py): raise_to() saves that in the check record, and current() is the route in force.
+choose() is the route the package's own fields give. Two things can raise it: the
+paths it may change, when it is opened, and a check on the finished change (change_checks.py).
+raise_to() saves that in the check record, and current() is the route in force.
 A raise stays for good, also when a later commit no longer has the finding.
 """
 
@@ -23,6 +24,7 @@ import yaml
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import checks_record
 import package_file
+import risk_answers
 
 USAGE = "usage: choose_route.py <models.yaml> <repo> <ID>"
 ROUTES = package_file.ROUTES
@@ -43,13 +45,15 @@ def load_models(path):
 
 
 def _by_risk(pkg):
+    yes = risk_answers.why(pkg["risk_answers"]) if "risk_answers" in pkg else ""
+    tier = f"risk tier {pkg['risk']}" + (f": {yes}" if yes else "")
     if pkg["risk"] == "HIGH":
-        return "high-risk", "risk tier HIGH"
+        return "high-risk", tier
     if pkg.get("plan"):
         return "high-risk", f"one of several packages in plan {pkg['plan']}"
     if pkg["risk"] == "MEDIUM":
-        return "medium-risk", "risk tier MEDIUM"
-    return "low-risk", "risk tier LOW"
+        return "medium-risk", tier
+    return "low-risk", tier
 
 
 def choose(pkg):
@@ -66,7 +70,7 @@ def choose(pkg):
 
 
 def raise_to(repo, pkg, route, why, commit):
-    """Save that a check asked for `route`. An earlier raise to the same or a higher route stays."""
+    """Save that the paths or a check asked for `route`. An earlier raise to the same or a higher route stays."""
     earlier = checks_record.load(repo, pkg["id"]).get("raised")
     if earlier and ROUTES.index(earlier["route"]) >= ROUTES.index(route):
         return
@@ -74,7 +78,7 @@ def raise_to(repo, pkg, route, why, commit):
 
 
 def current(repo, pkg):
-    """(route, reason) the package is on now: where it started, or higher when a check raised it."""
+    """(route, reason) the package is on now: where it started, or higher when its paths or a check raised it."""
     route, reason = choose(pkg)
     raised = checks_record.load(repo, pkg["id"]).get("raised")
     if not raised or ROUTES.index(raised["route"]) <= ROUTES.index(route):
@@ -83,7 +87,7 @@ def current(repo, pkg):
 
 
 def needs_full_review(repo, pkg):
-    """HIGH risk, or a check found something that calls for the high-risk route."""
+    """HIGH risk, or its paths or a check ask for the high-risk route."""
     raised = checks_record.load(repo, pkg["id"]).get("raised")
     return pkg["risk"] == "HIGH" or bool(raised) and raised["route"] == "high-risk"
 

@@ -876,6 +876,16 @@ function runDeps(pi: ExtensionAPI, ctx: ExtensionContext, id: string): RunDeps {
   };
 }
 
+/** One of orch_open's risk questions. */
+const riskAnswer = (question: string) =>
+  Type.Object(
+    {
+      answer: StringEnum(["yes", "no"]),
+      quote: Type.Optional(Type.String({ description: "For a yes: the few words of the task that make it one" })),
+    },
+    { description: question },
+  );
+
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "orch_dispatch",
@@ -1205,7 +1215,7 @@ export default function (pi: ExtensionAPI) {
       "and adds the repository's own commands that concern owned_paths. It tries the commands on the base branch first, so a command " +
       "that can never work is refused before any work starts. It writes the package file and the first ledger section, and says which route the package gets. " +
       "To correct an open package, set replaces to its id and give only the fields that change: the work done so far goes along and the old package is closed.",
-    promptSnippet: "Open a package from its goal, risk, files and claims; code fills in the rest",
+    promptSnippet: "Open a package from its goal, risk answers, files and claims; code fills in the rest",
     promptGuidelines: [
       "Open every piece of work with orch_open, also work you will do yourself, then call orch_run with the id it returns.",
       "A contract row says one thing that will be true when the work is done, and what will show it.",
@@ -1213,7 +1223,17 @@ export default function (pi: ExtensionAPI) {
     ],
     parameters: Type.Object({
       objective: Type.Optional(Type.String({ description: "What the work is for, in one sentence" })),
-      risk: Type.Optional(StringEnum(["LOW", "MEDIUM", "HIGH"])),
+      risk_answers: Type.Optional(
+        Type.Object(
+          {
+            clock: riskAnswer("Does the code to be changed read the current time, or work out dates, clock changes or time zones?"),
+            same_moment: riskAnswer("Can two things run at the same moment and use the same data?"),
+            cannot_undo: riskAnswer("Does it delete or overwrite data that already exists, or act on a live system or real people, so that undoing the code change does not bring it back?"),
+            access: riskAnswer("Does it change who may do what, or how passwords and keys are handled?"),
+          },
+          { description: "Four questions about the change the task asks for; code sets the risk from the answers. Answer about the work the task describes, not about programs in general" },
+        ),
+      ),
       owned_paths: Type.Optional(Type.Array(Type.String(), { description: "Files or folders this work may change, tests included" })),
       contract: Type.Optional(
         Type.Array(
@@ -1241,7 +1261,7 @@ export default function (pi: ExtensionAPI) {
       ),
       replaces: Type.Optional(Type.String({ description: "Id of the open package this one corrects; its other fields are copied" })),
       id: Type.Optional(Type.String({ description: "Only when the task already has an id; otherwise the next free one is used" })),
-      route: Type.Optional(StringEnum(["low-risk", "medium-risk", "high-risk"], { description: "Only to ask for a stricter route than the risk gives" })),
+      route: Type.Optional(StringEnum(["low-risk", "medium-risk", "high-risk"], { description: "Only to ask for a stricter route than the answers give" })),
       plan: Type.Optional(Type.String({ description: "Path of the plan this package is one part of" })),
       protected_paths: Type.Optional(Type.Array(Type.String(), { description: "Files inside owned_paths that must not change" })),
       tests_may_change: Type.Optional(Type.Array(Type.String(), { description: "Existing test files that may lose or change assertions" })),

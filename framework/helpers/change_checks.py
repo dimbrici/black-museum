@@ -48,7 +48,8 @@ nothing was refused, because a refused change comes back.
   metrics   check_metrics.py records the CRAP and duplication deltas; a finding is new CRAP
             above 10 or new duplication. Shape, not correctness, so it ships as a note.
   touches   (listed with `paths`, any number of times) finds every changed file under those
-            paths: a folder, a file, or a glob as in owned_paths
+            paths: a folder, a file, or a glob as in owned_paths. With `then: raise <route>` a
+            package whose owned_paths can reach them is on that route from the start (open_package.py)
 
 A `run` command is run with bash in a copy of the finished code, without its Git history, and gets
 one JSON object on stdin: package, repo (the main folder), base and head (commits), files (changed,
@@ -381,8 +382,8 @@ BUILT_IN = {
 }
 
 
-# One line of the list. `name` is what a report calls it; `check` is what it runs.
-Entry = namedtuple("Entry", "name then check command", defaults=(None,))
+# One line of the list. `name` is what a report calls it; `check` is what it runs; only touches has `paths`.
+Entry = namedtuple("Entry", "name then check command paths", defaults=(None, None))
 
 # What one check found, and the outcome its entry gives a finding.
 Finding = namedtuple("Finding", "name ok detail then")
@@ -561,7 +562,7 @@ def _entry(item):
         raise ListError("must hold `use` or `run`, and `then` (and `paths` for touches), and nothing else")
     if item["then"] not in OUTCOMES:
         raise ListError(f"`then` must be one of {', '.join(OUTCOMES)}, got {item['then']!r}")
-    return Entry(name, item["then"], check, command)
+    return Entry(name, item["then"], check, command, item.get("paths"))
 
 
 def _paths(value):
@@ -643,6 +644,15 @@ def deciding(listed, change):
         except CannotRun as exc:
             raise CannotRun(f"check '{entry.name}' could not run: {exc}") from exc
     return results
+
+
+def before_work(listed, owned):
+    """What the `touches` entries say about a package that may change `owned`, before there is a change."""
+    findings = []
+    for entry in listed:
+        near = [path for path in entry.paths or [] if may_touch([path], owned)]
+        findings.append(Finding("may touch", not near, ", ".join(near), entry.then))
+    return findings
 
 
 def raised(findings):

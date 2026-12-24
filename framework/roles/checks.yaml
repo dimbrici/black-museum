@@ -7,7 +7,8 @@
 #     raise medium-risk   the change goes on, but a fresh reviewer must pass it first
 #     raise high-risk     the same, with the full review by another model family
 #     note                the finding is printed, and the work goes on
-#   Name the paths where a mistake costs most, so that touching them brings in a reviewer:
+#   Name the paths where a mistake costs most, so that touching them brings in a reviewer.
+#   A package that may change them starts on that route:
 #     - use: touches
 #       paths: [.github/workflows/, src/auth/]
 #       then: raise medium-risk

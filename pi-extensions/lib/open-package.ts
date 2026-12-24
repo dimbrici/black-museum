@@ -1,9 +1,9 @@
 /**
  * orch_open's engine: turn judgments into an open package.
  *
- * The caller says what only a mind can: the goal, the risk, which files may change, what will be
- * claimed. open_package.py fills in every fact and writes the package file; this file closes a
- * replaced package's workers and writes the first ledger section.
+ * The caller says what only a mind can: the goal, the answers to the risk questions, which files
+ * may change, what will be claimed. open_package.py fills in every fact and writes the package
+ * file; this file closes a replaced package's workers and writes the first ledger section.
  */
 
 import { packageLedger } from "./ledger-update.ts";
