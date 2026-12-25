@@ -1245,7 +1245,7 @@ export default function (pi: ExtensionAPI) {
             metric: Type.String({ description: "What gets better, such as lines" }),
             measure: Type.String({ description: "Command that prints that number" }),
             direction: Type.Optional(StringEnum(["lower", "higher"], { description: "Which way is better; lower when left out" })),
-            golden: Type.Array(Type.String(), { description: "Commands whose output must be the same before and after" }),
+            golden: Type.Optional(Type.Array(Type.String(), { description: "Commands whose output must be the same before and after. Not test commands, whose output changes with every added test: those go in checks" })),
           },
           { description: "Only when behaviour must stay the same" },
         ),

@@ -319,3 +319,44 @@ def test_a_check_that_asks_git_is_refused_before_the_package_is_written(repo, ch
     assert check in str(refused.value)
     assert "without .git" in str(refused.value)
     assert not os.path.exists(os.path.join(repo, ".planning", "ledger", "T1.package.yaml"))
+
+
+def refactor_of(repo, **fields):
+    open_package.open_package(repo, {**REQUEST, "refactor": {"metric": "m", "measure": "echo 1", **fields}})
+    return package_file.load(package_file.find(repo, "T1"))["refactor"]
+
+
+def test_a_command_that_is_a_check_is_not_compared_by_its_output(repo):
+    assert refactor_of(repo, golden=["true", "echo hi"])["golden"] == ["echo hi"]
+
+
+def test_a_repository_command_is_not_compared_by_its_output_either(repo):
+    set_commands(repo, ["test -d ."])
+    assert refactor_of(repo, golden=["test -d ."])["golden"] == []
+
+
+@pytest.mark.parametrize("cmd", [
+    "python3 -m pytest -q", "pytest", "cd app && uv run pytest agent_tests/ -q", ".venv/bin/pytest -q | tail -1",
+    "python -m unittest discover", "npm test", "npm run test:unit", "node --experimental-x --test a.mjs",
+    "go test ./...", "cargo test", "make test",
+])
+def test_a_golden_that_runs_tests_becomes_a_check(cmd):
+    refactor, checks = open_package.tests_are_checks({"golden": [cmd, "echo hi"]}, ["true"])
+    assert (refactor["golden"], checks) == (["echo hi"], ["true", cmd])
+
+
+@pytest.mark.parametrize("cmd", [
+    "cat tests/out.txt", "python3 tools/show.py --test-data x", "python3 -c 'from a import f; print(f(1))'", "make report",
+])
+def test_a_golden_that_only_mentions_tests_is_still_compared(cmd):
+    refactor, checks = open_package.tests_are_checks({"golden": [cmd]}, ["true"])
+    assert (refactor["golden"], checks) == ([cmd], ["true"])
+
+
+def test_a_refactor_can_leave_golden_out(repo):
+    assert "golden" not in refactor_of(repo)
+
+
+def test_a_malformed_golden_is_still_refused(repo):
+    with pytest.raises(open_package.Refuse, match="golden must be a list"):
+        refactor_of(repo, golden="true")

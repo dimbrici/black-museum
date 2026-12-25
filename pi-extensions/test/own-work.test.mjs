@@ -146,6 +146,21 @@ describe("own work, from opening to merge", () => {
     assert.match(second.text, /T1/);
   });
 
+  test("a refactor may add tests, also when golden runs the whole suite", async () => {
+    // Not word for word a check. It prints how many tests it ran, on stdout.
+    const refactor = { metric: "lines", measure: "wc -l < calc.py", golden: ["python3 -m unittest discover 2>&1 | grep Ran"] };
+    const one = "import unittest\nfrom calc import add\n\n\nclass T(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(1, 2), 3)\n";
+    put("test_add.py", one);
+    put("agent_tests/__init__.py", "");
+    git("add", "-A");
+    git("commit", "-qm", "a suite");
+    const { id, folder } = await begin({ refactor, owned_paths: ["calc.py", "agent_tests/"] });
+    put("calc.py", "add = lambda a, b: a + b\n", folder);
+    put("agent_tests/test_more.py", one, folder);
+    const done = await finish(id);
+    assert.equal(done.outcome, "integrated", done.text);
+  });
+
   test("there is no worker to pass a message to", async () => {
     const { id } = await begin();
     await assert.rejects(run(id, { message: "go on" }), /doing T1 yourself/);
