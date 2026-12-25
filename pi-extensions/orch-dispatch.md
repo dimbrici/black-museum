@@ -501,7 +501,7 @@ of them. A worker's result counts only when it is newer than its start or its la
 branch and records the Orchestrator as the implementation in `<id>.lanes.json`, with the folder. While that
 entry is open, the guard allows edits in that folder and nowhere else. `shown` commits the work as one commit,
 made anew on every hand-in so nothing a check refused stays in the history, and writes the report and the
-result file. The handoff check then runs with `--own`, which adds the package's `checks`. They run in a
+result file. The handoff check then runs the package's `checks`, as it does for a worker. They run in a
 `git archive` export, so checks that need untracked or ignored files (installed dependencies, build output)
 must set them up themselves. On a merge conflict the base is merged into the folder, markers included.
 

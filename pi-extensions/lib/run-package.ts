@@ -345,7 +345,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const own = ownWork(world.workers);
     const { cycles } = world.loop;
     if (cycles > 0) putBack(resolve(cwd, world.status.report), cycles);
-    const res = await check("handoff", own ? ["--own"] : cycles > 0 ? ["--re-review"] : []);
+    const res = await check("handoff", !own && cycles > 0 ? ["--re-review"] : []);
     if (res.code === 0) return null;
     const failed = output(res).split("\n").filter((l) => !l.startsWith("ok ")).join("\n");
     if (own) {
