@@ -170,7 +170,7 @@ This framework gets the same contract across process boundaries:
 | The final message is the result | The worker stops; its session writes `<report>.result.json`, with the final message as its summary |
 | The harness notices the subagent finished | The relay notices the fresh result file (or a turn end without one) |
 | A completion notification is queued for the parent | An event file in the relay inbox; `relay-inbox.ts` delivers it as a follow-up that starts a turn |
-| The parent blocks until the subagent is done | `orch_wait` returns on the next event, on a message from the human, or after 10 minutes |
+| The parent blocks until the subagent is done | `orch_wait` returns on the next event, on a message from the human, or when its check every 10 minutes finds a worker that will not go on by itself |
 
 The difference is that the worker can outlive the Orchestrator's session, and the Orchestrator can restart without losing an event. The inbox is on disk, and each event is moved to `processed/` before it is delivered, so it is delivered at most once.
 

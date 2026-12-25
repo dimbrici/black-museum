@@ -545,16 +545,103 @@ describe("orch_wait", () => {
     assert.match(result.content[0].text, /human/);
   });
 
-  test("with no event it returns at the time limit and says what to do", async (t) => {
+  /** One worker as orch_dispatch leaves it, with herdr's answer about it. */
+  function worker(fake, { status = "working", relayRuns = true, result, session = "", herdr } = {}) {
+    process.env.ORCH_HOME = join(box.root, "home");
+    fake.ctx.cwd = box.root;
+    const relay = join(box.root, "home", "relay");
+    mkdirSync(relay, { recursive: true });
+    const resultPath = join(box.root, "T9.md.result.json");
+    if (result) writeFileSync(resultPath, JSON.stringify(result));
+    writeFileSync(join(relay, "T9-watch.sh"), `AGENT='t9_executor'\nTASK='T9'\nRESULT='${resultPath}'\nARMED_AT='1'\n`);
+    const now = { status };
+    fake.pi.exec = async (cmd) => {
+      if (cmd === "pgrep") return relayRuns ? { code: 0, stdout: "42\n" } : { code: 1, stdout: "" };
+      if (herdr) return herdr;
+      return { code: 0, stdout: JSON.stringify({ result: { agent: { agent_status: now.status, agent_session: { value: session } } } }) };
+    };
+    return now;
+  }
+
+  /** Waits, lets `minutes` pass, and says what the wait returned; null when it still waits. */
+  async function afterMinutes(fake, minutes) {
+    mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+    try {
+      let result = null;
+      const abort = new AbortController();
+      const waiting = fake.wait(abort.signal).then((value) => (result = value), () => {});
+      for (let i = 0; i < minutes; i += 1) {
+        mock.timers.tick(60_000);
+        await new Promise((done) => setImmediate(done));
+      }
+      abort.abort();
+      await waiting;
+      return result && result.content[0].text;
+    } finally {
+      mock.timers.reset();
+    }
+  }
+
+  test("while the workers work normally it goes on waiting, however long", async (t) => {
     const fake = await midTurn(t);
     if (!fake) return;
-    mock.timers.enable({ apis: ["setInterval", "Date"] });
+    worker(fake);
+    assert.equal(await afterMinutes(fake, 65), null);
+  });
+
+  for (const [what, how, says] of [
+    ["is idle without a result", { status: "idle" }, /t9_executor is idle and has not reported/],
+    ["is blocked", { status: "blocked" }, /t9_executor is blocked/],
+    ["still waits for an answer", { status: "idle", result: { kind: "implementation", outcome: "question", reason: "Which schema?" } }, /waits for your answer: Which schema\?/],
+    ["stopped without finishing", { status: "idle", result: { kind: "review", outcome: "no_report", reason: "no verdict" } }, /stopped without finishing: no verdict/],
+    ["works but its relay has stopped", { relayRuns: false }, /its relay has stopped/],
+    ["cannot be read", { herdr: { code: 1, stderr: "socket closed" } }, /herdr did not say how it is.*socket closed/],
+    ["has left", { herdr: { code: 1, stderr: JSON.stringify({ error: { code: "agent_not_found" } }) } }, /No worker is at work/],
+    ["has handed in", { status: "idle", result: { kind: "implementation", outcome: "ready" } }, /No worker is at work/],
+  ]) {
+    test(`a worker that ${what} ends the wait at the next check, with what was found`, async (t) => {
+      const fake = await midTurn(t);
+      if (!fake) return;
+      worker(fake, how);
+      assert.equal(await afterMinutes(fake, 9), null, "nothing is looked at before 10 minutes");
+      assert.match(await afterMinutes(fake, 11), says);
+    });
+  }
+
+  test("a worker that says it works but wrote nothing for half an hour is stuck", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    const session = join(box.root, "session.jsonl");
+    writeFileSync(session, "{}\n");
+    worker(fake, { session });
+    assert.equal(await afterMinutes(fake, 25), null);
+    assert.match(await afterMinutes(fake, 45), /its session has not changed for 3\d minutes/);
+  });
+
+  test("an idle worker whose own command still runs is working normally", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    const session = join(box.root, "session.jsonl");
+    worker(fake, { status: "idle", session });
+    const run = join(box.root, "home", "runs", "run-command", "t9_executor", "r1");
+    mkdirSync(run, { recursive: true });
+    writeFileSync(join(run, "owner.json"), JSON.stringify({ session_file: session }));
+    writeFileSync(join(run, "pid"), `${process.pid}\n`);
+    assert.equal(await afterMinutes(fake, 25), null);
+  });
+
+  test("the human ends the wait at once, also while a check is running", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    worker(fake);
+    fake.pi.exec = () => new Promise(() => {}); // herdr hangs
+    mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
     try {
       const waiting = fake.wait();
-      mock.timers.tick(10 * 60_000);
-      const result = await waiting;
-      assert.deepEqual(result.details.events, []);
-      assert.match(result.content[0].text, /orch_status/);
+      mock.timers.tick(11 * 60_000);
+      fake.pendingMessages = true;
+      mock.timers.tick(1_000);
+      assert.equal((await waiting).terminate, true);
     } finally {
       mock.timers.reset();
     }

@@ -35,7 +35,6 @@ import { spawn } from "node:child_process";
 // separate statement because the import-shape test pins the relayScript import line.
 import { relayScript } from "./lib/relay-script.mjs";
 import { briefMismatch } from "./lib/relay-script.mjs";
-import { readAgentGet } from "./lib/herdr-agent.mjs";
 // orch_status reads the worker's result and its last saved turn with the same helpers the
 // relay uses, so the settle gate and the status line can never disagree.
 import { freshResult, lastSavedTurn } from "./lib/session-turn.mjs";
@@ -45,10 +44,10 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // convention and for how to pin a repo to a legacy directory.
 import { orchHome, relayDir, runsDir } from "./lib/orch-home.mjs";
 import { isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
-import { awaitsCommand } from "./lib/run-store.mjs";
 import { openPackage } from "./lib/open-package.ts";
 import { saveRequest, wordsOf } from "./lib/request.ts";
 import { runPackage, type HelperStep, type RunDeps } from "./lib/run-package.ts";
+import { agentLookup, isWaitingForCommand, relayAlive, relayIndex, sh, type HerdrAgent } from "./lib/live-workers.ts";
 import type { Dispatch, Sighting } from "./lib/lanes.ts";
 import { briefPlan } from "./lib/built-brief.mjs";
 import {
@@ -115,23 +114,8 @@ const MAX_BRIEF_BYTES = 100_000;
 const DEFAULT_CONFIRM_MS = 25_000;
 const DEFAULT_STOP_MS = 60_000;
 const POLL_MS = 1_500;
-/**
- * Every command this extension runs is bounded. A herdr that stops answering would
- * otherwise hang the tool call -- and the Orchestrator with it -- indefinitely. Callers
- * with a longer legitimate wait pass their own timeout.
- */
-const DEFAULT_EXEC_MS = 60_000;
 /** pi records the chosen model in the session file; it appears near the top. */
 const SESSION_SCAN_BYTES = 262_144;
-
-type RunResult = { stdout: string; stderr: string; code: number };
-type HerdrAgent = {
-  name?: string;
-  agent_status?: string;
-  pane_id?: string;
-  cwd?: string;
-  agent_session?: { value?: string };
-};
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -147,16 +131,6 @@ function absolute(cwd: string, path: string): string {
   // Some models prefix paths with "@"; built-in tools strip it, so does this one.
   const cleaned = path.startsWith("@") ? path.slice(1) : path;
   return isAbsolute(cleaned) ? cleaned : resolve(cwd, cleaned);
-}
-
-async function sh(pi: ExtensionAPI, cmd: string, args: string[], timeout?: number): Promise<RunResult> {
-  // A command pi kills at the timeout comes back non-zero (128 + signal), never as success.
-  const raw: any = await pi.exec(cmd, args, { timeout: timeout ?? DEFAULT_EXEC_MS });
-  return {
-    stdout: String(raw?.stdout ?? ""),
-    stderr: String(raw?.stderr ?? ""),
-    code: Number(raw?.code ?? 0),
-  };
 }
 
 async function shOk(pi: ExtensionAPI, cmd: string, args: string[], timeout?: number): Promise<string> {
@@ -203,19 +177,6 @@ function orchestratorOnly(pi: ExtensionAPI): string | null {
 async function herdrResult(pi: ExtensionAPI, args: string[]): Promise<any> {
   const result = await sh(pi, "herdr", args);
   return result.code === 0 ? asJson(result.stdout)?.result : undefined;
-}
-
-type AgentLookup =
-  | { state: "found"; agent: HerdrAgent }
-  | { state: "absent" }
-  | { state: "unknown"; detail: string };
-
-/**
- * Ask herdr about one agent. Only herdr's own agent_not_found is "absent": a call that
- * timed out or failed is "unknown", never proof that the agent is gone.
- */
-async function agentLookup(pi: ExtensionAPI, target: string): Promise<AgentLookup> {
-  return readAgentGet(await sh(pi, "herdr", ["agent", "get", target]));
 }
 
 /** Read the model pi actually chose, out of the live agent's session file. */
@@ -414,48 +375,6 @@ async function assertProviderReady(pi: ExtensionAPI, provider: string, model: st
       `'${(probeErr || probeOut).slice(0, 200) || "(no output)"}'). ` +
       "No substitution is made -- fix the route or pick another assigned role.",
   );
-}
-
-/** Index the generated relay scripts by the agent they watch, for the repo at `cwd`. */
-function relayIndex(
-  cwd: string,
-): Record<string, { script: string; task?: string; report?: string; result?: string; armedAt?: number; tskId?: string; finalDir?: string }> {
-  const index: Record<string, { script: string; task?: string; report?: string; result?: string; armedAt?: number; tskId?: string; finalDir?: string }> = {};
-  const dir = relayDir(cwd);
-  if (!existsSync(dir)) return index;
-  for (const name of readdirSync(dir)) {
-    if (!name.endsWith("-watch.sh")) continue;
-    const script = join(dir, name);
-    let text: string;
-    try {
-      text = readFileSync(script, "utf8");
-    } catch {
-      continue;
-    }
-    // Values are written with shellQuote(); read back the simple single-quoted form
-    // and skip anything that does not match rather than guessing. Accept "KEY='v'"
-    // whether it owns its line or sits after a semicolon on a packed line.
-    const field = (key: string) => new RegExp(`(?:^|[;\\s])${key}='([^']*)'`, "m").exec(text)?.[1];
-    const agent = field("AGENT");
-    if (!agent) continue;
-    const rawArmed = field("ARMED_AT");
-    const armedAt = rawArmed !== undefined && Number.isFinite(Number(rawArmed)) ? Number(rawArmed) : undefined;
-    index[agent] = {
-      script,
-      task: field("TASK"),
-      report: field("REPORT"),
-      result: field("RESULT"),
-      armedAt,
-      tskId: field("TSK_ID"),
-      finalDir: field("FINAL_DIR"),
-    };
-  }
-  return index;
-}
-
-async function relayAlive(pi: ExtensionAPI, script: string): Promise<boolean> {
-  const result = await sh(pi, "pgrep", ["-f", script]);
-  return result.code === 0 && result.stdout.trim().length > 0;
 }
 
 /**
@@ -833,9 +752,7 @@ async function seeWorker(pi: ExtensionAPI, cwd: string, worker: Dispatch): Promi
   const found = await agentLookup(pi, worker.agent);
   if (found.state === "unknown") throw new Error(`herdr did not say whether ${worker.agent} is there: ${found.detail}. Call again.`);
   if (found.state === "absent") return { agent: "gone", result };
-  // Idle while its own long command runs is still at work.
-  const waits = ["idle", "done"].includes(found.agent.agent_status ?? "") && awaitsCommand(found.agent.agent_session?.value, runsDir(cwd));
-  return { agent: waits ? "working" : found.agent.agent_status ?? "unknown", result };
+  return { agent: isWaitingForCommand(cwd, found.agent) ? "working" : found.agent.agent_status ?? "unknown", result };
 }
 
 /** The run engine's hands: helpers, herdr and the relay, for one package. */

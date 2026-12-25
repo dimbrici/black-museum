@@ -620,9 +620,10 @@ describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
 
   test("orch-dispatch.ts never runs a command without a timeout", () => {
     const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
-    const body = text.slice(text.indexOf("async function sh("), text.indexOf("async function shOk("));
+    const shared = readFileSync(join(import.meta.dirname, "..", "lib", "live-workers.ts"), "utf8");
+    const body = shared.slice(shared.indexOf("async function sh("), shared.indexOf("type AgentLookup"));
     assert.match(body, /timeout \?\? DEFAULT_EXEC_MS/, "sh() must fall back to a default timeout");
-    assert.match(text, /const DEFAULT_EXEC_MS = \d/);
+    assert.match(shared, /const DEFAULT_EXEC_MS = \d/);
     const ready = text.slice(text.indexOf("async function waitReady("), text.indexOf("async function pollTurn("));
     assert.match(ready, /timeoutMs \+ \d/, "waitReady must cap the exec just past herdr's own --timeout");
   });
@@ -642,7 +643,8 @@ describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
     assert.match(text, /freshResult\(/);
     assert.match(text, /lastSavedTurn\(/);
     assert.match(text, /import \{ freshResult, lastSavedTurn \} from "\.\/lib\/session-turn\.mjs";/);
-    assert.match(text, /finalDir: field\("FINAL_DIR"\)/);
+    const shared = readFileSync(join(import.meta.dirname, "..", "lib", "live-workers.ts"), "utf8");
+    assert.match(shared, /finalDir: field\("FINAL_DIR"\)/);
   });
 
   test("no extension parses text for a marker: result rules live once in orch-report.mjs and session-turn.mjs", () => {
