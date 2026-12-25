@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -16,6 +17,7 @@ from test_check_report import GOOD_REPORT, KeptEnv
 sys.path.insert(0, HELPERS_DIR)
 import change_checks
 import checks_record
+import risk_answers
 
 SHIPPED = os.path.join(HELPERS_DIR, "..", "roles", "checks.yaml")
 AWS_KEY = "key = 'AKIA" + "ABCDEFGHIJKLMNOP'\n"
@@ -96,7 +98,7 @@ def test_a_red_battery_is_refused_until_its_check_leaves_the_list(kept):
 
 
 def test_every_built_in_check_has_a_planted_fault():
-    assert set(FAULTS) | {"battery", "metrics"} == set(change_checks.BUILT_IN)
+    assert set(FAULTS) | {"battery", "metrics", "one-file"} == set(change_checks.BUILT_IN)
 
 
 # ---- the list decides what a finding leads to ----
@@ -162,6 +164,16 @@ def test_the_shipped_file_is_the_default_list():
     assert change_checks.parse(shipped) == change_checks.default_list(), "shape or outcome differs"
 
 
+def test_the_shipped_questions_are_the_default_ones():
+    with open(SHIPPED, encoding="utf-8") as fh:
+        assert change_checks.parse_questions(fh.read()) == list(risk_answers.QUESTIONS)
+
+
+def test_a_list_without_questions_asks_the_default_ones_and_an_empty_one_asks_none():
+    assert change_checks.parse_questions("checks: []\n") == list(risk_answers.QUESTIONS)
+    assert change_checks.parse_questions("questions: []\nchecks: []\n") == []
+
+
 def test_the_shipped_file_names_no_command_yet():
     with open(SHIPPED, encoding="utf-8") as fh:
         assert change_checks.parse_commands(fh.read()) == []
@@ -222,6 +234,13 @@ def test_the_branch_cannot_loosen_the_list(kept):
         ("commands: [{run: a, paths: [b], then: note}]\nchecks: []\n", "`commands` entry 1: must be a command, or hold"),
         ("commands: [{run: a, paths: []}]\nchecks: []\n", "`commands` entry 1: `paths` must be a list with at least one path"),
         ("commands: [{run: a, paths: [/b]}]\nchecks: []\n", "`commands` entry 1: `paths` holds '/b'; write it relative"),
+        ("questions: clock\nchecks: []\n", "`questions` must be a list"),
+        ("questions: [{name: a, ask: b}]\nchecks: []\n", "`questions` entry 1: must hold `name`, `ask` and `risk`, and nothing else"),
+        ("questions: [{name: A b, ask: b, risk: HIGH}]\nchecks: []\n", "`questions` entry 1: `name` must be"),
+        ("questions: [{name: a, ask: '', risk: HIGH}]\nchecks: []\n", "`questions` entry 1: `ask` must be a question on one line"),
+        ("questions: [{name: a, ask: b, risk: LOW}]\nchecks: []\n", "`questions` entry 1: `risk` must be MEDIUM or HIGH, got 'LOW'"),
+        ("questions: [{name: one_place, ask: b, risk: HIGH}]\nchecks: []\n", "`questions` entry 1: 'one_place' is taken"),
+        ("questions: [{name: a, ask: b, risk: HIGH}, {name: a, ask: c, risk: HIGH}]\nchecks: []\n", "`questions` entry 2: 'a' is taken"),
         ("checks: [owned]\n", "entry 1: must hold `use` or `run`, and `then`"),
         ("checks: [{use: owned}]\n", "entry 1: must hold `use` or `run`, and `then`"),
         ("checks: [{use: owned, then: refuse, paths: [a]}]\n", "entry 1: must hold `use` or `run`, and `then`"),
@@ -382,6 +401,11 @@ def test_a_deleted_file_counts_as_touched(kept):
     assert checks_record.load(kept.repo, "T1")["raised"]["route"] == "high-risk"
 
 
+def own_everything(kept, risk="LOW"):
+    text = BASE_PKG.format(id="T1", report=kept.report).replace("src/a.py", '"**"')
+    write_package(kept.repo, "T1", text=re.sub(r"risk: \w+", f"risk: {risk}", text))
+
+
 def own_all_of_src(kept):
     kept.write_pkg(text=BASE_PKG.format(id="T1", report=kept.report).replace("src/a.py", "src/"))
 
@@ -429,6 +453,37 @@ def test_the_highest_route_wins_in_any_order(kept):
         kept.run_check()
         assert checks_record.load(kept.repo, "T1")["raised"]["route"] == "high-risk"
         os.remove(checks_record.path(kept.repo, "T1"))
+
+
+# ---- low stays low only when the program changed in one file ----
+
+
+@pytest.mark.parametrize(
+    "extra, raised",
+    [
+        ([], False),
+        (["tests/test_b.py", "docs/a.md", "NOTES.txt"], False),
+        (["src/b.py"], True),
+        (["config.yaml"], True),
+    ],
+)
+def test_a_low_risk_change_to_more_than_one_program_file_gets_a_reviewer(kept, extra, raised):
+    own_everything(kept)
+    kept.on_branch(files=[(path, "y = 2\n") for path in ["src/a.py", *extra]])
+    res = kept.run_check()
+    assert res.returncode == 0, res.stdout
+    record = checks_record.load(kept.repo, "T1").get("raised")
+    assert bool(record) == raised
+    if raised:
+        assert record["route"] == "medium-risk"
+        assert record["why"] == [f"one-file: 2 program files changed: {', '.join(sorted(['src/a.py', *extra]))}"]
+
+
+def test_a_change_that_gets_a_reviewer_anyway_may_span_files(kept):
+    own_everything(kept, risk="MEDIUM")
+    kept.on_branch(files=[("src/a.py", "x = 1\n"), ("src/b.py", "x = 1\n")])
+    assert kept.run_check().returncode == 0
+    assert "raised" not in checks_record.load(kept.repo, "T1")
 
 
 def test_a_raise_stays_when_a_later_commit_has_no_finding(kept):

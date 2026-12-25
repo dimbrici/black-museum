@@ -6,6 +6,8 @@ and is then the human's to edit. The guard refuses edits to it by agents, and it
 main tree, so a branch cannot loosen the checks that judge it. Without the file every built-in
 check is on.
 
+    questions:                                     # asked before anyone codes (risk_answers.py)
+      - {name: money, ask: "Does it change what a customer pays?", risk: HIGH}
     checks:
       - use: owned                                 # a check named below
         then: refuse
@@ -45,10 +47,13 @@ nothing was refused, because a refused change comes back.
   secrets   no added secret file, no added line holding a secret (file:line only)
   battery   every command of the package's `checks` passes in a copy of the branch, without
             untracked and ignored files. The merge runs them again, on the merged code.
+  one-file  (only at risk LOW) the program changed in one file. Tests, .md, .rst and .txt files do
+            not count. The task was taken as simple because it changes one place; more files say it was not.
   metrics   check_metrics.py records the CRAP and duplication deltas; a finding is new CRAP
             above 10 or new duplication. Shape, not correctness, so it ships as a note.
   touches   (listed with `paths`, any number of times) finds every changed file under those
-            paths: a folder, a file, or a glob as in owned_paths
+            paths: a folder, a file, or a glob as in owned_paths. With `then: raise <route>` a
+            package whose owned_paths can reach them is on that route from the start (open_package.py)
 
 A `run` command is run with bash in a copy of the finished code, without its Git history, and gets
 one JSON object on stdin: package, repo (the main folder), base and head (commits), files (changed,
@@ -73,6 +78,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_baseline
 import check_metrics
 import package_file
+import risk_answers
 
 LIST_RELATIVE = os.path.join(".planning", "orch", "roles", "checks.yaml")
 SCRIPTS_RELATIVE = os.path.join(".planning", "checks")
@@ -341,6 +347,19 @@ def check_battery(pkg, repo):
     return True, f"{len(pkg['checks'])} command(s) pass"
 
 
+NOTES = (".md", ".rst", ".txt")
+
+
+def check_one_file(pkg, repo):
+    files = delta_files(pkg, repo)
+    if files is None:
+        return False, f"cannot diff {pkg['base']}...{pkg['branch']}"
+    program = sorted(f for f in files if not is_test_path(f) and not f.lower().endswith(NOTES))
+    if len(program) > 1:
+        return False, f"{len(program)} program files changed: {', '.join(program[:MAX_FINDINGS])}"
+    return True, "at most one program file changed"
+
+
 def _metrics(change):
     result, lines = check_metrics.check(change.pkg, change.repo)
     if result != "MEASURED":
@@ -377,12 +396,13 @@ BUILT_IN = {
     "owned": Check(lambda c: check_owned(c.pkg, c.repo), "refuse"),
     "secrets": Check(lambda c: check_secrets(c.pkg, c.repo), "refuse"),
     "battery": Check(lambda c: check_battery(c.pkg, c.repo), "refuse"),
+    "one-file": Check(lambda c: check_one_file(c.pkg, c.repo), "raise medium-risk", lambda c: c.pkg["risk"] == "LOW"),
     "metrics": Check(_metrics, "note"),
 }
 
 
-# One line of the list. `name` is what a report calls it; `check` is what it runs.
-Entry = namedtuple("Entry", "name then check command", defaults=(None,))
+# One line of the list. `name` is what a report calls it; `check` is what it runs; only touches has `paths`.
+Entry = namedtuple("Entry", "name then check command paths", defaults=(None, None))
 
 # What one check found, and the outcome its entry gives a finding.
 Finding = namedtuple("Finding", "name ok detail then")
@@ -495,15 +515,43 @@ Command = namedtuple("Command", "run paths", defaults=(None,))
 
 
 def _settings(text):
-    """The file as a dict: `commands` as Command entries, `checks` as written. ListError names the
-    first mistake in the shape or in a command."""
+    """The file as a dict: `commands` as Command and `questions` as Question entries, `checks` as
+    written. ListError names the first mistake in the shape, a command or a question."""
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise ListError(f"invalid YAML: {str(exc).splitlines()[0]}") from exc
-    if not isinstance(data, dict) or set(data) - {"commands"} != {"checks"} or not isinstance(data["checks"], list):
-        raise ListError("must hold `checks:` with a list, may hold `commands:`, and nothing else")
-    return {**data, "commands": _commands(data.get("commands", []))}
+    if not isinstance(data, dict) or set(data) - {"commands", "questions"} != {"checks"} or not isinstance(data["checks"], list):
+        raise ListError("must hold `checks:` with a list, may hold `commands:` and `questions:`, and nothing else")
+    questions = _questions(data["questions"]) if "questions" in data else list(risk_answers.QUESTIONS)
+    return {**data, "commands": _commands(data.get("commands", [])), "questions": questions}
+
+
+def _questions(value):
+    if not isinstance(value, list):
+        raise ListError("`questions` must be a list")
+    questions = []
+    for number, item in enumerate(value, 1):
+        try:
+            question = _question(item)
+            if question.name in [*risk_answers.SIMPLE, *(q.name for q in questions)]:
+                raise ListError(f"{question.name!r} is taken")
+        except ListError as exc:
+            raise ListError(f"`questions` entry {number}: {exc}") from exc
+        questions.append(question)
+    return questions
+
+
+def _question(item):
+    if not isinstance(item, dict) or set(item) != set(risk_answers.Question._fields):
+        raise ListError("must hold `name`, `ask` and `risk`, and nothing else")
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", str(item["name"])):
+        raise ListError(f"`name` must be lowercase letters, digits and _, got {item['name']!r}")
+    if not isinstance(item["ask"], str) or len(item["ask"].strip().splitlines()) != 1:
+        raise ListError("`ask` must be a question on one line")
+    if item["risk"] not in risk_answers.RISKS[1:]:
+        raise ListError(f"`risk` must be MEDIUM or HIGH, got {item['risk']!r}")
+    return risk_answers.Question(item["name"], item["ask"].strip(), item["risk"])
 
 
 def _commands(value):
@@ -526,6 +574,11 @@ def _commands(value):
 def parse_commands(text):
     """The commands that packages of the repository have to pass, as Command entries."""
     return _settings(text)["commands"]
+
+
+def parse_questions(text):
+    """The repository's own risk questions, or the default ones when the file has no `questions`."""
+    return _settings(text)["questions"]
 
 
 def parse(text):
@@ -561,7 +614,7 @@ def _entry(item):
         raise ListError("must hold `use` or `run`, and `then` (and `paths` for touches), and nothing else")
     if item["then"] not in OUTCOMES:
         raise ListError(f"`then` must be one of {', '.join(OUTCOMES)}, got {item['then']!r}")
-    return Entry(name, item["then"], check, command)
+    return Entry(name, item["then"], check, command, item.get("paths"))
 
 
 def _paths(value):
@@ -604,6 +657,11 @@ def load_commands(repo):
     return [] if text is None else parse_commands(text)
 
 
+def load_questions(repo):
+    text = _read(repo)
+    return list(risk_answers.QUESTIONS) if text is None else parse_questions(text)
+
+
 def switched_off(listed):
     names = [entry.name for entry in listed]
     return [name for name in BUILT_IN if name not in names]
@@ -643,6 +701,15 @@ def deciding(listed, change):
         except CannotRun as exc:
             raise CannotRun(f"check '{entry.name}' could not run: {exc}") from exc
     return results
+
+
+def before_work(listed, owned):
+    """What the `touches` entries say about a package that may change `owned`, before there is a change."""
+    findings = []
+    for entry in listed:
+        near = [path for path in entry.paths or [] if may_touch([path], owned)]
+        findings.append(Finding("may touch", not near, ", ".join(near), entry.then))
+    return findings
 
 
 def raised(findings):

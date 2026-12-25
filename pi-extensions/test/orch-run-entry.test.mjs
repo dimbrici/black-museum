@@ -210,7 +210,7 @@ test("the orchestrator opens a package and does the work itself, in three calls"
   const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed("add b") }];
   const opened = await openTool.execute("id", {
     objective: "add b",
-    risk: "LOW",
+    risk_answers: { clock: { answer: "no" }, same_moment: { answer: "no" }, cannot_undo: { answer: "no" }, access: { answer: "no" }, exact_result: { answer: "yes", quote: "add b" }, one_place: { answer: "yes", quote: "add b" } },
     owned_paths: ["src/b.py"],
     contract: [{ claim: "b is there", evidence: "test -f src/b.py" }],
     checks: ["true"],
@@ -226,6 +226,15 @@ test("the orchestrator opens a package and does the work itself, in three calls"
   assert.equal(done.details.outcome, "integrated", done.content[0].text);
   assert.equal(readFileSync(join(repo, "src", "b.py"), "utf8"), "b = 1\n");
   assert.ok(existsSync(join(root, "home", "reports", `${id}.md`)));
+});
+
+test("orch_open and the package check ask the same two questions about simple work", (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  const print = "import json, risk_answers; print(json.dumps(risk_answers.SIMPLE))";
+  const simple = JSON.parse(execFileSync("python3", ["-c", print], { cwd: HELPERS, encoding: "utf8" }));
+  assert.deepEqual(Object.keys(simple), ["exact_result", "one_place"]);
+  const { description } = openTool.parameters.properties.risk_answers;
+  for (const [name, ask] of Object.entries(simple)) assert.ok(description.includes(`${name}: ${ask}`), name);
 });
 
 test("a dispatch refused because the name is taken opens no tab", async (t) => {
