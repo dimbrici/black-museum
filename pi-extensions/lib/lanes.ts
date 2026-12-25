@@ -21,6 +21,8 @@ export interface Assignment {
   report: string;
   fixCycle?: number;
   findings?: string;
+  /** The branch was done but did not go together with its base, which is now merged into the folder. */
+  takesBase?: boolean;
 }
 
 /** The last worker started for a lane. */
@@ -62,7 +64,7 @@ export function assign(
   packageReport: string,
   work: LaneName,
   n: number,
-  extra: Pick<Assignment, "fixCycle" | "findings"> = {},
+  extra: Pick<Assignment, "fixCycle" | "findings" | "takesBase"> = {},
 ): Assignment {
   const role = `_${ROLE_WORD[work]}${n > 1 ? n : ""}`;
   const name = id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "");

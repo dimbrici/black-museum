@@ -515,6 +515,7 @@ interface LaunchParams {
   package?: string;
   fixCycle?: number;
   findings?: string;
+  takesBase?: boolean;
   readback?: boolean;
   pane?: string;
   tabLabel?: string;
@@ -859,6 +860,7 @@ function runDeps(pi: ExtensionAPI, ctx: ExtensionContext, id: string): RunDeps {
         reportPath: a.report,
         fixCycle: a.fixCycle,
         findings: a.findings,
+        takesBase: a.takesBase,
       });
       return started.content[0].text;
     },

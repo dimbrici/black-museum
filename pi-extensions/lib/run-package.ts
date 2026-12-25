@@ -96,8 +96,9 @@ interface World {
 
 /** How often a failed handoff check goes back to the same worker before someone has to look. */
 const MAX_RETURNS = 2;
-/** merge_package.py's exit code for a merge that needs both sides brought together. */
+/** merge_package.py's exit codes for a branch that has to change: files conflict, or a check fails on both sides together. */
 const MERGE_CONFLICT = 4;
+const MERGE_REGRESSION = 5;
 const CLOSED_STATES = ["INTEGRATED", "BLOCKED", "ESCALATED"];
 
 const output = (r: { stdout: string; stderr: string }) => (r.stdout + r.stderr).trim();
@@ -192,6 +193,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
         if (merged.code === 0) return integrated(/COMMIT=(\S+)/.exec(merged.stdout)?.[1]);
         const own = ownWork(workers);
         if (own) return ownMergeFailed(own, merged.code, output(merged));
+        if (merged.code === MERGE_CONFLICT || merged.code === MERGE_REGRESSION) return handBack(output(merged));
         return {
           outcome: "merge_failed",
           text: `${output(merged)}\nNEXT: when the branch has to change, call orch_run with message telling the executor what to do.`,
@@ -211,10 +213,10 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     return { outcome: "integrated", text: `${id} is merged (${scope}${commit ? `, ${commit}` : ""}) and recorded as INTEGRATED.` };
   }
 
-  async function start(step: Extract<Step, { do: "start" }>): Promise<RunResult> {
+  async function start(step: Extract<Step, { do: "start" }>, takesBase = false): Promise<RunResult> {
     const { status, loop, workers } = world;
     const work: LaneName = step.work === "fix" ? "implementation" : step.work === "recheck" ? "review" : step.work;
-    const extra: Pick<Assignment, "fixCycle" | "findings"> = {};
+    const extra: Pick<Assignment, "fixCycle" | "findings" | "takesBase"> = takesBase ? { takesBase } : {};
     let cycle = loop.cycles;
     if (step.work === "fix") {
       cycle = step.cycle;
@@ -254,9 +256,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       const busy = workers.implementation?.agent;
       throw new Error(`${id} has no work to start${busy ? `: ${busy} has it` : ""}. Call orch_run without self to see what is open.`);
     }
-    const prepared = await check("prepareFolder", []);
-    if (prepared.code !== 0) throw new Error(output(prepared));
-    const folder: string = JSON.parse(prepared.stdout).worktree;
+    const folder: string = JSON.parse(await must("prepareFolder")).worktree;
     const n = (workers.implementation?.n ?? 0) + 1;
     const { agent, task, report } = assign(id, status.report, "implementation", n);
     const own: Dispatch = { n, agent, task, report, cycle: 0, head: status.head, armedAt: Date.now(), returned: 0, own: folder };
@@ -290,9 +290,32 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       return { outcome: "merge_failed", text: `${why}\nNEXT: put that right, then call orch_run for ${id} again; after a change in ${own.own}, with shown.` };
     }
     reopen(own);
-    const taken = await check("ownWork", ["--take-base"]);
-    if (taken.code !== 0) throw new Error(output(taken));
+    await must("ownWork", ["--take-base"]);
     return { outcome: "merge_failed", text: workOn(own, `${why}\nThe other side is now in your folder, with conflict markers. Keep what both sides meant.`).text };
+  }
+
+  /**
+   * The finished branch has to change before it can merge. An executor may not run `git merge`, so
+   * code brings the base into its folder; it sorts that out, or a new one does when it is gone.
+   */
+  async function handBack(why: string): Promise<RunResult> {
+    const worker = world.workers.implementation;
+    const here = worker && !worker.void && world.seen.implementation!.agent !== "gone" ? worker : null;
+    if (here && here.returned >= MAX_RETURNS) {
+      return { outcome: "merge_failed", text: `${why}\nIt went back to ${here.agent} ${here.returned} times already. ${howToGoOn("implementation")}` };
+    }
+    await must("prepareFolder");
+    await must("ownWork", ["--take-base"]);
+    if (!here) {
+      const started = await start({ do: "start", work: "implementation" }, true);
+      return { ...started, text: `${why}\n${started.text}` };
+    }
+    await tell(
+      "implementation",
+      { ...here, returned: here.returned + 1 },
+      `The merge of package ${id} failed:\n\n${why}\n\nThe base is now merged into your worktree and not committed yet, with conflict markers where files clash. Keep what both sides meant, run the package's checks, finish with git add and git commit, add what you changed to the end of your report and stop.`,
+    );
+    return { outcome: "merge_failed", text: `${why}\nSent back to ${here.agent}, with the base merged into its folder. NEXT: call orch_wait.` };
   }
 
   function waiting(work: LaneName): RunResult {
@@ -384,6 +407,13 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       outcome: "review_failed",
       text: `the review is FAIL. Findings: ${worker.report}\nNEXT: read them. Each blocking finding has a failing case that code ran. If the cases test what was asked and the fix stays in scope, call orch_run again: it goes on with the next fix cycle, or says that the route allows none. Otherwise record ESCALATED with ledger_update.`,
     };
+  }
+
+  /** The output of a step that has no "no": anything but success is an error. */
+  async function must(step: HelperStep, args: string[] = []): Promise<string> {
+    const res = await check(step, args);
+    if (res.code !== 0) throw new Error(output(res));
+    return res.stdout;
   }
 
   /** The checks exit 1 for "no" and 2 when they could not run at all, which says nothing about the package. */

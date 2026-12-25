@@ -490,7 +490,7 @@ nothing that is done, so it is also how a new session picks a package up.
 | `review_failed` | The verdict is FAIL. Read the findings; the next call starts the fix cycle. |
 | `review_void` | The review does not count. The next call starts a fresh one. |
 | `needs_approval` | Accepted, and waiting for the human. |
-| `merge_failed` | The merge was refused or undone; the text says why. |
+| `merge_failed` | The merge was refused or undone; the text says why. After a conflict or a check that fails on both sides together, the base is merged into the worktree and the executor is told, twice at most; when it is gone, a new one starts (`started`). |
 | `integrated` | Merged and recorded. |
 | `blocked` | A decision is needed; the text says which. |
 
