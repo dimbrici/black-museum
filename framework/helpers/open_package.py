@@ -3,12 +3,16 @@
 
     open_package.py <repo> <request>    <request> is one JSON object
 
-The request holds judgments: objective, risk, owned_paths, contract, specs or specs_none, and
-when needed checks, protected_paths, tests_may_change, refactor, route, plan, skills. An `id` is
+The request holds judgments: objective, risk_answers, owned_paths, contract, specs or specs_none,
+and when needed checks, protected_paths, tests_may_change, refactor, route, plan, skills. An `id` is
 taken when the task has one already. `report_dir` says where reports go; the caller sets it.
 Code fills in the rest:
 
   id        the next free T<number>
+  risk      what the risk_answers give: the highest yes, else LOW for a simple task, else MEDIUM
+            (risk_answers.py; the questions are in .planning/orch/roles/checks.yaml)
+  route     from the risk, or higher when owned_paths can reach a path that raises it in
+            .planning/orch/roles/checks.yaml
   contract  row ids C1, C2, ... where a row has none
   base      the branch checked out in the main tree, which is where the merge has to happen
   branch    pkg/<id>
@@ -18,8 +22,9 @@ Code fills in the rest:
 
 `replaces: <ID>` starts from that package instead: its fields are copied, those in the request
 are changed, and the new branch starts from the old one's commits, with edits not yet committed
-in its worktree committed first. It starts at least on the route the old package had reached. The
-old file is not touched. A package that another one replaces is closed (package_file.replaced_by).
+in its worktree committed first. Its risk is never lower than the old one, and it
+starts at least on the route the old package had reached. The old file is not touched. A package
+that another one replaces is closed (package_file.replaced_by).
 
 The commands are tried in an export of the base before anything is written, so a command that
 can never work costs no work. Refused: a check that cannot run at all (the export has no .git, so
@@ -48,11 +53,12 @@ import choose_route
 import merge_package
 import own_work
 import package_file
+import risk_answers
 from change_checks import git
 
 USAGE = "usage: open_package.py <repo> <request json>"
 # In the order they are written.
-JUDGMENTS = ("objective", "risk", "route", "owned_paths", "protected_paths", "tests_may_change", "contract",
+JUDGMENTS = ("objective", "risk_answers", "route", "owned_paths", "protected_paths", "tests_may_change", "contract",
              "checks", "specs", "specs_none", "refactor", "plan", "skills")
 CALL_FIELDS = ("id", "replaces", "report_dir")
 NUMBERED = re.compile(r"^T(\d+)")
@@ -121,10 +127,7 @@ def checks_for(repo, owned, named, inherited):
 
     `named` are those of the request, `inherited` those of the package it replaces, which hold
     the repository's commands for the old owned paths; these are chosen again."""
-    try:
-        listed = change_checks.load_commands(repo)
-    except change_checks.ListError as exc:
-        raise Refuse(f"{change_checks.LIST_RELATIVE}: {exc}") from exc
+    listed = from_list(change_checks.load_commands, repo)
     for given in (named, owned):
         if given and not package_file.is_str_list(given):
             return named or [], None  # package_file.check says what is wrong with it
@@ -146,6 +149,14 @@ def number_claims(contract):
     return [row if row.get("id") else {"id": next(free), **row} for row in contract]
 
 
+def risk_of(answers, questions, old):
+    """The risk the answers give, never below that of the package replaced. None without usable answers."""
+    found = [old["risk"]] if old else []
+    if answers is not None and not risk_answers.problems(answers) and not risk_answers.unasked(answers, questions):
+        found.append(risk_answers.risk(answers, questions))
+    return risk_answers.highest(*found) if found else None
+
+
 def replaced_package(repo, old_id):
     old = package_file.load(package_file.find(repo, old_id))
     if is_merged(repo, old):
@@ -156,7 +167,7 @@ def replaced_package(repo, old_id):
     return old
 
 
-def compose(repo, request):
+def compose(repo, request, questions):
     """(package fields, id the checks come from, names of changed fields, replaced package)."""
     unknown = sorted(set(request) - set(JUDGMENTS) - set(CALL_FIELDS))
     if unknown:
@@ -177,7 +188,10 @@ def compose(repo, request):
     pkg_id = request.get("id") or next_id(repo)
     if request.get("id") and taken(repo, pkg_id):
         raise Refuse(f"{pkg_id} is used already; leave id out for the next free number, or name the package it corrects in replaces")
-    pkg = {"id": pkg_id, "base": old["base"] if old else current_branch(repo), "branch": f"pkg/{pkg_id}"}
+    pkg = {
+        "id": pkg_id, "base": old["base"] if old else current_branch(repo), "branch": f"pkg/{pkg_id}",
+        "risk": risk_of(fields.get("risk_answers"), questions, old),
+    }
     pkg.update((k, fields[k]) for k in JUDGMENTS if fields.get(k) is not None)
     pkg["report"] = os.path.join(request.get("report_dir") or "", f"{pkg_id}.md")
     if old:
@@ -251,13 +265,39 @@ def write_new(path, text):
         fh.write(text)
 
 
-def open_package(repo, request):
-    pkg, checks_from, changed, old = compose(repo, request)
-    path = os.path.join(ledger_dir(repo), pkg["id"] + package_file.SUFFIX)
+def request_problems(pkg, path, questions, old):
+    """Everything wrong with the package, in terms of what the request can hold."""
+    answers = pkg.get("risk_answers", None if old else {})
+    found = risk_answers.unasked(answers, questions) if isinstance(answers, dict) else []
     try:
         package_file.check(pkg, path)
     except package_file.PackageError as exc:
-        raise Refuse(*(NO_CHECKS if p == "missing required field: checks" else p for p in exc.problems)) from exc
+        # The risk is missing only because of the answers, which have a problem of their own.
+        found += [NO_CHECKS if p == "missing required field: checks" else p for p in exc.problems if p != "missing required field: risk"]
+    return found
+
+
+def raise_by_paths(repo, pkg, listed, commit):
+    route, why = change_checks.raised(change_checks.before_work(listed, pkg["owned_paths"]))
+    if route:
+        choose_route.raise_to(repo, pkg, route, why, commit)
+
+
+def from_list(load, repo):
+    try:
+        return load(repo)
+    except change_checks.ListError as exc:
+        raise Refuse(f"{change_checks.LIST_RELATIVE}: {exc}") from exc
+
+
+def open_package(repo, request):
+    listed = from_list(change_checks.load, repo)
+    questions = from_list(change_checks.load_questions, repo)
+    pkg, checks_from, changed, old = compose(repo, request, questions)
+    path = os.path.join(ledger_dir(repo), pkg["id"] + package_file.SUFFIX)
+    problems = request_problems(pkg, path, questions, old)
+    if problems:
+        raise Refuse(*problems)
     problem = package_file.base_problem(repo, pkg["base"])
     if problem:
         raise Refuse(problem)
@@ -265,11 +305,15 @@ def open_package(repo, request):
     notes = try_on_base(repo, pkg)
     if old:
         continue_branch(repo, pkg, old)
+        answers = pkg.get("risk_answers")
+        if answers and risk_answers.risk(answers, questions) != pkg["risk"]:
+            notes.append(f"the risk stays {pkg['risk']}, as in {old['id']}")
     try:
         write_new(path, yaml.safe_dump(pkg, sort_keys=False, allow_unicode=True, width=100))
     except FileExistsError as exc:
         raise Refuse(f"{pkg['id']} was opened by someone else meanwhile; call again") from exc
     commit = git(repo, "rev-parse", pkg["base"]).stdout.strip()
+    raise_by_paths(repo, pkg, listed, commit)
     if old:
         keep_route(repo, pkg, old, commit)
     route, reason = choose_route.current(repo, pkg)

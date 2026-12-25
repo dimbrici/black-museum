@@ -45,15 +45,18 @@ function deps(id) {
   };
 }
 const open = (request) =>
-  openPackage({ cwd: repo, reportDir: join(dirname(repo), "reports"), ...request }, {
+  openPackage({ cwd: repo, reportDir: join(dirname(repo), "reports"), words: WORDS, ...request }, {
     run: async (json) => helper("open_package.py", json),
     see: deps("-").see,
   });
 const run = (id, params = {}) => runPackage({ cwd: repo, id, ...params }, deps(id));
 
+const WORDS = ["Please make `add` handle three numbers."];
+const SIMPLE = { exact_result: { answer: "yes", quote: "three numbers" }, one_place: { answer: "yes", quote: "make add handle" } };
+const NO = { clock: { answer: "no" }, same_moment: { answer: "no" }, cannot_undo: { answer: "no" }, access: { answer: "no" }, ...SIMPLE };
 const JOB = {
   objective: "make add handle three numbers",
-  risk: "LOW",
+  risk_answers: NO,
   owned_paths: ["calc.py", "test_calc.py"],
   contract: [{ claim: "add takes three numbers", evidence: "test_calc.py" }],
   checks: ["python3 test_calc.py"],
@@ -252,8 +255,14 @@ describe("planted faults are refused", () => {
     await refused(id, await finish(id), /main tree is not clean/);
   });
 
+  test("own work the task is not shown to be simple enough for", async () => {
+    const { id } = await open({ ...JOB, risk_answers: { ...NO, exact_result: { answer: "no" } } });
+    const result = await run(id, { self: true });
+    assert.equal(result.outcome, "blocked");
+    assert.match(result.text, /medium-risk/);
+  });
   test("own work above low risk", async () => {
-    const { id } = await open({ ...JOB, risk: "MEDIUM" });
+    const { id } = await open({ ...JOB, risk_answers: { ...NO, clock: { answer: "yes", quote: "today" } } });
     const result = await run(id, { self: true });
     assert.equal(result.outcome, "blocked");
     assert.match(result.text, /medium-risk/);
@@ -275,8 +284,18 @@ describe("opening", () => {
     assert.match((await open({ ...JOB, checks: ["false"] })).text, /fails on main today: false/);
   });
   test("every problem of a bad request is named at once", async () => {
-    await assert.rejects(open({ objective: "x", risk: "LOW" }), (e) => /owned_paths/.test(e.message) && /contract/.test(e.message) && /specs/.test(e.message));
+    await assert.rejects(open({ objective: "x", risk_answers: NO }), (e) => /owned_paths/.test(e.message) && /contract/.test(e.message) && /specs/.test(e.message));
     nothingWritten();
+  });
+  test("a task counts as simple only on words the human wrote or a cited spec holds", async () => {
+    const quoting = (quote) => ({ ...JOB, risk_answers: { ...NO, one_place: { answer: "yes", quote } } });
+    await assert.rejects(open(quoting("only one function changes")), /the quote for one_place is not in the human's messages or a cited spec/);
+    await assert.rejects(open(quoting("dd handle")), /not in the human's messages/, "part of a word is not a quote");
+    await assert.rejects(open(quoting("...")), /not in the human's messages/);
+    nothingWritten();
+    put(".planning/specs/s.md", "# Sums\n\nOnly one function changes.\n");
+    const { specs_none, ...job } = quoting("only one function changes");
+    assert.match((await open({ ...job, specs: [".planning/specs/s.md#Sums"] })).text, /low-risk \(risk tier LOW\)/);
   });
   test("a detached main folder has no branch to merge into", async () => {
     git("checkout", "-q", "--detach");
@@ -310,31 +329,28 @@ describe("replacing a package", () => {
     const done = await finish("T2");
     assert.equal(done.outcome, "integrated", done.text);
   });
-  test("a route that a check raised stays for the replacement, so a worker takes over", async () => {
+  test("a path that asked for a reviewer asks for one from the start in the replacement", async () => {
     const checks = join(repo, ".planning/orch/roles/checks.yaml");
-    writeFileSync(checks, `${readFileSync(checks, "utf8")}\n  - use: touches\n    paths: [calc.py]\n    then: raise medium-risk\n`);
     const { id, folder } = await begin();
+    writeFileSync(checks, `${readFileSync(checks, "utf8")}\n  - use: touches\n    paths: [calc.py]\n    then: raise medium-risk\n`);
     put("calc.py", GOOD, folder);
-    const started = [];
-    const raised = await runPackage({ cwd: repo, id, shown: SHOWN }, { ...deps(id), start: async (a) => (started.push(a.work), "dispatched") });
+    const reviewer = [];
+    const raised = await runPackage({ cwd: repo, id, shown: SHOWN }, { ...deps(id), start: async (a) => (reviewer.push(a.work), "dispatched") });
     assert.equal(raised.outcome, "started", raised.text);
-    assert.deepEqual(started, ["review"]);
+    assert.deepEqual(reviewer, ["review"]);
     const lanes = join(repo, ".planning/ledger/T1.lanes.json");
     const { review, ...rest } = JSON.parse(readFileSync(lanes, "utf8"));
     writeFileSync(lanes, JSON.stringify(rest));
     const next = await open({ replaces: id, objective: "the same, smaller" });
-    assert.equal((await run(next.id, { self: true })).outcome, "blocked");
-    const again = await runPackage({ cwd: repo, id: next.id }, { ...deps(next.id), start: async (a) => (started.push(a.work), "dispatched") });
-    assert.equal(again.outcome, "started", again.text);
-    assert.deepEqual(started, ["review", "implementation"]);
-    assert.equal(git("show", `pkg/${next.id}:calc.py`), GOOD.trim());
-    assert.ok(!states(next.id).includes("INTEGRATED"));
+    const again = await run(next.id, { self: true });
+    assert.equal(again.outcome, "blocked");
+    assert.match(again.text, /medium-risk route \(raised from low-risk by may touch: calc\.py\)/);
   });
 
   test("edits not yet handed in go along too", async () => {
     const { id, folder } = await begin();
     put("calc.py", GOOD, folder);
-    await open({ replaces: id, risk: "LOW" });
+    await open({ replaces: id, risk_answers: NO });
     await run("T2", { self: true });
     assert.equal(readFileSync(join(ownFolders(repo)[0], "calc.py"), "utf8"), GOOD);
   });
@@ -342,7 +358,7 @@ describe("replacing a package", () => {
     const { id, folder } = await begin();
     put("calc.py", GOOD, folder);
     await finish(id);
-    await assert.rejects(open({ replaces: id, risk: "LOW" }), /merged/);
+    await assert.rejects(open({ replaces: id, risk_answers: NO }), /merged/);
     await open(JOB);
     await open({ replaces: "T2", objective: "y" });
     await assert.rejects(open({ replaces: "T2", objective: "z" }), /T3/);

@@ -12,7 +12,8 @@ owned_paths, contract (list of {id, claim, evidence}, ids unique, ^[A-Z]+[0-9]+$
 checks, report, and exactly one of specs or specs_none.
 specs: non-empty list of "<path>.md" or "<path>.md#<heading>" (repo-relative).
 specs_none: a reason string, when the package implements no spec section.
-Optional: route (low-risk|medium-risk|high-risk, ROUTES lowest first; choose_route
+Optional: risk_answers (what set the risk, see risk_answers.py),
+route (low-risk|medium-risk|high-risk, ROUTES lowest first; choose_route
 may only be raised by it), plan (path of the Planner's plan report, when the package
 is one of several from that plan), replaces (id of the package this one corrects, which is then
 closed), worktree, protected_paths, executor, skills (narrows the executor
@@ -46,14 +47,16 @@ import sys
 
 import yaml
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import risk_answers
+
 USAGE = "usage: package_file.py <path>"
 ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*$")
 CONTRACT_ID_RE = re.compile(r"^[A-Z]+[0-9]+$")
-RISKS = ("LOW", "MEDIUM", "HIGH")
 ROUTES = ("low-risk", "medium-risk", "high-risk")
 REQUIRED = ("id", "objective", "risk", "base", "branch", "owned_paths", "contract", "checks", "report")
 SPEC_KEYS = ("specs", "specs_none")
-OPTIONAL = ("route", "plan", "replaces", "worktree", "protected_paths", "executor", "skills", "tests_may_change", "refactor")
+OPTIONAL = ("risk_answers", "route", "plan", "replaces", "worktree", "protected_paths", "executor", "skills", "tests_may_change", "refactor")
 REFACTOR_KEYS = ("metric", "measure", "direction", "golden")
 DIRECTIONS = ("lower", "higher")
 SUFFIX = ".package.yaml"
@@ -169,8 +172,8 @@ def _text_problems(data):
         for key in ("objective", "base", "branch", "report")
         if data.get(key) not in (None, "") and not _str(data[key])
     ]
-    if data.get("risk") not in (None, "", *RISKS):
-        probs.append(f"risk must be one of {'|'.join(RISKS)}, got {data['risk']!r}")
+    if data.get("risk") not in (None, "", *risk_answers.RISKS):
+        probs.append(f"risk must be one of {'|'.join(risk_answers.RISKS)}, got {data['risk']!r}")
     if _str(data.get("branch")) and data["branch"] == data.get("base"):
         probs.append("branch must differ from base")
     probs += [
@@ -233,6 +236,8 @@ def check(data, path):
     probs += _text_problems(data) + _list_problems(data)
     if "refactor" in data:
         probs += _refactor_problems(data["refactor"])
+    if "risk_answers" in data:
+        probs += risk_answers.problems(data["risk_answers"])
     probs += _contract_problems(data.get("contract"))
     if probs:
         raise PackageError(probs)
