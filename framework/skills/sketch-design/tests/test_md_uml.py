@@ -132,6 +132,9 @@ def test_python_imports_are_edges(root):
         write(root, f"helpers/{name}.py", "def read():\n    pass\n")
     _, edges = scan(root)
     assert edges == {("helpers.build", f"helpers.{n}") for n in ("store", "turn", "load-file", "late")}
+    write(root, "helpers/late.py", "\ufeffimport turn\n")  # a byte order mark, which Python accepts
+    _, edges = scan(root)
+    assert ("helpers.late", "helpers.turn") in edges
 
 
 def test_relative_and_package_python_imports_are_edges(root):
@@ -140,6 +143,12 @@ def test_relative_and_package_python_imports_are_edges(root):
     write(root, "helpers/lib/turn.py", "def t():\n    pass\n")
     _, edges = scan(root)
     assert edges == {("helpers.build", "helpers.store"), ("helpers.build", "helpers.lib.turn")}
+    # a name that is not a file beside the importer comes from the package itself
+    write(root, "helpers/__init__.py", "VALUE = 1\n")
+    write(root, "helpers/store.py", "from . import VALUE\n")
+    _, edges = scan(root)
+    assert ("helpers.store", "helpers.init") in edges
+    assert ("helpers.build", "helpers.init") not in edges
 
 
 def test_a_python_import_reaches_another_folder_when_one_file_has_that_name(root):
@@ -150,6 +159,7 @@ def test_a_python_import_reaches_another_folder_when_one_file_has_that_name(root
     assert edges == {("helpers.build", "skills.sketch")}
 
 
+@pytest.mark.skipif(sys.version_info < (3, 10), reason="needs sys.stdlib_module_names")
 def test_a_standard_library_import_is_not_a_local_file(root):
     write(root, "helpers/build.py", "import json\n")
     write(root, "other/json.py", "def s():\n    pass\n")

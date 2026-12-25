@@ -138,30 +138,33 @@ def import_targets(rel, text):
 
 
 def python_imports(text):
-    """(dots, dotted name) of everything a Python file may import, at any depth."""
+    """(dots, dotted name, may be a name of the package itself) of each import, at any depth."""
     try:
-        tree = ast.parse(text)
+        tree = ast.parse(text.removeprefix("\ufeff"))
     except (SyntaxError, ValueError):
         return
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                yield 0, alias.name
+                yield 0, alias.name, False
         elif isinstance(node, ast.ImportFrom):
             base = node.module or ""
             if base:
-                yield node.level, base
+                yield node.level, base, False
             for alias in node.names:  # `from package import module`
-                yield node.level, f"{base}.{alias.name}".lstrip(".")
+                yield node.level, f"{base}.{alias.name}".lstrip("."), not base
 
 
-def python_target(rel, dots, name, python_files):
+def python_target(rel, dots, name, of_package, python_files):
     """The scanned file an import names: beside the importer, else the only one of that name."""
     here = os.path.dirname(rel)
     for _ in range(dots - 1):
         here = os.path.dirname(here)
     path = os.path.join(here, *name.split(".")).replace(os.sep, "/")
-    for candidate in (path + ".py", path + "/__init__.py"):
+    candidates = [path + ".py", path + "/__init__.py"]
+    if of_package:  # `from . import X`, where the package itself defines X
+        candidates.append(os.path.join(here, "__init__.py").replace(os.sep, "/"))
+    for candidate in candidates:
         if candidate in python_files:
             return candidate
     if dots or name.split(".")[0] in getattr(sys, "stdlib_module_names", ()):  # 3.10+
@@ -284,8 +287,8 @@ def scan(root, walker=None, include=None):
                         seen.add(tgt)
                         res.edge(mid, tgt)
             if rel.endswith(".py"):
-                for dots, name in python_imports(text):
-                    tgt = python_files.get(python_target(rel, dots, name, python_files))
+                for dots, name, of_package in python_imports(text):
+                    tgt = python_files.get(python_target(rel, dots, name, of_package, python_files))
                     if tgt and tgt != mid and tgt not in seen:
                         seen.add(tgt)
                         res.edge(mid, tgt)
