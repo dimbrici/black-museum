@@ -72,6 +72,8 @@ export interface RunResult {
 interface Status {
   state: string | null;
   authorized: boolean;
+  /** An approval is on record, but for an earlier commit. */
+  lapsed: boolean;
   scope: string;
   head: string | null;
   /** The check the merge would still refuse on. */
@@ -99,6 +101,7 @@ const MAX_RETURNS = 2;
 /** merge_package.py's exit code for a merge that needs both sides brought together. */
 const MERGE_CONFLICT = 4;
 const CLOSED_STATES = ["INTEGRATED", "BLOCKED", "ESCALATED"];
+const ACCEPTED_STATES = ["ACCEPTED", "AWAITING_INTEGRATION"];
 
 const output = (r: { stdout: string; stderr: string }) => (r.stdout + r.stderr).trim();
 const oneLine = (text?: string) => (text ?? "").replace(/\s+/g, " ").trim();
@@ -113,8 +116,14 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
   }
   const approval = oneLine(request.mergeApproval);
   if (approval && !world.status.authorized && world.status.route && !CLOSED_STATES.includes(world.status.state ?? "")) {
-    ledger.append("Merge authorized", `scope: ${world.status.scope}\nhuman: ${approval}`);
-    world = await look();
+    // Words given for finished code are for that commit. Earlier ones are an approval in advance, but
+    // once an approval has lapsed only one for the new, accepted code counts.
+    const { state, missing, head, scope, lapsed } = world.status;
+    const finished = !request.shown && missing === null && ACCEPTED_STATES.includes(state ?? "");
+    if (finished || !lapsed) {
+      ledger.append("Merge authorized", `scope: ${scope}${finished ? `\ncommit: ${head}` : ""}\nhuman: ${approval}`);
+      world = await look();
+    }
   }
   if (request.message?.trim()) return passOn(request.message.trim());
   if (request.self === false && ownWork(world.workers)) {
@@ -185,7 +194,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
         if (status.state !== "AWAITING_INTEGRATION") ledger.append("AWAITING_INTEGRATION", `scope: ${status.scope}`);
         return {
           outcome: "needs_approval",
-          text: `${id} is accepted and waits for the human to approve the merge ${status.scope}. NEXT: ask, then call orch_run with mergeApproval set to their words.`,
+          text: `${id} is accepted and waits for the human to approve the merge ${status.scope}${status.lapsed ? `. The code changed after they approved it, so that approval does not count any more: tell them what changed` : ""}. NEXT: ask, then call orch_run with mergeApproval set to their words.`,
         };
       case "merge": {
         const merged = await deps.run("merge");

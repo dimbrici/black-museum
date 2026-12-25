@@ -27,6 +27,8 @@ after(() => {
 const ledgerFile = () => join(w.root, ".planning", "ledger", "T1.md");
 const ledger = () => (existsSync(ledgerFile()) ? readFileSync(ledgerFile(), "utf8") : "");
 const seed = (text) => writeFileSync(ledgerFile(), `# T1\n\n${text}`);
+/** The commits the approvals on record are for; null for one given in advance. */
+const approvals = () => ledger().split("\n## ").filter((s) => s.startsWith("Merge authorized\n\nscope: pkg/T1 -> main")).map((s) => /^commit: (.*)$/m.exec(s)?.[1] ?? null);
 const headings = () => ledger().split("\n").filter((l) => l.startsWith("## ")).map((l) => l.slice(3));
 
 const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
@@ -39,7 +41,8 @@ const helpers = {
     return ok(
       JSON.stringify({
         state: headings().filter((h) => /^[A-Z_]+$/.test(h)).at(-1) ?? null,
-        authorized: ledger().includes("## Merge authorized\n\nscope: pkg/T1 -> main"),
+        authorized: approvals().some((c) => c === null || c === w.head),
+        lapsed: approvals().length > 0 && approvals().every((c) => c !== null && c !== w.head),
         scope: "pkg/T1 -> main", head: w.head, route: w.route, reason: "risk tier X", report: "r/T1.md", review: w.review, missing, merged: w.merged,
       }),
     );
@@ -318,6 +321,34 @@ describe("the human's approval", () => {
     assert.match(ledger(), /## Merge authorized\n\nscope: pkg\/T1 -> main\nhuman: merge it when the checks pass/);
     reports("ready");
     assert.equal((await call()).outcome, "integrated");
+  });
+
+  /** The human approved commit1; then the executor was sent back and changed the code. */
+  async function changedAfterApproval() {
+    await ready();
+    await call();
+    w.answers.merge = no(3, "merge_package: main tree is not clean");
+    await call(APPROVED);
+    w.answers.merge = undefined;
+    assert.deepEqual(approvals(), ["commit1"]);
+    await call({ message: "use a shorter name" });
+    reports("ready");
+    w.head = "commit2";
+  }
+
+  test("given for finished code it is for that commit; new code needs a new one", async () => {
+    await changedAfterApproval();
+    const asked = await call();
+    assert.equal(asked.outcome, "needs_approval");
+    assert.match(asked.text, /changed after/);
+    assert.equal((await call({ mergeApproval: "yes, that too" })).outcome, "integrated");
+    assert.deepEqual(approvals(), ["commit1", "commit2"]);
+  });
+
+  test("the old words, passed again before the new code is accepted, do not count", async () => {
+    await changedAfterApproval();
+    assert.equal((await call(APPROVED)).outcome, "needs_approval");
+    assert.deepEqual(approvals(), ["commit1"]);
   });
 
   test("one already in the ledger is enough", async () => {
