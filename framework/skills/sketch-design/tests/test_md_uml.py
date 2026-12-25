@@ -124,3 +124,34 @@ def test_include_limits_the_walk_to_named_folders(root):
     write(root, "tools/other.ts", "export function x() {}\n")
     mods, _ = scan(root, include=["ext"])
     assert list(mods) == ["ext.watch"]
+
+
+def test_python_imports_are_edges(root):
+    write(root, "helpers/build.py", "import store, turn\nfrom load_file import read\n\n\ndef f():\n    import late\n")
+    for name in ("store", "turn", "load_file", "late"):
+        write(root, f"helpers/{name}.py", "def read():\n    pass\n")
+    _, edges = scan(root)
+    assert edges == {("helpers.build", f"helpers.{n}") for n in ("store", "turn", "load-file", "late")}
+
+
+def test_relative_and_package_python_imports_are_edges(root):
+    write(root, "helpers/build.py", "from . import store\nfrom .lib import turn\n")
+    write(root, "helpers/store.py", "def s():\n    pass\n")
+    write(root, "helpers/lib/turn.py", "def t():\n    pass\n")
+    _, edges = scan(root)
+    assert edges == {("helpers.build", "helpers.store"), ("helpers.build", "helpers.lib.turn")}
+
+
+def test_a_python_import_reaches_another_folder_when_one_file_has_that_name(root):
+    write(root, "helpers/build.py", "import scanner\n")
+    write(root, "skills/sketch/SKILL.md", "---\nname: sketch\n---\n")
+    write(root, "skills/sketch/scanner.py", "def s():\n    pass\n")
+    _, edges = scan(root)
+    assert edges == {("helpers.build", "skills.sketch")}
+
+
+def test_a_standard_library_import_is_not_a_local_file(root):
+    write(root, "helpers/build.py", "import json\n")
+    write(root, "other/json.py", "def s():\n    pass\n")
+    _, edges = scan(root)
+    assert edges == set()
