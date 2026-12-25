@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """Handoff check: is package <ID> ready for review?
 
-    check_report.py <repo> <ID> [--re-review] [--no-agent] [--own]
+    check_report.py <repo> <ID> [--re-review] [--no-agent]
 
 Prints one line per check, "ok|FAIL <name>: <detail>", then "check_report: ready"
 (exit 0) or "check_report: not ready (<n> failed)" (exit 1). Exit 2 for usage
 or package-file errors.
 
---own is for work the Orchestrator did itself. The
-same checks run, and the package battery as well. Commands run in a `git archive` export, so they
-see only committed files: nothing untracked or ignored (installed dependencies, build output).
+Commands run in a `git archive` export, so they see only committed files: nothing untracked or
+ignored (installed dependencies, build output).
 
 On "ready" it records the branch head in .planning/ledger/<ID>.checks.json (checks_record.py),
 which merge_package.py requires.
@@ -45,7 +44,7 @@ import checks_record
 import choose_route
 import package_file
 
-USAGE = "usage: check_report.py <repo> <ID> [--re-review] [--no-agent] [--own]"
+USAGE = "usage: check_report.py <repo> <ID> [--re-review] [--no-agent]"
 BANNED = ("BLOCKED", "NOT IMPLEMENTED")
 MIN_SHA = 7
 
@@ -168,7 +167,7 @@ def print_notes(notes):
 def main(argv):
     flags = {a for a in argv if a.startswith("--")}
     pos = [a for a in argv if not a.startswith("--")]
-    if len(pos) != 2 or flags - {"--re-review", "--no-agent", "--own"}:
+    if len(pos) != 2 or flags - {"--re-review", "--no-agent"}:
         sys.stderr.write(USAGE + "\n")
         return 2
     repo, pkg_id = os.path.abspath(pos[0]), pos[1]
@@ -209,7 +208,7 @@ def main_handoff(pkg, repo, listed, flags):
         results.append(("agent", check_agent(pkg["executor"])))
     if "--re-review" in flags:
         results.append(("re-review", check_re_review(report_text)))
-    change = change_checks.Change(pkg, repo, report_text, own="--own" in flags)
+    change = change_checks.Change(pkg, repo, report_text)
     found = change_checks.deciding(listed, change)
 
     print_off(listed)

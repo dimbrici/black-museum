@@ -47,8 +47,8 @@ checks:
     then: refuse
   - use: secrets      # no password, key or token added
     then: refuse
-  - use: battery      # the package's commands pass (the orchestrator's own change only;
-    then: refuse      # a worker's change runs them at the merge)
+  - use: battery      # the package's commands pass
+    then: refuse
   - use: one-file     # low-risk work changed the program in one file, apart from tests and notes
     then: raise medium-risk
   - use: metrics      # new complexity or duplicate code, if crapper and dryer are installed
