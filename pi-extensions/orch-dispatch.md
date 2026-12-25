@@ -496,8 +496,8 @@ nothing that is done, so it is also how a new session picks a package up.
 
 **The record.** The ledger holds the states, the fix cycles (`commit:` and `findings:` lines) and the approval.
 `<id>.checks.json` holds what the checks said, and at which commit. `<id>.lanes.json` holds the last worker of
-each kind: read-back, implementation, review. All sit in `.planning/ledger/`, and the guard refuses hand edits
-of them. A worker's result counts only when it is newer than its start or its last message.
+each kind: read-back, implementation, review. All sit in `.planning/ledger/`, and the guard refuses the
+Orchestrator's hand edits of them; workers are only told not to. A worker's result counts only when it is newer than its start or its last message.
 
 **Own work** (`own_work.py`) takes the same path as a worker's. `self: true` prepares the same worktree and
 branch and records the Orchestrator as the implementation in `<id>.lanes.json`, with the folder. While that
