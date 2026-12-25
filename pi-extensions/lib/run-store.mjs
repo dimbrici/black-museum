@@ -26,7 +26,6 @@ import { join } from "node:path";
 // hardcoded path; see ./orch-home.mjs for the convention and the pin file.
 import { runsDir as resolveRunsDir } from "./orch-home.mjs";
 
-import { shellQuote } from "./relay-script.mjs";
 import { isOrchestratorName, whoami } from "./run-identity.mjs";
 
 // --- the fence: defaults, and the ceiling a value may not pass ---------------
@@ -39,6 +38,9 @@ export const OVERLONG_CEILING = 3600;
 
 /** Extensions 1..3 are the owner's own choice. The 4th needs an Orchestrator grant. */
 export const FREE_EXTENSIONS = 3;
+
+/** How every knock begins, so a session can tell one from a new prompt. */
+export const KNOCK_PREFIX = "RUN_EVENT:";
 
 /** Seconds a knock may go unanswered before the relay escalates exactly once. */
 export const KNOCK_GRACE_SECONDS = 600;
@@ -381,12 +383,12 @@ export function startRun({ command, cwd, stall, overlong, env = process.env, now
   // subshell only and the wrapper still records the code. The exit file is written
   // by temp file plus rename, so a reader never sees a half-written code.
   const wrapper = [
-    `d=${shellQuote(dir)}`,
+    `d=$1`,
     `( bash "$d/command" )`,
     `c=$?`,
     "printf '%s\\n' \"$c\" > \"$d/exit.tmp\" && mv \"$d/exit.tmp\" \"$d/exit\"",
   ].join("\n");
-  const child = detach("bash", ["-c", wrapper], {
+  const child = detach("bash", ["-c", wrapper, "run_command", dir], {
     cwd,
     env: { ...env, PYTHONUNBUFFERED: "1", PYTHONFAULTHANDLER: "1" },
     logPath: join(dir, "log"),
@@ -512,14 +514,14 @@ export function stopRun(runDir, { nowSec = Date.now() / 1000, waitMs = 5000, pol
 export function findRunDir(runId, env = process.env) {
   const root = runsDir(env);
   if (!runId || !existsSync(root)) return null;
-  for (const name of listOwners(root)) {
+  for (const name of subfolders(root)) {
     const candidate = join(root, name, runId);
     if (existsSync(join(candidate, "pid"))) return candidate;
   }
   return null;
 }
 
-function listOwners(root) {
+function subfolders(root) {
   try {
     return readdirSync(root, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
@@ -527,6 +529,37 @@ function listOwners(root) {
   } catch {
     return [];
   }
+}
+
+/** Every run folder under `root`, whoever owns it. */
+function runDirs(root) {
+  return subfolders(root).flatMap((owner) => subfolders(join(root, owner)).map((id) => join(root, owner, id)));
+}
+
+function sessionFileOf(runDir) {
+  try {
+    return JSON.parse(readFileSync(join(runDir, "owner.json"), "utf8")).session_file;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Will this run's relay still wake its owner? Yes until it has told it that the command ended. */
+function knockIsDue(runDir, nowSec) {
+  const { state, log_mtime } = readSnapshot(runDir, nowSec);
+  if (state === "RUNNING") return true;
+  if (state === "STOPPED" || readKnocks(runDir).some((entry) => entry.key === state)) return false;
+  // A knock that never came must not keep the lane silent for good.
+  return nowSec - mtimeSeconds(join(runDir, "exit"), log_mtime) < KNOCK_GRACE_SECONDS;
+}
+
+/**
+ * True when the session at `sessionFile` started a command that will still wake it. A worker that
+ * stops then is waiting, as run_command told it to, and has not handed in its work.
+ */
+export function awaitsCommand(sessionFile, root = runsDir(), nowSec = Date.now() / 1000) {
+  if (!sessionFile) return false;
+  return runDirs(root).some((dir) => sessionFileOf(dir) === sessionFile && knockIsDue(dir, nowSec));
 }
 
 /** Append one knock record, so the relay can tell what it has already sent. */

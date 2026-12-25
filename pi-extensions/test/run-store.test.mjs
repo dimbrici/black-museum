@@ -8,7 +8,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, describe, test } from "node:test";
+import { after, afterEach, before, describe, test } from "node:test";
 
 // run-command.ts names this module when it starts a run; run-store never names it, so
 // the two cannot form a cycle.
@@ -19,7 +19,10 @@ import {
   OVERLONG_CEILING,
   OVERLONG_DEFAULT,
   STALL_CEILING,
+  KNOCK_GRACE_SECONDS,
   STALL_DEFAULT,
+  appendKnock,
+  awaitsCommand,
   checkLimit,
   computeState,
   detach,
@@ -486,5 +489,58 @@ Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
     assert.equal(pgid, pid, "the child must still lead its own group after the parent exits");
     assert.equal(ppid, 1, "a detached child must be reparented to init once its parent exits");
     process.kill(pid, "SIGKILL");
+  });
+});
+
+describe("awaitsCommand: does a stopped worker still get a knock?", () => {
+  const session = () => env.PI_SESSION_FILE;
+  let previous = [];
+  const begin = (command) => {
+    // One run at a time: a run left over from an earlier case would answer for this one.
+    rmSync(env.RUN_COMMAND_RUNS_DIR, { recursive: true, force: true });
+    const run = start(command);
+    previous.push(run.dir);
+    return run.dir;
+  };
+  afterEach(() => {
+    for (const dir of previous) if (existsSync(dir)) stopRun(dir, { waitMs: 500 });
+    previous = [];
+  });
+
+  test("yes while its command runs, and only for the session that started it", () => {
+    begin("sleep 30");
+    assert.equal(awaitsCommand(session(), env.RUN_COMMAND_RUNS_DIR), true);
+    assert.equal(awaitsCommand("another.jsonl", env.RUN_COMMAND_RUNS_DIR), false);
+    assert.equal(awaitsCommand("", env.RUN_COMMAND_RUNS_DIR), false);
+  });
+
+  test("yes after the command ended, until the knock is delivered", () => {
+    const dir = begin("true");
+    waitExit(dir);
+    assert.equal(awaitsCommand(session(), env.RUN_COMMAND_RUNS_DIR), true);
+    appendKnock(dir, { key: "DONE", at: Date.now() / 1000, window: 0 });
+    assert.equal(awaitsCommand(session(), env.RUN_COMMAND_RUNS_DIR), false);
+  });
+
+  test("a stall knock is not the last one: the command still runs", () => {
+    const dir = begin("sleep 30");
+    appendKnock(dir, { key: "STALLED", at: Date.now() / 1000, window: 0 });
+    assert.equal(awaitsCommand(session(), env.RUN_COMMAND_RUNS_DIR), true);
+  });
+
+  test("no once the worker stopped it", () => {
+    stopRun(begin("sleep 30"), { waitMs: 500 });
+    assert.equal(awaitsCommand(session(), env.RUN_COMMAND_RUNS_DIR), false);
+  });
+
+  test("no when the knock never came in time, so a lost one cannot keep the lane silent", () => {
+    const dir = begin("true");
+    waitExit(dir);
+    const later = Date.now() / 1000 + KNOCK_GRACE_SECONDS + 5;
+    assert.equal(awaitsCommand(session(), env.RUN_COMMAND_RUNS_DIR, later), false);
+  });
+
+  test("no when there are no run folders at all", () => {
+    assert.equal(awaitsCommand(session(), join(root, "nowhere")), false);
   });
 });

@@ -122,6 +122,8 @@ Only `settled` carries `ORCHESTRATOR_ACTION=update-tsk-board`. Every other statu
 
 A worker may stop too early: no report, uncommitted files, nothing new since the last prompt, or a review without a verdict. `orch-report.ts` then tells it once exactly what is missing, and it goes on. If it stops again, the hook writes `outcome: "no_report"` with the same reason and lets the run end. That is also how a question asked in plain text reaches the Orchestrator: the work is not there, so the stop is not taken for finished.
 
+A turn that ends while the worker's own `run_command` still runs is not a stop either. Nothing is judged, and the relay reports neither that turn nor the idle time. When the command ends, its watcher wakes the worker with a `RUN_EVENT`, and the work is judged at the next stop. If that wake-up has not come 10 minutes after the command ended, the relay reports `idle_no_delivery`.
+
 A provider error is not a stop: nothing is judged, and the relay reports `turn_ended` with `STOP=error`. After an abort pi does not run the hook at all, and the relay reports `STOP=aborted`.
 
 ```mermaid

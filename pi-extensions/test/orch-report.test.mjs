@@ -316,6 +316,56 @@ describe("orch-report.ts entry", () => {
     assert.match((await stops()).entries.at(-1).content, /nothing was committed or reported/);
   });
 
+  test("a worker whose own command still runs is not finished; it hands in after the knock", async (t) => {
+    const register = await load();
+    if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
+    const { dir } = repo();
+    const report = join(dir, ".planning", "T1-report.md");
+    mkdirSync(dirname(report), { recursive: true });
+    const session = join(dir, ".planning", "session.jsonl");
+    const runs = join(makeTemp("orch-report-runs-"), "runs");
+    const run = join(runs, "t1_executor", "r1");
+    mkdirSync(run, { recursive: true });
+    writeFileSync(join(run, "owner.json"), JSON.stringify({ name: "t1_executor", pane_id: "p1", session_file: session }));
+    writeFileSync(join(run, "pid"), `${process.pid}\n`);
+    writeFileSync(join(run, "log"), "");
+    process.env.RUN_COMMAND_RUNS_DIR = runs;
+    t.after(() => delete process.env.RUN_COMMAND_RUNS_DIR);
+
+    const result = resultPathFor(report);
+    const pi = fakePi({ "orch-result": result, "orch-kind": "implementation" });
+    register(pi);
+    const ctx = { cwd: dir, sessionManager: { getSessionFile: () => session } };
+    const stops = () => pi.handlers.agent_before_settle({ outcome: "completed", entries: [] }, ctx);
+    await pi.handlers.session_start?.({}, ctx);
+    await pi.handlers.before_agent_start?.({ messageType: "user", prompt: "do T1" }, ctx);
+    execFileSync("git", ["-C", dir, "commit", "-q", "--allow-empty", "-m", "work"]);
+    writeFileSync(report, "# report", "utf8");
+    assert.equal(await stops(), undefined, "it is not told to go on: it waits for its command");
+    assert.equal(existsSync(result), false, "nothing is handed in while the tests run");
+
+    // The command ends and its relay knocks. Nothing changes in the tree after that.
+    writeFileSync(join(run, "exit"), "0\n");
+    writeFileSync(join(run, "knocks.jsonl"), `${JSON.stringify({ key: "DONE", at: Date.now() / 1000, window: 0 })}\n`);
+    await pi.handlers.before_agent_start?.({ messageType: "user", prompt: "RUN_EVENT: RUN=r1 STATE=DONE EXIT=0" }, ctx);
+    assert.equal(await stops(), undefined);
+    assert.equal(readResult(result).outcome, "ready", "the work done before the knock still counts");
+  });
+
+  test("a knock does not answer the question a worker asked", async (t) => {
+    const register = await load();
+    if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
+    const dir = makeTemp();
+    const result = join(dir, "r.md.result.json");
+    const pi = fakePi({ "orch-result": result, "orch-kind": "implementation" });
+    register(pi);
+    await pi.handlers.session_start?.({}, { cwd: dir });
+    const tool = pi.tools.find((x) => x.name === "orch_report");
+    await tool.execute("id", { outcome: "question", reason: "Which schema?", summary: "" }, undefined, undefined, { cwd: dir });
+    await pi.handlers.before_agent_start?.({ messageType: "user", prompt: "RUN_EVENT: RUN=r1 STATE=DONE EXIT=0" }, { cwd: dir });
+    assert.equal(readResult(result).outcome, "question");
+  });
+
   test("a refused call throws, so the worker sees the problem", async (t) => {
     const register = await load();
     if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");

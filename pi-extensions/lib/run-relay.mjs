@@ -3,8 +3,8 @@
 // own subprocess.
 //
 // It is the command half of the two watchers. The other half is the dispatch
-// relay armed by orch_dispatch, which watches the agent. Neither reads the
-// other's data: this one reads nothing outside its own run folder.
+// relay armed by orch_dispatch, which watches the agent and stays quiet while a
+// run here will still wake it. This one reads nothing outside its own run folder.
 //
 // It never stops, extends or judges a run, and it never kills. Its escalation is
 // a text event to the Orchestrator saying a knock went unanswered -- which is not
@@ -21,6 +21,7 @@ import { herdrBin, listAgents, ownerMatch } from "./run-identity.mjs";
 import { emitEvent } from "./orch-events.mjs";
 import {
   KNOCK_GRACE_SECONDS,
+  KNOCK_PREFIX,
   appendKnock,
   readKnocks,
   readSnapshot,
@@ -89,7 +90,7 @@ export function decide(snap, nowSec, limits, knocks) {
 
 function knockText(state, snap, runDir) {
   const next = state === "STALLED" || state === "OVERLONG" ? "status|extend|stop" : "status";
-  return `RUN_EVENT: RUN=${runDir.split("/").pop()} STATE=${state} EXIT=${snap.exit_code ?? "none"} RUN_DIR=${runDir} NEXT=run_command ${next}`;
+  return `${KNOCK_PREFIX} RUN=${runDir.split("/").pop()} STATE=${state} EXIT=${snap.exit_code ?? "none"} RUN_DIR=${runDir} NEXT=run_command ${next}`;
 }
 
 function escalationText(owner, runDir, state, unanswered) {
