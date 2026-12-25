@@ -19,6 +19,8 @@ Code fills in the rest:
   report    <report_dir>/<id>.md
   checks    the `commands` of .planning/orch/roles/checks.yaml that concern the owned paths, then
             those the request adds; without any `commands` or request, those of the package merged last
+  golden    without the commands that run tests, which become checks: they must pass before and
+            after, but their output may differ, since it says how many tests ran
 
 `replaces: <ID>` starts from that package instead: its fields are copied, those in the request
 are changed, and the new branch starts from the old one's commits, with edits not yet committed
@@ -65,6 +67,12 @@ NUMBERED = re.compile(r"^T(\d+)")
 CANNOT_RUN = (126, 127)
 # git's own exit codes when it is run where there is no repository.
 NO_REPOSITORY = (128, 129)
+# The test runners in use, as a command and not as part of a path or an option.
+RUNS_TESTS = re.compile(
+    r"(?:^|[\s/;&|(])(?:pytest|unittest|tox|nox|jest|vitest|mocha|rspec|ctest)(?=$|[\s;&|)])"
+    r"|\b(?:npm|pnpm|yarn|bun|go|cargo|make|dotnet|mvn|gradle)(?: run)? test(?=$|[\s:;&|)])"
+    r"|\bnode\b[^;&|]* --test(?=$|[\s;&|)])"
+)
 # Says more than package_file can: where the field could have come from.
 NO_CHECKS = ("missing required field: checks (name the commands that must pass on the result, such as the test command; "
              f"{change_checks.LIST_RELATIVE} lists no `commands`, and no package was merged yet to take them from)")
@@ -140,6 +148,17 @@ def checks_for(repo, owned, named, inherited):
     return (source["checks"], source["id"]) if source else (None, None)
 
 
+def tests_are_checks(refactor, checks):
+    """(refactor block, checks) with every golden command that runs tests as a check instead."""
+    golden = refactor.get("golden") if isinstance(refactor, dict) else None
+    if not package_file.is_str_list(golden) or not package_file.is_str_list(checks or []):
+        return refactor, checks  # package_file.check says what is wrong with it
+    known = checks or []
+    tests = [cmd for cmd in golden if cmd in known or RUNS_TESTS.search(cmd)]
+    kept = [cmd for cmd in golden if cmd not in tests]
+    return {**refactor, "golden": kept}, list(dict.fromkeys(known + tests)) if tests else checks
+
+
 def number_claims(contract):
     """Rows without an id get the next free C<number>."""
     if not isinstance(contract, list) or not all(isinstance(row, dict) for row in contract):
@@ -184,6 +203,7 @@ def compose(repo, request, questions):
 
     # None when there is nothing to take them from: package_file.check refuses that.
     fields["checks"], checks_from = checks_for(repo, fields.get("owned_paths"), given.get("checks"), (old or {}).get("checks"))
+    fields["refactor"], fields["checks"] = tests_are_checks(fields.get("refactor"), fields["checks"])
 
     pkg_id = request.get("id") or next_id(repo)
     if request.get("id") and taken(repo, pkg_id):
