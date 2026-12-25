@@ -23,9 +23,16 @@ These rules are shared by every role. Roles are named by id (`orchestrator`, `pl
 
 ## Risk
 
-Risk follows the actual task delta and consequences, not file count, model cost, latency, or preference. Consider semantic complexity; authorization/trust and secret boundaries; live/deployment/migration/cluster effects; destructive or hard-to-reverse outcomes; shared-control-plane blast radius; concurrency/timing/retry/recovery behavior; specification, observability, determinism, and offline proof. Any genuinely high-consequence trigger is HIGH; bounded, deterministic, offline-testable work with no such trigger may be LOW or MEDIUM.
+Yes/no questions about the change the task asks for set the risk tier. Nobody picks a tier by feel. `orch_open` takes the answers as `risk_answers`, by name:
 
-The Orchestrator may raise a tier; cost must never lower genuine risk. Risk governs evidence, scope, and escalation only: it never selects or justifies a model, and model choice never changes a risk tier. HIGH work differs in evidence, scope, and escalation, not in a mandated executor model.
+- **The repository's risk questions** are a list the human keeps; `orch_open` says where it is. Read it before you open a package. The highest yes sets the tier.
+- **Two questions about simple work** are the same everywhere: `exact_result` (does the task state the exact result it wants, such as an example input with its output, or an exact rule for every case it mentions?) and `one_place` (does the task change what the program does in only one function or one command?).
+
+Without a yes to a risk question, the tier is LOW when both simple answers are a yes, and MEDIUM otherwise: a task that no question foresaw gets a reviewer.
+
+Answer about the work the task describes, not about programs in general. A yes quotes one short piece of the task, word for word. For the two simple questions code looks the quote up in the human's messages and the cited specs. No role edits the list.
+
+The human may ask for a stricter route at any time (`route`). Nothing lowers a tier, neither cost nor a corrected package. Risk governs evidence, scope, and escalation only: it never selects or justifies a model, and model choice never changes a risk tier. HIGH work differs in evidence, scope, and escalation, not in a mandated executor model.
 
 ## Evidence
 
@@ -66,7 +73,7 @@ The states are defined with task execution (States and task ledger). Record the 
 
 **Workflows (exact).** Unresolved product or architecture decisions follow the decision chain; settled work follows task execution; a large one-time refactor that is not triggered by a feature is a task-execution package with a `refactor` block, which names the metric that must improve while behaviour stays the same; a drift check, defined with task execution, compares the specs with the code after packages land. The decision log is canonical only through the approved chain; reports and implementation artifacts cannot amend it. Brief construction is defined once with task execution (Briefs): implementation and review briefs are built from the package file, and the skills a worker gets are resolved at launch from its role card, never auto-discovered.
 
-**Delivery route.** Settled work runs on one of three routes, named for the risk the delivery is run at: *low risk*, *medium risk* and *high risk*. Dispatch picks it from the package file, and the Orchestrator records it in the ledger; nobody judges it afresh. The route is never below the package's risk tier, and it can be higher: risk tier HIGH, or a package that is one of several from a plan, gets the high-risk route; risk tier MEDIUM gets medium risk; risk tier LOW gets low risk. A package may raise its route (for example when the human asks for an independent review), never lower it.
+**Delivery route.** Settled work runs on one of three routes, named for the risk the delivery is run at: *low risk*, *medium risk* and *high risk*. Dispatch picks it from the package file, and the Orchestrator records it in the ledger; nobody judges it afresh. The route is never below the package's risk tier, and it can be higher: risk tier HIGH, or a package that is one of several from a plan, gets the high-risk route; risk tier MEDIUM gets medium risk; risk tier LOW gets low risk. Low-risk work that turns out to change the program in more than one file moves to medium risk. A package that may change a path the human marked as sensitive starts on the route that path asks for. A package may raise its route (for example when the human asks for an independent review), never lower it.
 
 - *Low risk*: a worker does the task, or the Orchestrator does it itself (`orch_run` with `self: true`), and the proof is its tests, the repository checks and the handoff check. No planner, no reviewer, no review file. Both work in the package's own folder and pass the same checks. The guard lets the Orchestrator edit only in the folder of a package it does itself; every other edit and every Git change is refused.
 - *Medium risk*: the same, plus one fresh reviewer that writes its own tests from the human's words and the contract, reads the diff, and answers with findings that each carry a failing test, or with OK. Code runs those tests. At most one fix cycle; a second failure moves the work to the high-risk route as a new package.

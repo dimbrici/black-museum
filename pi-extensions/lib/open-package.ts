@@ -1,12 +1,16 @@
 /**
  * orch_open's engine: turn judgments into an open package.
  *
- * The caller says what only a mind can: the goal, the risk, which files may change, what will be
- * claimed. open_package.py fills in every fact and writes the package file; this file closes a
- * replaced package's workers and writes the first ledger section.
+ * The caller says what only a mind can: the goal, the answers to the risk questions, which files
+ * may change, what will be claimed. open_package.py fills in every fact and writes the package
+ * file; this file closes a replaced package's workers and writes the first ledger section.
  */
 
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { packageLedger } from "./ledger-update.ts";
+import { readRequest } from "./request.ts";
 import { closeOwn, readDispatches } from "./lanes.ts";
 import type { Dispatch, LaneName, Sighting } from "./lanes.ts";
 import type { Route } from "./next-step.ts";
@@ -15,8 +19,12 @@ export interface OpenRequest {
   cwd: string;
   /** Where reports go; a setting of the machine, not a judgment. */
   reportDir: string;
+  /** Every message the human typed. */
+  words: string[];
   /** The package this one corrects: its fields are copied and its branch is continued. */
   replaces?: string;
+  risk_answers?: Record<string, { answer: string; quote?: string }>;
+  specs?: string[];
   /** The judgments, as open_package.py lists them. */
   [judgment: string]: unknown;
 }
@@ -43,9 +51,10 @@ interface Opened {
   notes: string[];
 }
 
-export async function openPackage({ cwd, reportDir, ...judgments }: OpenRequest, deps: OpenDeps): Promise<{ id: string; text: string }> {
+export async function openPackage({ cwd, reportDir, words, ...judgments }: OpenRequest, deps: OpenDeps): Promise<{ id: string; text: string }> {
   const { replaces } = judgments;
   if (replaces) await refuseLiveWorkers(cwd, replaces, deps);
+  refuseInventedQuotes(cwd, [...words, ...((replaces && readRequest(cwd, replaces)) || [])], judgments);
   const res = await deps.run(JSON.stringify({ ...judgments, report_dir: reportDir }));
   if (res.code !== 0) {
     const problems = (res.stderr || res.stdout).trim().split("\n").map((l) => `  - ${l.replace(/^open_package: /, "")}`);
@@ -57,6 +66,25 @@ export async function openPackage({ cwd, reportDir, ...judgments }: OpenRequest,
   if (pkg.replaces) facts.push(`replaces: ${pkg.replaces}`, `changed: ${pkg.changed.join(", ") || "nothing"}`);
   packageLedger(cwd, pkg.id).append("READY", facts.join("\n"));
   return { id: pkg.id, text: describe(pkg) };
+}
+
+/** The answers that together give low risk, so nobody else looks at the work (SIMPLE in risk_answers.py). */
+const SIMPLE = ["exact_result", "one_place"];
+
+const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** A task counts as simple only on words that are really there: in a message of the human or in a cited spec. */
+function refuseInventedQuotes(cwd: string, words: string[], { risk_answers = {}, specs = [] }: Pick<OpenRequest, "risk_answers" | "specs">): void {
+  const files = specs.map((ref) => join(cwd, ref.split("#")[0])).filter((path) => existsSync(path));
+  const sources = [...words, ...files.map((path) => readFileSync(path, "utf8"))].map((text) => ` ${plain(text)} `);
+  const invented = SIMPLE.filter((name) => {
+    const { answer, quote = "" } = risk_answers[name] ?? { answer: "no" };
+    return answer === "yes" && quote.trim() && !sources.some((text) => text.includes(` ${plain(quote)} `));
+  });
+  if (invented.length === 0) return;
+  throw new Error(
+    `no package was opened:\n${invented.map((name) => `  - risk_answers: the quote for ${name} is not in the human's messages or a cited spec. Copy one short piece word for word, or answer no`).join("\n")}`,
+  );
 }
 
 /** Two packages must not write the same work. */
