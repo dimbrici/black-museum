@@ -7,11 +7,11 @@ The linked framework sources below own the rules, including qualifications that 
 ## Roles before procedures
 
 The [Orchestrator](../framework/roles/orchestrator.md) is the control plane: it classifies work, resolves dependencies, assigns workers, gathers evidence, and reports. The rules every role shares are in the [house-rules skill](../framework/skills/house-rules/SKILL.md).
-It does not perform delegated repository edits, tests, Git mutations, or live-system actions.
-It owns the ledger and local `tsk` board, rather than delegating their state changes to relays.
+It may do low-risk work itself, only in the folder that `orch_run` gives it. It does not do delegated work, change Git, or act on live systems.
+It owns the ledger and local `tsk` board, rather than delegating their state changes to relays. That is an instruction: `ledger_update` works in every session and does not check who calls it.
 
 The [Planner](../framework/roles/planner.md) writes contracts for settled work; it does not design new behavior, judge results, or control workers.
-The [Executor](../framework/roles/executor.md), named `implementation` in routing, alone edits code, within its contracted files and assignment.
+The [Executor](../framework/roles/executor.md), named `implementation` in routing, is the only worker that edits code, within its contracted files and assignment.
 It works in its own branch and worktree, commits only owned paths, and never merges its own work or pushes.
 The [Independent Reviewer](../framework/roles/reviewer.md) checks one committed package read-only and writes its external review report.
 It never repairs the work; disposable copies are permitted for authorized probes.
@@ -71,9 +71,8 @@ A package is the smallest independently useful, testable, reviewable slice of se
 A known first consumer belongs with its helper when scope, authorization, dependencies, and reviewability permit.
 Different permissions, ownership, security boundaries, objectives, or unresolved decisions can require a split.
 
-Settled work comes in two weights, chosen by risk.
 Settled work runs on one of three delivery routes, named for the risk the delivery is run at, and picked at dispatch from the package's risk tier and whether it is one of several packages.
-Low risk: one worker does it, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a reviewer.
+Low risk: one worker or the Orchestrator does it, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a reviewer.
 Medium risk: one fresh reviewer writes its own tests from the human's words and the contract, then reads the diff, and answers with findings that each carry a failing test, or OK; one fix cycle at most.
 High risk (risk tier HIGH, several packages, or raised by the human) follows the steps below, and starts with a plan check: code checks the package's paths and commands, and a fresh reviewer reads the plan back before any code is written.
 The route is never below the risk tier, so LOW-tier work on a small model runs on the medium-risk route.
@@ -94,13 +93,14 @@ The Orchestrator checks report completeness, commit existence, clean worktree, a
 The Independent Reviewer writes its own small tests (cases) before it reads the code, each with the sentence it comes from: the human's request, the contract or a cited spec section. Code runs them in a clean copy of the branch and refuses an OK while a contract row has no case or a case fails.
 A reliable verdict is `pass` or `fail`; inability to provide one is `insufficient` (reported via `orch_report`).
 The Orchestrator can make one replacement review assignment within an existing route; a route change returns to the human.
+That limit is an instruction. Code limits fix cycles and returned hand-ins, but not how often a vanished worker is replaced or a void review is started again.
 
 A correctable same-scope failure may enter a bounded correction loop.
 A failure counts only with a failing case that quotes the sentence it breaks; any other concern is a note and cannot start a cycle.
 A cycle uses a fresh implementation assignment, limited to recorded blocking findings and direct consequences. A fresh review follows, and code runs the cases that failed again.
 The fix-cycle brief is the same built brief plus [a short fix fragment](../framework/skills/deliver-task/fragments/implementation-fix.md) that points at the recorded findings; it adds no instructions or scope.
 Tests and invariants must not be weakened to obtain a passing result.
-The limit is three revision cycles, not a target.
+The limit depends on the route: no cycle at low risk, one at medium and three at high. It is not a target.
 No progress, disagreement, changed scope or design, new ambiguity, the cap, or an irreversible next step stops the loop and escalates.
 The ledger records the stop reason.
 
@@ -125,7 +125,8 @@ Acceptance requires unchanged behavior plus measurable simplification; merge-bac
 ## Human gates and safety boundaries
 
 The human must explicitly authorize the exact repository-edit scope before edits; standing bookkeeping and approved-batch exceptions are limited as described below.
-The human must separately authorize each Git action and its exact scope, including staging, commits, worktree operations, and merge-back.
+For a package, `orch_run` prepares the branch and worktree and commits the Orchestrator's own work. The merge needs the human's recorded approval.
+The human must separately authorize every other Git action and its exact scope.
 The human must explicitly authorize reading a secret for that exact case; workers must not search for alternative credentials.
 The human must give separate explicit approval for deployment; permission to edit files does not include deployment.
 The human must separately approve live actions, including live-cluster mutations; repository authorization does not cover them.
@@ -178,7 +179,7 @@ These mechanisms are in [command handling](../pi-extensions/run-command.ts) and 
 
 Consumer `.planning/specs/` holds living specifications; consumer `.planning/decisions/` holds append-only decisions and separately typed process records.
 The Architect alone writes both; supersession adds a linked decision entry and rewrites the affected specification section.
-Consumer `.planning/ledger/` records package and decision-item state under the Orchestrator's sole ownership; it never amends specifications or decisions.
+Consumer `.planning/ledger/` records package and decision-item state under the Orchestrator's ownership; it never amends specifications or decisions.
 Briefs define assignments, while reports collect evidence outside the decision log and consumer planning directory.
 The default runtime-state root is `/tmp/orch/<repo>/`, with relay scripts, inbox, command runs, and adjacent reports.
 `ORCH_HOME` can relocate that root; the [state resolver](../pi-extensions/lib/orch-home.mjs) defines the convention.
