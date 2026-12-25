@@ -32,6 +32,23 @@
 # main folder, which they must leave as it was.
 commands: []
 
+# Asked about every task before anyone writes code. The highest yes sets the risk: MEDIUM brings a
+# reviewer, HIGH the full review by another model family. Add what goes wrong in this repository.
+# Without any yes the risk is LOW only for a task that is shown to be simple, and MEDIUM otherwise.
+questions:
+  - name: clock
+    ask: Does the code to be changed read the current time, or work out dates, clock changes or time zones?
+    risk: MEDIUM
+  - name: same_moment
+    ask: Can two things run at the same moment and use the same data?
+    risk: MEDIUM
+  - name: cannot_undo
+    ask: Does it delete or overwrite data that already exists, or act on a live system or real people, so that undoing the code change does not bring it back?
+    risk: HIGH
+  - name: access
+    ask: Does it change who may do what, or how passwords and keys are handled?
+    risk: HIGH
+
 checks:
   - use: claims       # the report answers every claim of the package
     then: refuse
@@ -49,5 +66,7 @@ checks:
     then: refuse
   - use: battery      # the package's commands pass (the orchestrator's own change only;
     then: refuse      # a worker's change runs them at the merge)
+  - use: one-file     # low-risk work changed the program in one file, apart from tests and notes
+    then: raise medium-risk
   - use: metrics      # new complexity or duplicate code, if crapper and dryer are installed
     then: note

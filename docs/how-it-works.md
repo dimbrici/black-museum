@@ -73,7 +73,8 @@ Different permissions, ownership, security boundaries, objectives, or unresolved
 
 Settled work comes in two weights, chosen by risk.
 Settled work runs on one of three delivery routes, named for the risk the delivery is run at, and picked at dispatch from the package's risk tier and whether it is one of several packages.
-The risk tier comes from four yes/no questions about the task: does it involve the clock or dates, can two things use the same data at once, can it do something that undoing the code does not bring back, does it change access or keys. The first two give medium, the last two high, and no yes gives low.
+The risk tier comes from yes/no questions about the task, which are yours to change in `checks.yaml`. The four it starts with: does it involve the clock or dates, can two things use the same data at once (medium), can it do something that undoing the code does not bring back, does it change access or keys (high).
+A task that gets no yes is medium risk, unless it is shown to be simple: it states the exact result it wants, and it changes what the program does in one function or command. Code looks at the finished change once more, and brings in a reviewer when low-risk work changed the program in more than one file.
 A package that may change a path you marked as sensitive in `checks.yaml` starts at least on the route you gave that path.
 Low risk: one worker does it, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a reviewer.
 Medium risk: one fresh reviewer writes its own tests from the human's words and the contract, then reads the diff, and answers with findings that each carry a failing test, or OK; one fix cycle at most.

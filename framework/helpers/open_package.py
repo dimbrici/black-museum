@@ -9,7 +9,8 @@ taken when the task has one already. `report_dir` says where reports go; the cal
 Code fills in the rest:
 
   id        the next free T<number>
-  risk      the highest level the risk_answers give (risk_answers.py)
+  risk      what the risk_answers give: the highest yes, else LOW for a simple task, else MEDIUM
+            (risk_answers.py; the questions are in .planning/orch/roles/checks.yaml)
   route     from the risk, or higher when owned_paths can reach a path that raises it in
             .planning/orch/roles/checks.yaml
   contract  row ids C1, C2, ... where a row has none
@@ -66,7 +67,6 @@ NO_REPOSITORY = (128, 129)
 # Says more than package_file can: where the field could have come from.
 NO_CHECKS = ("missing required field: checks (name the commands that must pass on the result, such as the test command; "
              f"{change_checks.LIST_RELATIVE} lists no `commands`, and no package was merged yet to take them from)")
-NO_ANSWERS = "missing required field: risk_answers (answer the four risk questions)"
 
 
 class Refuse(Exception):
@@ -126,10 +126,7 @@ def checks_for(repo, owned, named, inherited):
 
     `named` are those of the request, `inherited` those of the package it replaces, which hold
     the repository's commands for the old owned paths; these are chosen again."""
-    try:
-        listed = change_checks.load_commands(repo)
-    except change_checks.ListError as exc:
-        raise Refuse(f"{change_checks.LIST_RELATIVE}: {exc}") from exc
+    listed = from_list(change_checks.load_commands, repo)
     for given in (named, owned):
         if given and not package_file.is_str_list(given):
             return named or [], None  # package_file.check says what is wrong with it
@@ -151,11 +148,11 @@ def number_claims(contract):
     return [row if row.get("id") else {"id": next(free), **row} for row in contract]
 
 
-def risk_of(answers, old):
-    """The risk the answers give, never below that of the package replaced. None without answers."""
+def risk_of(answers, questions, old):
+    """The risk the answers give, never below that of the package replaced. None without usable answers."""
     found = [old["risk"]] if old else []
-    if answers is not None and not risk_answers.problems(answers):
-        found.append(risk_answers.risk(answers))
+    if answers is not None and not risk_answers.problems(answers) and not risk_answers.unasked(answers, questions):
+        found.append(risk_answers.risk(answers, questions))
     return risk_answers.highest(*found) if found else None
 
 
@@ -169,7 +166,7 @@ def replaced_package(repo, old_id):
     return old
 
 
-def compose(repo, request):
+def compose(repo, request, questions):
     """(package fields, id the checks come from, names of changed fields, replaced package)."""
     unknown = sorted(set(request) - set(JUDGMENTS) - set(CALL_FIELDS))
     if unknown:
@@ -192,7 +189,7 @@ def compose(repo, request):
         raise Refuse(f"{pkg_id} is used already; leave id out for the next free number, or name the package it corrects in replaces")
     pkg = {
         "id": pkg_id, "base": old["base"] if old else current_branch(repo), "branch": f"pkg/{pkg_id}",
-        "risk": risk_of(fields.get("risk_answers"), old),
+        "risk": risk_of(fields.get("risk_answers"), questions, old),
     }
     pkg.update((k, fields[k]) for k in JUDGMENTS if fields.get(k) is not None)
     pkg["report"] = os.path.join(request.get("report_dir") or "", f"{pkg_id}.md")
@@ -259,12 +256,16 @@ def write_new(path, text):
         fh.write(text)
 
 
-def explained(problems, pkg):
-    """package_file's problems, in terms of what the request can hold."""
-    said = {"missing required field: checks": NO_CHECKS}
-    # With wrong answers there is no risk either, and those have a problem of their own.
-    said["missing required field: risk"] = None if "risk_answers" in pkg else NO_ANSWERS
-    return [text for text in (said.get(p, p) for p in problems) if text]
+def request_problems(pkg, path, questions, old):
+    """Everything wrong with the package, in terms of what the request can hold."""
+    answers = pkg.get("risk_answers", None if old else {})
+    found = risk_answers.unasked(answers, questions) if isinstance(answers, dict) else []
+    try:
+        package_file.check(pkg, path)
+    except package_file.PackageError as exc:
+        # The risk is missing only because of the answers, which have a problem of their own.
+        found += [NO_CHECKS if p == "missing required field: checks" else p for p in exc.problems if p != "missing required field: risk"]
+    return found
 
 
 def raise_by_paths(repo, pkg, listed, commit):
@@ -273,30 +274,30 @@ def raise_by_paths(repo, pkg, listed, commit):
         choose_route.raise_to(repo, pkg, route, why, commit)
 
 
-def listed_checks(repo):
+def from_list(load, repo):
     try:
-        return change_checks.load(repo)
+        return load(repo)
     except change_checks.ListError as exc:
         raise Refuse(f"{change_checks.LIST_RELATIVE}: {exc}") from exc
 
 
 def open_package(repo, request):
-    pkg, checks_from, changed, old = compose(repo, request)
+    listed = from_list(change_checks.load, repo)
+    questions = from_list(change_checks.load_questions, repo)
+    pkg, checks_from, changed, old = compose(repo, request, questions)
     path = os.path.join(ledger_dir(repo), pkg["id"] + package_file.SUFFIX)
-    try:
-        package_file.check(pkg, path)
-    except package_file.PackageError as exc:
-        raise Refuse(*explained(exc.problems, pkg)) from exc
+    problems = request_problems(pkg, path, questions, old)
+    if problems:
+        raise Refuse(*problems)
     problem = package_file.base_problem(repo, pkg["base"])
     if problem:
         raise Refuse(problem)
     choose_route.choose(pkg)  # refuses a `route` below the risk before anything is written
-    listed = listed_checks(repo)
     notes = try_on_base(repo, pkg)
     if old:
         continue_branch(repo, pkg, old)
         answers = pkg.get("risk_answers")
-        if answers and risk_answers.risk(answers) != pkg["risk"]:
+        if answers and risk_answers.risk(answers, questions) != pkg["risk"]:
             notes.append(f"the risk stays {pkg['risk']}, as in {old['id']}")
     try:
         write_new(path, yaml.safe_dump(pkg, sort_keys=False, allow_unicode=True, width=100))

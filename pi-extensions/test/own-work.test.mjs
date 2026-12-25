@@ -45,13 +45,15 @@ function deps(id) {
   };
 }
 const open = (request) =>
-  openPackage({ cwd: repo, reportDir: join(dirname(repo), "reports"), ...request }, {
+  openPackage({ cwd: repo, reportDir: join(dirname(repo), "reports"), words: WORDS, ...request }, {
     run: async (json) => helper("open_package.py", json),
     see: deps("-").see,
   });
 const run = (id, params = {}) => runPackage({ cwd: repo, id, ...params }, deps(id));
 
-const NO = { clock: { answer: "no" }, same_moment: { answer: "no" }, cannot_undo: { answer: "no" }, access: { answer: "no" } };
+const WORDS = ["Please make `add` handle three numbers."];
+const SIMPLE = { exact_result: { answer: "yes", quote: "three numbers" }, one_place: { answer: "yes", quote: "make add handle" } };
+const NO = { clock: { answer: "no" }, same_moment: { answer: "no" }, cannot_undo: { answer: "no" }, access: { answer: "no" }, ...SIMPLE };
 const JOB = {
   objective: "make add handle three numbers",
   risk_answers: NO,
@@ -253,6 +255,12 @@ describe("planted faults are refused", () => {
     await refused(id, await finish(id), /main tree is not clean/);
   });
 
+  test("own work the task is not shown to be simple enough for", async () => {
+    const { id } = await open({ ...JOB, risk_answers: { ...NO, exact_result: { answer: "no" } } });
+    const result = await run(id, { self: true });
+    assert.equal(result.outcome, "blocked");
+    assert.match(result.text, /medium-risk/);
+  });
   test("own work above low risk", async () => {
     const { id } = await open({ ...JOB, risk_answers: { ...NO, clock: { answer: "yes", quote: "today" } } });
     const result = await run(id, { self: true });
@@ -278,6 +286,16 @@ describe("opening", () => {
   test("every problem of a bad request is named at once", async () => {
     await assert.rejects(open({ objective: "x", risk_answers: NO }), (e) => /owned_paths/.test(e.message) && /contract/.test(e.message) && /specs/.test(e.message));
     nothingWritten();
+  });
+  test("a task counts as simple only on words the human wrote or a cited spec holds", async () => {
+    const quoting = (quote) => ({ ...JOB, risk_answers: { ...NO, one_place: { answer: "yes", quote } } });
+    await assert.rejects(open(quoting("only one function changes")), /the quote for one_place is not in the human's messages or a cited spec/);
+    await assert.rejects(open(quoting("dd handle")), /not in the human's messages/, "part of a word is not a quote");
+    await assert.rejects(open(quoting("...")), /not in the human's messages/);
+    nothingWritten();
+    put(".planning/specs/s.md", "# Sums\n\nOnly one function changes.\n");
+    const { specs_none, ...job } = quoting("only one function changes");
+    assert.match((await open({ ...job, specs: [".planning/specs/s.md#Sums"] })).text, /low-risk \(risk tier LOW\)/);
   });
   test("a detached main folder has no branch to merge into", async () => {
     git("checkout", "-q", "--detach");

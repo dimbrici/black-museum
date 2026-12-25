@@ -872,16 +872,6 @@ function runDeps(pi: ExtensionAPI, ctx: ExtensionContext, id: string): RunDeps {
   };
 }
 
-/** One of orch_open's risk questions. */
-const riskAnswer = (question: string) =>
-  Type.Object(
-    {
-      answer: StringEnum(["yes", "no"]),
-      quote: Type.Optional(Type.String({ description: "For a yes: the few words of the task that make it one" })),
-    },
-    { description: question },
-  );
-
 export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "orch_dispatch",
@@ -1220,14 +1210,19 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({
       objective: Type.Optional(Type.String({ description: "What the work is for, in one sentence" })),
       risk_answers: Type.Optional(
-        Type.Object(
+        Type.Record(
+          Type.String(),
+          Type.Object({
+            answer: StringEnum(["yes", "no"]),
+            quote: Type.Optional(Type.String({ description: "For a yes: one short piece of the task, copied word for word, that makes it a yes" })),
+          }),
           {
-            clock: riskAnswer("Does the code to be changed read the current time, or work out dates, clock changes or time zones?"),
-            same_moment: riskAnswer("Can two things run at the same moment and use the same data?"),
-            cannot_undo: riskAnswer("Does it delete or overwrite data that already exists, or act on a live system or real people, so that undoing the code change does not bring it back?"),
-            access: riskAnswer("Does it change who may do what, or how passwords and keys are handled?"),
+            description:
+              "One answer, by name, to each of this repository's risk questions (`questions` in .planning/orch/roles/checks.yaml: read them first) and to these two. " +
+              "exact_result: Does the task state the exact result it wants, such as an example input with its output, or an exact rule for every case it mentions? " +
+              "one_place: Does the task change what the program does in only one function or one command? " +
+              "Code sets the risk from the answers. Answer about the work the task describes, not about programs in general",
           },
-          { description: "Four questions about the change the task asks for; code sets the risk from the answers. Answer about the work the task describes, not about programs in general" },
         ),
       ),
       owned_paths: Type.Optional(Type.Array(Type.String(), { description: "Files or folders this work may change, tests included" })),
@@ -1266,11 +1261,12 @@ export default function (pi: ExtensionAPI) {
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
       const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
-      const { id, text } = await openPackage({ cwd: ctx.cwd, reportDir: join(orchHome(ctx.cwd), "reports"), ...params }, {
+      const words = wordsOf(ctx.sessionManager.getBranch());
+      const { id, text } = await openPackage({ cwd: ctx.cwd, reportDir: join(orchHome(ctx.cwd), "reports"), words, ...params }, {
         run: (request) => runHelper(pi, ctx, OPEN_PACKAGE_RELATIVE, [request], PACKAGE_CHECK_MS),
         see: (worker) => seeWorker(pi, ctx.cwd, worker),
       });
-      saveRequest(ctx.cwd, id, wordsOf(ctx.sessionManager.getBranch()), params.replaces);
+      saveRequest(ctx.cwd, id, words, params.replaces);
       return { content: [{ type: "text", text }], details: { id } };
     },
   });

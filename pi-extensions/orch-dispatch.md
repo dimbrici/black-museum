@@ -424,9 +424,12 @@ leaving labelled human layout panes untouched:
 | when needed | `checks` (beyond the repository's own), `refactor`, `tests_may_change`, `protected_paths`, `route`, `plan`, `skills`, `id`, `replaces` |
 | Code fills in | `risk` (from the answers), `id` (next free `T<n>`), claim ids, `base` (the branch checked out in the main tree), `branch` (`pkg/<id>`), `report`, `checks` (the `commands` of `checks.yaml` that concern `owned_paths`, before those the Orchestrator adds; when neither names any, those of the package merged last), and the `READY` ledger section with route, commit and time |
 
-**The risk** comes from four yes/no questions (`risk_answers.py`): `clock` and `same_moment` give medium, `cannot_undo` and
-`access` give high, the highest yes counts, and without a yes the risk is low. A yes needs a quote from the task, which
-appears beside the route in the answer, the ledger and the briefs. When `owned_paths` can reach a path that `checks.yaml`
+**The risk** comes from yes/no questions (`risk_answers.py`). The repository's own are the `questions` in `checks.yaml`, each with
+the risk a yes gives; a file without `questions` gets the four shipped ones (`clock`, `same_moment`, `cannot_undo`, `access`).
+The highest yes counts. Without one the risk is low when `exact_result` and `one_place` are both a yes, and medium otherwise.
+A yes needs a quote from the task, which appears beside the route in the answer, the ledger and the briefs. For the two
+simple questions the quote has to be in the human's messages or a cited spec, else nothing is opened. A missing answer is
+refused with the full question. When `owned_paths` can reach a path that `checks.yaml`
 marks with `use: touches` and `then: raise ...`, the package starts on that route. `route` asks for a stricter one; a
 correction keeps at least the risk of the package it replaces.
 
@@ -511,7 +514,7 @@ so the handoff check and the reviewer find every claim answered in one file.
 
 **The handoff check** (`check_report.py`) first asks whether the work is finished, and that part is fixed: a `ready` result (`<report>.result.json`), its `head_sha` matching the branch head, clean worktree, executor idle or gone.
 
-Then it checks the change itself, with the checks listed in `.planning/orch/roles/checks.yaml`. As shipped: a claim per contract row, every cited spec section existing and named in the report's Spec coverage section, no test weakened, each `regression_test` failing before and passing after, a refactor's baseline, only owned paths changed, no secrets added.
+Then it checks the change itself, with the checks listed in `.planning/orch/roles/checks.yaml`. As shipped: a claim per contract row, every cited spec section existing and named in the report's Spec coverage section, no test weakened, each `regression_test` failing before and passing after, a refactor's baseline, only owned paths changed, no secrets added, and for low-risk work the program changed in one file at most, apart from tests and notes (`one-file`, which raises to medium risk).
 
 The list is the human's: delete a line to turn a check off, or change its `then`, which says what a finding leads to:
 

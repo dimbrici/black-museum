@@ -28,7 +28,8 @@ import own_work
 import package_file
 import risk_answers
 
-NO = {name: {"answer": "no"} for name in risk_answers.LEVELS}
+SIMPLE = {name: {"answer": "yes", "quote": "add a"} for name in risk_answers.SIMPLE}
+NO = {q.name: {"answer": "no"} for q in risk_answers.QUESTIONS} | SIMPLE
 REQUEST = {
     "objective": "do: the 'thing' #1",
     "risk_answers": NO,
@@ -190,7 +191,7 @@ def test_a_doubt_reaches_the_report_and_a_blank_answer_does_not_count():
         own_work.check_shown(pkg, {"C1": "seen", "s.md#A": " "})
 
 
-# ---- the risk comes from four answers and the paths, not from a pick ----
+# ---- the risk comes from the answers and the paths, not from a pick ----
 
 
 def yes(name, quote="its words"):
@@ -217,8 +218,16 @@ def test_the_highest_yes_sets_the_risk(repo, answers, risk, route):
 @pytest.mark.parametrize(
     "answers, problem",
     [
-        (None, "missing required field: risk_answers (answer the four risk questions)"),
-        ({k: v for k, v in NO.items() if k != "access"}, "risk_answers: access needs an answer, yes or no"),
+        (
+            {k: v for k, v in NO.items() if k != "access"},
+            "risk_answers: access needs an answer, yes or no: Does it change who may do what, or how passwords and keys are handled?",
+        ),
+        (
+            {k: v for k, v in NO.items() if k != "one_place"},
+            "risk_answers: one_place needs an answer, yes or no: Does the task change what the program does in only one function or one command?",
+        ),
+        ({**NO, "clok": {"answer": "no"}}, "risk_answers: unknown question clok"),
+        ({**NO, "one_place": {"answer": "yes"}}, "risk_answers: one_place is a yes, so it needs a quote: the words of the task that make it one"),
         (yes("clock", " "), "risk_answers: clock is a yes, so it needs a quote: the words of the task that make it one"),
     ],
 )
@@ -226,6 +235,44 @@ def test_every_question_needs_an_answer_and_a_yes_its_words(repo, answers, probl
     with pytest.raises(open_package.Refuse) as refused:
         open_package.open_package(repo, {**REQUEST, "risk_answers": answers})
     assert refused.value.problems == (problem,)
+
+
+def test_without_answers_the_refusal_asks_every_question(repo):
+    with pytest.raises(open_package.Refuse) as refused:
+        open_package.open_package(repo, {**REQUEST, "risk_answers": None})
+    asked = [q.ask for q in risk_answers.QUESTIONS] + list(risk_answers.SIMPLE.values())
+    assert [p.split("yes or no: ")[1] for p in refused.value.problems] == asked
+
+
+@pytest.mark.parametrize("missing", risk_answers.SIMPLE)
+def test_low_has_to_be_earned(repo, missing):
+    """No question is a yes, but the task is not shown to be simple either."""
+    got = open_package.open_package(repo, {**REQUEST, "risk_answers": {**NO, missing: {"answer": "no"}}})
+    assert (got["route"], got["reason"]) == ("medium-risk", f"risk tier MEDIUM: no question is a yes, but not shown to be simple ({missing})")
+
+
+OWN_QUESTIONS = """questions:
+  - name: money
+    ask: Does it change what a customer pays?
+    risk: HIGH
+checks: []
+"""
+
+
+def test_a_repository_asks_its_own_questions(repo):
+    write(os.path.join(repo, change_checks.LIST_RELATIVE), OWN_QUESTIONS)
+    with pytest.raises(open_package.Refuse) as refused:
+        open_package.open_package(repo, REQUEST)
+    assert "risk_answers: money needs an answer, yes or no: Does it change what a customer pays?" in refused.value.problems
+    assert "risk_answers: unknown question clock" in refused.value.problems
+    got = open_package.open_package(repo, {**REQUEST, "risk_answers": {**SIMPLE, "money": {"answer": "yes", "quote": "10% off"}}})
+    assert (got["route"], got["reason"]) == ("high-risk", 'risk tier HIGH: money "10% off"')
+
+
+def test_an_open_package_still_loads_when_a_question_leaves_the_list(repo):
+    open_package.open_package(repo, REQUEST)
+    write(os.path.join(repo, change_checks.LIST_RELATIVE), OWN_QUESTIONS)
+    assert choose_route.current(repo, package_file.load(package_file.find(repo, "T1")))[0] == "low-risk"
 
 
 def test_a_risk_picked_by_hand_is_refused(repo):
