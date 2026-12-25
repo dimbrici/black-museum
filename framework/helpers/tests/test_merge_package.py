@@ -121,7 +121,7 @@ def test_no_ledger_file(env):
 
 
 def test_wrong_state(env):
-    for state in ("REVIEWING", "READY_FOR_REVIEW", "BLOCKED"):
+    for state in ("IMPLEMENTING", "REVIEWING", "BLOCKED"):
         env.ledger(f"## {state}\n\nx\n\n" + AUTH)
         env.assert_refused(3, "not authorized")
 

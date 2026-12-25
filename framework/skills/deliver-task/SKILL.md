@@ -89,9 +89,9 @@ Where a package ships as a pull request, write its title and body with `write-pr
 
 ## States and task ledger
 
-`PLANNING` (when Planner work is needed), `READY`, `AUTHORIZED`, `IMPLEMENTING`, `READY_FOR_REVIEW`, `REVIEWING`, `ACCEPTED`, `AWAITING_INTEGRATION` (accepted, not yet merged), `INTEGRATED` (merged), `BLOCKED`, `ESCALATED`. A package that ran in a worktree is finished only at `INTEGRATED`.
+`READY`, `IMPLEMENTING`, `REVIEWING`, `ACCEPTED`, `AWAITING_INTEGRATION` (accepted, not yet merged), `INTEGRATED` (merged), `BLOCKED`, `ESCALATED`. A package that ran in a worktree is finished only at `INTEGRATED`.
 
-The task ledger in `.planning/ledger` records each transition as a section headed by the state name (`## ACCEPTED`), with date and report link; `orch_open` and `orch_run` write theirs. Only the Orchestrator writes the ledger; all other roles read it. It never amends the decision log or the specs. Transitions of decision items are recorded in the same ledger by item id.
+The task ledger in `.planning/ledger` records each transition as a section headed by the state name (`## ACCEPTED`), with date and report link; `orch_open` and `orch_run` write theirs. Only the Orchestrator writes the ledger; all other roles read it. No code checks this, so never record a state the tools have not reached, such as `INTEGRATED` without a merge. It never amends the decision log or the specs. Transitions of decision items are recorded in the same ledger by item id.
 
 ## Worker outcomes
 
