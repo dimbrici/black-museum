@@ -156,7 +156,9 @@ def tests_are_checks(refactor, checks):
     known = checks or []
     tests = [cmd for cmd in golden if cmd in known or RUNS_TESTS.search(cmd)]
     kept = [cmd for cmd in golden if cmd not in tests]
-    return {**refactor, "golden": kept}, list(dict.fromkeys(known + tests)) if tests else checks
+    # A pipe ends with the last command's exit code, so `pytest | tail -1` would pass with failing tests.
+    moved = [f"set -o pipefail; {cmd}" if "|" in cmd else cmd for cmd in tests]
+    return {**refactor, "golden": kept}, list(dict.fromkeys(known + moved)) if tests else checks
 
 
 def number_claims(contract):

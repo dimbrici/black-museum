@@ -22,6 +22,7 @@ from pkgtest import (
 
 sys.path.insert(0, HELPERS_DIR)
 import change_checks
+import check_baseline
 import choose_route
 import open_package
 import own_work
@@ -371,7 +372,16 @@ def test_a_repository_command_is_not_compared_by_its_output_either(repo):
 ])
 def test_a_golden_that_runs_tests_becomes_a_check(cmd):
     refactor, checks = open_package.tests_are_checks({"golden": [cmd, "echo hi"]}, ["true"])
-    assert (refactor["golden"], checks) == (["echo hi"], ["true", cmd])
+    moved = f"set -o pipefail; {cmd}" if "|" in cmd else cmd
+    assert (refactor["golden"], checks) == (["echo hi"], ["true", moved])
+
+
+@pytest.mark.parametrize("also_a_check", [False, True])
+def test_a_piped_test_command_still_fails_when_a_test_fails(repo, also_a_check):
+    cmd = "python3 -m unittest no_such_test 2>&1 | tail -1"
+    checks = ["true", cmd] if also_a_check else ["true"]
+    _, checks = open_package.tests_are_checks({"golden": [cmd]}, checks)
+    assert any(check_baseline.run_in(check, repo)[0] != 0 for check in checks)
 
 
 @pytest.mark.parametrize("cmd", [
