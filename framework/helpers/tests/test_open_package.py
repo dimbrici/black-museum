@@ -40,6 +40,10 @@ REQUEST = {
 }
 
 
+def yes(name, quote="its words"):
+    return {**NO, name: {"answer": "yes", "quote": quote}}
+
+
 @pytest.fixture
 def repo(tmp_path):
     return make_repo(str(tmp_path))
@@ -166,6 +170,35 @@ def test_an_id_whose_branch_or_ledger_is_left_over_is_not_used_again(repo):
     assert open_package.open_package(repo, REQUEST)["id"] == "T3"
 
 
+def on_route(repo, pkg_id):
+    return choose_route.current(repo, package_file.load(package_file.find(repo, pkg_id)))[0]
+
+
+@pytest.mark.parametrize(
+    "first, then, route",
+    [
+        ({"risk_answers": yes("access")}, {"risk_answers": NO}, "high-risk"),
+        ({"route": "high-risk"}, {"route": "low-risk"}, "high-risk"),
+        ({"risk_answers": yes("clock")}, {"risk_answers": yes("access")}, "high-risk"),
+        ({}, {"objective": "x"}, "low-risk"),
+    ],
+)
+def test_a_replacement_starts_on_the_route_the_old_package_had_reached(repo, first, then, route):
+    open_package.open_package(repo, {**REQUEST, **first})
+    got = open_package.open_package(repo, {"replaces": "T1", **then})
+    assert got["route"] == on_route(repo, "T2") == route
+
+
+def test_a_raise_by_a_check_goes_along_through_every_replacement(repo):
+    open_package.open_package(repo, REQUEST)
+    old = package_file.load(package_file.find(repo, "T1"))
+    choose_route.raise_to(repo, old, "high-risk", ["touches: src/a.py"], "abc")
+    open_package.open_package(repo, {"replaces": "T1", "route": "high-risk"})
+    got = open_package.open_package(repo, {"replaces": "T2", "route": "low-risk"})
+    assert (got["route"], got["reason"]) == ("high-risk", "raised from low-risk by T2, which this replaces, was on it")
+    assert choose_route.needs_full_review(repo, package_file.load(package_file.find(repo, "T3")))
+
+
 def test_two_callers_cannot_write_the_same_package(repo, monkeypatch):
     open_package.open_package(repo, REQUEST)
     path = package_file.find(repo, "T1")
@@ -192,10 +225,6 @@ def test_a_doubt_reaches_the_report_and_a_blank_answer_does_not_count():
 
 
 # ---- the risk comes from the answers and the paths, not from a pick ----
-
-
-def yes(name, quote="its words"):
-    return {**NO, name: {"answer": "yes", "quote": quote}}
 
 
 @pytest.mark.parametrize(
