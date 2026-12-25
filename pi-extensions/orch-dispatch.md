@@ -430,6 +430,8 @@ that fails, since old and new could not be compared. A check that only fails tod
 
 `replaces: <id>` corrects an open package. The other fields are copied, the new branch starts from the old
 one's work, the old file stays as it is, and the old package is closed: `orch_run` and the merge refuse it.
+The correction starts at least on the route the old package had reached, so own work that a check raised goes
+on with a worker.
 It also saves what the human typed in this session, word for word, in `.planning/ledger/<id>.request.json`
 (`lib/request.ts`). `orch_run` does the same for a package file that a Planner wrote. The file is written once:
 a later message does not change what the package was opened for. Messages from relays (`RELAY_EVENT:`) are left

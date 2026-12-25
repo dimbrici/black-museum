@@ -18,8 +18,8 @@ Code fills in the rest:
 
 `replaces: <ID>` starts from that package instead: its fields are copied, those in the request
 are changed, and the new branch starts from the old one's commits, with edits not yet committed
-in its worktree committed first. The old file is not touched. A package that another one
-replaces is closed (package_file.replaced_by).
+in its worktree committed first. It starts at least on the route the old package had reached. The
+old file is not touched. A package that another one replaces is closed (package_file.replaced_by).
 
 The commands are tried in an export of the base before anything is written, so a command that
 can never work costs no work. Refused: a check that cannot run at all (the export has no .git, so
@@ -237,6 +237,14 @@ def continue_branch(repo, pkg, old):
         raise Refuse(f"cannot start {pkg['branch']} from {old['branch']}: {res.stderr.strip()}")
 
 
+def keep_route(repo, pkg, old, commit):
+    """A correction never starts on a lower route than the old package had reached, whether its
+    risk, its `route` or a check put it there."""
+    reached, _ = choose_route.current(repo, old)
+    if choose_route.is_above(reached, choose_route.choose(pkg)[0]) or choose_route.needs_full_review(repo, old):
+        choose_route.raise_to(repo, pkg, reached, [f"{old['id']}, which this replaces, was on it"], commit)
+
+
 def write_new(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "x", encoding="utf-8") as fh:
@@ -253,7 +261,7 @@ def open_package(repo, request):
     problem = package_file.base_problem(repo, pkg["base"])
     if problem:
         raise Refuse(problem)
-    route, reason = choose_route.choose(pkg)
+    choose_route.choose(pkg)  # refuses a `route` below the risk before anything is written
     notes = try_on_base(repo, pkg)
     if old:
         continue_branch(repo, pkg, old)
@@ -261,9 +269,13 @@ def open_package(repo, request):
         write_new(path, yaml.safe_dump(pkg, sort_keys=False, allow_unicode=True, width=100))
     except FileExistsError as exc:
         raise Refuse(f"{pkg['id']} was opened by someone else meanwhile; call again") from exc
+    commit = git(repo, "rev-parse", pkg["base"]).stdout.strip()
+    if old:
+        keep_route(repo, pkg, old, commit)
+    route, reason = choose_route.current(repo, pkg)
     return {
         **{k: pkg[k] for k in ("id", "branch", "base", "report", "checks")},
-        "commit": git(repo, "rev-parse", pkg["base"]).stdout.strip(),
+        "commit": commit,
         "route": route, "reason": reason, "checks_from": checks_from,
         "replaces": pkg.get("replaces"), "changed": changed, "notes": notes,
     }

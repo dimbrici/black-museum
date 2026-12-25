@@ -310,23 +310,24 @@ describe("replacing a package", () => {
     const done = await finish("T2");
     assert.equal(done.outcome, "integrated", done.text);
   });
-  test("the check that asked for a reviewer asks again for the replacement", async () => {
+  test("a route that a check raised stays for the replacement, so a worker takes over", async () => {
     const checks = join(repo, ".planning/orch/roles/checks.yaml");
     writeFileSync(checks, `${readFileSync(checks, "utf8")}\n  - use: touches\n    paths: [calc.py]\n    then: raise medium-risk\n`);
     const { id, folder } = await begin();
     put("calc.py", GOOD, folder);
-    const reviewer = [];
-    const raised = await runPackage({ cwd: repo, id, shown: SHOWN }, { ...deps(id), start: async (a) => (reviewer.push(a.work), "dispatched") });
+    const started = [];
+    const raised = await runPackage({ cwd: repo, id, shown: SHOWN }, { ...deps(id), start: async (a) => (started.push(a.work), "dispatched") });
     assert.equal(raised.outcome, "started", raised.text);
-    assert.deepEqual(reviewer, ["review"]);
+    assert.deepEqual(started, ["review"]);
     const lanes = join(repo, ".planning/ledger/T1.lanes.json");
     const { review, ...rest } = JSON.parse(readFileSync(lanes, "utf8"));
     writeFileSync(lanes, JSON.stringify(rest));
     const next = await open({ replaces: id, objective: "the same, smaller" });
-    await run(next.id, { self: true });
-    const again = await runPackage({ cwd: repo, id: next.id, shown: SHOWN }, { ...deps(next.id), start: async (a) => (reviewer.push(a.work), "dispatched") });
+    assert.equal((await run(next.id, { self: true })).outcome, "blocked");
+    const again = await runPackage({ cwd: repo, id: next.id }, { ...deps(next.id), start: async (a) => (started.push(a.work), "dispatched") });
     assert.equal(again.outcome, "started", again.text);
-    assert.deepEqual(reviewer, ["review", "review"]);
+    assert.deepEqual(started, ["review", "implementation"]);
+    assert.equal(git("show", `pkg/${next.id}:calc.py`), GOOD.trim());
     assert.ok(!states(next.id).includes("INTEGRATED"));
   });
 

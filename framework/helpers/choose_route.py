@@ -11,7 +11,8 @@ Which model does the work plays no part. A package `route` can only raise the co
 
 choose() is the route the package starts on. A check on the finished change can raise it
 (change_checks.py): raise_to() saves that in the check record, and current() is the route in force.
-A raise stays for good, also when a later commit no longer has the finding.
+A raise stays for good, also when a later commit no longer has the finding, and a package that
+replaces this one starts on the same route or a higher one (open_package.py).
 """
 
 import os
@@ -39,13 +40,17 @@ def _by_risk(pkg):
     return "low-risk", "risk tier LOW"
 
 
+def is_above(route, other):
+    return ROUTES.index(route) > ROUTES.index(other)
+
+
 def choose(pkg):
     """(route, reason) for the package."""
     route, reason = _by_risk(pkg)
     own = pkg.get("route")
     if own is None or own == route:
         return route, reason
-    if ROUTES.index(own) > ROUTES.index(route):
+    if is_above(own, route):
         return own, f"raised by the package (computed {route}: {reason})"
     raise RouteError(
         f"package route {own} is below the computed {route} ({reason}); a route can only be raised"
@@ -55,7 +60,7 @@ def choose(pkg):
 def raise_to(repo, pkg, route, why, commit):
     """Save that a check asked for `route`. An earlier raise to the same or a higher route stays."""
     earlier = checks_record.load(repo, pkg["id"]).get("raised")
-    if earlier and ROUTES.index(earlier["route"]) >= ROUTES.index(route):
+    if earlier and not is_above(route, earlier["route"]):
         return
     checks_record.record(repo, pkg["id"], "raised", route=route, why=why, commit=commit)
 
@@ -64,7 +69,7 @@ def current(repo, pkg):
     """(route, reason) the package is on now: where it started, or higher when a check raised it."""
     route, reason = choose(pkg)
     raised = checks_record.load(repo, pkg["id"]).get("raised")
-    if not raised or ROUTES.index(raised["route"]) <= ROUTES.index(route):
+    if not raised or not is_above(raised["route"], route):
         return route, reason
     return raised["route"], f"raised from {route} by {'; '.join(raised['why'])}"
 
