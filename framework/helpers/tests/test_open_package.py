@@ -22,13 +22,17 @@ from pkgtest import (
 
 sys.path.insert(0, HELPERS_DIR)
 import change_checks
+import choose_route
 import open_package
 import own_work
 import package_file
+import risk_answers
 
+SIMPLE = {name: {"answer": "yes", "quote": "add a"} for name in risk_answers.SIMPLE}
+NO = {q.name: {"answer": "no"} for q in risk_answers.QUESTIONS} | SIMPLE
 REQUEST = {
     "objective": "do: the 'thing' #1",
-    "risk": "LOW",
+    "risk_answers": NO,
     "owned_paths": ["src/a.py"],
     "contract": [{"claim": "a works", "evidence": "make test"}],
     "checks": ["true"],
@@ -98,7 +102,7 @@ def test_the_extra_checks_of_an_earlier_package_are_not_taken_over(repo):
 def test_a_correction_keeps_its_extra_checks_and_takes_the_commands_of_the_repository(repo):
     open_package.open_package(repo, {**REQUEST, "checks": ["test -d src"]})
     set_commands(repo, ["true"])
-    got = open_package.open_package(repo, {"replaces": "T1", "risk": "MEDIUM"})
+    got = open_package.open_package(repo, {"replaces": "T1", "objective": "y"})
     assert got["checks"] == ["true", "test -d src"]
 
 
@@ -185,6 +189,126 @@ def test_a_doubt_reaches_the_report_and_a_blank_answer_does_not_count():
     assert "## Open doubt\n\nnot on Windows\n" in own_work.report_text(pkg, shown, "abc", ["a"])
     with pytest.raises(own_work.Refuse, match="s.md#A"):
         own_work.check_shown(pkg, {"C1": "seen", "s.md#A": " "})
+
+
+# ---- the risk comes from the answers and the paths, not from a pick ----
+
+
+def yes(name, quote="its words"):
+    return {**NO, name: {"answer": "yes", "quote": quote}}
+
+
+@pytest.mark.parametrize(
+    "answers, risk, route",
+    [
+        (NO, "LOW", ("low-risk", "risk tier LOW")),
+        (yes("clock", "the start of\nthe month"), "MEDIUM", ("medium-risk", 'risk tier MEDIUM: clock "the start of the month"')),
+        (yes("same_moment"), "MEDIUM", ("medium-risk", 'risk tier MEDIUM: same_moment "its words"')),
+        (yes("cannot_undo"), "HIGH", ("high-risk", 'risk tier HIGH: cannot_undo "its words"')),
+        ({**yes("clock"), "access": yes("access")["access"]}, "HIGH", ("high-risk", 'risk tier HIGH: clock "its words", access "its words"')),
+    ],
+)
+def test_the_highest_yes_sets_the_risk(repo, answers, risk, route):
+    got = open_package.open_package(repo, {**REQUEST, "risk_answers": answers})
+    assert (got["route"], got["reason"]) == route
+    pkg = package_file.load(package_file.find(repo, "T1"))
+    assert (pkg["risk"], pkg["risk_answers"]) == (risk, answers)
+
+
+@pytest.mark.parametrize(
+    "answers, problem",
+    [
+        (
+            {k: v for k, v in NO.items() if k != "access"},
+            "risk_answers: access needs an answer, yes or no: Does it change who may do what, or how passwords and keys are handled?",
+        ),
+        (
+            {k: v for k, v in NO.items() if k != "one_place"},
+            "risk_answers: one_place needs an answer, yes or no: Does the task change what the program does in only one function or one command?",
+        ),
+        ({**NO, "clok": {"answer": "no"}}, "risk_answers: unknown question clok"),
+        ({**NO, "one_place": {"answer": "yes"}}, "risk_answers: one_place is a yes, so it needs a quote: the words of the task that make it one"),
+        (yes("clock", " "), "risk_answers: clock is a yes, so it needs a quote: the words of the task that make it one"),
+    ],
+)
+def test_every_question_needs_an_answer_and_a_yes_its_words(repo, answers, problem):
+    with pytest.raises(open_package.Refuse) as refused:
+        open_package.open_package(repo, {**REQUEST, "risk_answers": answers})
+    assert refused.value.problems == (problem,)
+
+
+def test_without_answers_the_refusal_asks_every_question(repo):
+    with pytest.raises(open_package.Refuse) as refused:
+        open_package.open_package(repo, {**REQUEST, "risk_answers": None})
+    asked = [q.ask for q in risk_answers.QUESTIONS] + list(risk_answers.SIMPLE.values())
+    assert [p.split("yes or no: ")[1] for p in refused.value.problems] == asked
+
+
+@pytest.mark.parametrize("missing", risk_answers.SIMPLE)
+def test_low_has_to_be_earned(repo, missing):
+    """No question is a yes, but the task is not shown to be simple either."""
+    got = open_package.open_package(repo, {**REQUEST, "risk_answers": {**NO, missing: {"answer": "no"}}})
+    assert (got["route"], got["reason"]) == ("medium-risk", f"risk tier MEDIUM: no question is a yes, but not shown to be simple ({missing})")
+
+
+OWN_QUESTIONS = """questions:
+  - name: money
+    ask: Does it change what a customer pays?
+    risk: HIGH
+checks: []
+"""
+
+
+def test_a_repository_asks_its_own_questions(repo):
+    write(os.path.join(repo, change_checks.LIST_RELATIVE), OWN_QUESTIONS)
+    with pytest.raises(open_package.Refuse) as refused:
+        open_package.open_package(repo, REQUEST)
+    assert "risk_answers: money needs an answer, yes or no: Does it change what a customer pays?" in refused.value.problems
+    assert "risk_answers: unknown question clock" in refused.value.problems
+    got = open_package.open_package(repo, {**REQUEST, "risk_answers": {**SIMPLE, "money": {"answer": "yes", "quote": "10% off"}}})
+    assert (got["route"], got["reason"]) == ("high-risk", 'risk tier HIGH: money "10% off"')
+
+
+def test_an_open_package_still_loads_when_a_question_leaves_the_list(repo):
+    open_package.open_package(repo, REQUEST)
+    write(os.path.join(repo, change_checks.LIST_RELATIVE), OWN_QUESTIONS)
+    assert choose_route.current(repo, package_file.load(package_file.find(repo, "T1")))[0] == "low-risk"
+
+
+def test_a_risk_picked_by_hand_is_refused(repo):
+    with pytest.raises(open_package.Refuse, match="unknown field: risk"):
+        open_package.open_package(repo, {**REQUEST, "risk": "LOW"})
+
+
+def test_a_correction_never_lowers_the_risk(repo):
+    open_package.open_package(repo, {**REQUEST, "risk_answers": yes("clock")})
+    got = open_package.open_package(repo, {"replaces": "T1", "risk_answers": NO})
+    assert (got["route"], got["notes"]) == ("medium-risk", ["the risk stays MEDIUM, as in T1"])
+    assert open_package.open_package(repo, {"replaces": "T2", "risk_answers": yes("access")})["route"] == "high-risk"
+
+
+SENSITIVE = """checks:
+  - {use: touches, paths: [src/auth/, .github/], then: raise medium-risk}
+  - {use: touches, paths: [src/keys.py], then: raise high-risk}
+  - {use: touches, paths: [docs/], then: note}
+"""
+
+
+@pytest.mark.parametrize(
+    "owned, answers, route",
+    [
+        (["src/a.py", "docs/"], NO, ("low-risk", "risk tier LOW")),
+        (["src/auth/login.py"], NO, ("medium-risk", "raised from low-risk by may touch: src/auth/")),
+        (["src/"], NO, ("high-risk", "raised from low-risk by may touch: src/keys.py")),
+        (["src/auth/login.py"], yes("access"), ("high-risk", 'risk tier HIGH: access "its words"')),
+    ],
+)
+def test_a_package_that_may_change_a_sensitive_path_starts_higher(repo, owned, answers, route):
+    write(os.path.join(repo, change_checks.LIST_RELATIVE), SENSITIVE)
+    got = open_package.open_package(repo, {**REQUEST, "owned_paths": owned, "risk_answers": answers})
+    assert (got["route"], got["reason"]) == route
+    pkg = package_file.load(package_file.find(repo, "T1"))
+    assert choose_route.current(repo, pkg) == route
 
 
 @pytest.mark.parametrize("check", ["git diff --name-only HEAD", "git log -1"])

@@ -1201,7 +1201,7 @@ export default function (pi: ExtensionAPI) {
       "and adds the repository's own commands that concern owned_paths. It tries the commands on the base branch first, so a command " +
       "that can never work is refused before any work starts. It writes the package file and the first ledger section, and says which route the package gets. " +
       "To correct an open package, set replaces to its id and give only the fields that change: the work done so far goes along and the old package is closed.",
-    promptSnippet: "Open a package from its goal, risk, files and claims; code fills in the rest",
+    promptSnippet: "Open a package from its goal, risk answers, files and claims; code fills in the rest",
     promptGuidelines: [
       "Open every piece of work with orch_open, also work you will do yourself, then call orch_run with the id it returns.",
       "A contract row says one thing that will be true when the work is done, and what will show it.",
@@ -1209,7 +1209,22 @@ export default function (pi: ExtensionAPI) {
     ],
     parameters: Type.Object({
       objective: Type.Optional(Type.String({ description: "What the work is for, in one sentence" })),
-      risk: Type.Optional(StringEnum(["LOW", "MEDIUM", "HIGH"])),
+      risk_answers: Type.Optional(
+        Type.Record(
+          Type.String(),
+          Type.Object({
+            answer: StringEnum(["yes", "no"]),
+            quote: Type.Optional(Type.String({ description: "For a yes: one short piece of the task, copied word for word, that makes it a yes" })),
+          }),
+          {
+            description:
+              "One answer, by name, to each of this repository's risk questions (`questions` in .planning/orch/roles/checks.yaml: read them first) and to these two. " +
+              "exact_result: Does the task state the exact result it wants, such as an example input with its output, or an exact rule for every case it mentions? " +
+              "one_place: Does the task change what the program does in only one function or one command? " +
+              "Code sets the risk from the answers. Answer about the work the task describes, not about programs in general",
+          },
+        ),
+      ),
       owned_paths: Type.Optional(Type.Array(Type.String(), { description: "Files or folders this work may change, tests included" })),
       contract: Type.Optional(
         Type.Array(
@@ -1237,7 +1252,7 @@ export default function (pi: ExtensionAPI) {
       ),
       replaces: Type.Optional(Type.String({ description: "Id of the open package this one corrects; its other fields are copied" })),
       id: Type.Optional(Type.String({ description: "Only when the task already has an id; otherwise the next free one is used" })),
-      route: Type.Optional(StringEnum(["low-risk", "medium-risk", "high-risk"], { description: "Only to ask for a stricter route than the risk gives" })),
+      route: Type.Optional(StringEnum(["low-risk", "medium-risk", "high-risk"], { description: "Only to ask for a stricter route than the answers give" })),
       plan: Type.Optional(Type.String({ description: "Path of the plan this package is one part of" })),
       protected_paths: Type.Optional(Type.Array(Type.String(), { description: "Files inside owned_paths that must not change" })),
       tests_may_change: Type.Optional(Type.Array(Type.String(), { description: "Existing test files that may lose or change assertions" })),
@@ -1246,11 +1261,12 @@ export default function (pi: ExtensionAPI) {
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
       const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
-      const { id, text } = await openPackage({ cwd: ctx.cwd, reportDir: join(orchHome(ctx.cwd), "reports"), ...params }, {
+      const words = wordsOf(ctx.sessionManager.getBranch());
+      const { id, text } = await openPackage({ cwd: ctx.cwd, reportDir: join(orchHome(ctx.cwd), "reports"), words, ...params }, {
         run: (request) => runHelper(pi, ctx, OPEN_PACKAGE_RELATIVE, [request], PACKAGE_CHECK_MS),
         see: (worker) => seeWorker(pi, ctx.cwd, worker),
       });
-      saveRequest(ctx.cwd, id, wordsOf(ctx.sessionManager.getBranch()), params.replaces);
+      saveRequest(ctx.cwd, id, words, params.replaces);
       return { content: [{ type: "text", text }], details: { id } };
     },
   });
