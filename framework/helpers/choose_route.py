@@ -13,7 +13,7 @@ choose() is the route the package's own fields give. Two things can raise it: th
 paths it may change, when it is opened, and a check on the finished change (change_checks.py).
 raise_to() saves that in the check record, and current() is the route in force.
 A raise stays for good, also when a later commit no longer has the finding, and a package that
-replaces this one starts on the same route or a higher one (open_package.py).
+replaces this one starts on the same route or a higher one (see open_package).
 """
 
 import os

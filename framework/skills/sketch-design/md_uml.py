@@ -15,7 +15,8 @@ adds one scanner, "framework", and hands the result to uml-viewer's own build():
             under its parent (ext/lib/store.mjs is ext.lib.store)
   edge    = a literal reference to another module: its file name, `skills/<name>`,
             a back-ticked skill name, an entry of a role card's `skills:` list, or a role card
-            named by id (a back-ticked role id followed by "role card"), or a relative
+            named by id (a back-ticked role id followed by "role card"), a Python
+            import of a scanned file, or a relative
             import or `new URL("./x", import.meta.url)` in code. A file name that two
             modules share (ledger.ts beside lib/ledger.ts) is ambiguous and is no reference
 
@@ -25,6 +26,7 @@ Usage:
 """
 
 import argparse
+import ast
 import os
 import re
 import sys
@@ -135,6 +137,43 @@ def import_targets(rel, text):
             for spec in IMPORT_RE.findall(text)}
 
 
+def python_imports(text):
+    """(dots, dotted name, may be a name of the package itself) of each import, at any depth."""
+    try:
+        tree = ast.parse(text.removeprefix("\ufeff"))
+    except (SyntaxError, ValueError):
+        return
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield 0, alias.name, False
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if base:
+                yield node.level, base, False
+            for alias in node.names:  # `from package import module`
+                yield node.level, f"{base}.{alias.name}".lstrip("."), not base
+
+
+def python_target(rel, dots, name, of_package, python_files):
+    """The scanned file an import names: beside the importer, else the only one of that name."""
+    here = os.path.dirname(rel)
+    for _ in range(dots - 1):
+        here = os.path.dirname(here)
+    path = os.path.join(here, *name.split(".")).replace(os.sep, "/")
+    candidates = [path + ".py", path + "/__init__.py"]
+    if of_package:  # `from . import X`, where the package itself defines X
+        candidates.append(os.path.join(here, "__init__.py").replace(os.sep, "/"))
+    for candidate in candidates:
+        if candidate in python_files:
+            return candidate
+    if dots or name.split(".")[0] in getattr(sys, "stdlib_module_names", ()):  # 3.10+
+        return None
+    suffix = "/" + name.replace(".", "/") + ".py"
+    found = [f for f in python_files if ("/" + f).endswith(suffix)]
+    return found[0] if len(found) == 1 else None
+
+
 class _Walker:
     def __init__(self, root, include=None):
         self.root = os.path.abspath(root)
@@ -169,6 +208,7 @@ def scan(root, walker=None, include=None):
     roles = {}    # role id -> role card module id
     by_path = {}  # repository-relative file path -> module id, for code imports
     ambiguous = set()
+    python_files = {}  # repository-relative .py path -> module id
 
     for absf, rel in walker.files(EXTS):
         rel = rel.replace(os.sep, "/")
@@ -191,6 +231,8 @@ def scan(root, walker=None, include=None):
             mod = modules.setdefault(mid, {"file": "/".join(parts[:k + 2]) + "/SKILL.md",
                                            "texts": [], "stereotype": "skill", "name": skill})
             mod["texts"].append((rel, text))
+            if rel.endswith(".py"):
+                python_files[rel] = mid
             tokens["skills/" + skill] = mid
             tokens["`" + skill + "`"] = mid
             tokens["`" + skill + "/"] = mid
@@ -212,6 +254,8 @@ def scan(root, walker=None, include=None):
             mod["file"] = rel  # the code, not its doc, is the module's main file
         by_path[os.path.splitext(rel)[0]] = mid
         by_path[rel] = mid
+        if rel.endswith(".py"):
+            python_files[rel] = mid
         if tokens.get(base, mid) != mid:
             ambiguous.add(base)
         tokens[base] = mid
@@ -239,6 +283,12 @@ def scan(root, walker=None, include=None):
             if rel.endswith(CODE_EXTS):
                 for path in import_targets(rel, text):
                     tgt = by_path.get(path) or by_path.get(os.path.splitext(path)[0])
+                    if tgt and tgt != mid and tgt not in seen:
+                        seen.add(tgt)
+                        res.edge(mid, tgt)
+            if rel.endswith(".py"):
+                for dots, name, of_package in python_imports(text):
+                    tgt = python_files.get(python_target(rel, dots, name, of_package, python_files))
                     if tgt and tgt != mid and tgt not in seen:
                         seen.add(tgt)
                         res.edge(mid, tgt)

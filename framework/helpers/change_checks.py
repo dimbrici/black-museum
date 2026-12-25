@@ -53,7 +53,7 @@ nothing was refused, because a refused change comes back.
             above 10 or new duplication. Shape, not correctness, so it ships as a note.
   touches   (listed with `paths`, any number of times) finds every changed file under those
             paths: a folder, a file, or a glob as in owned_paths. With `then: raise <route>` a
-            package whose owned_paths can reach them is on that route from the start (open_package.py)
+            package whose owned_paths can reach them is on that route from the start (see open_package)
 
 A `run` command is run with bash in a copy of the finished code, without its Git history, and gets
 one JSON object on stdin: package, repo (the main folder), base and head (commits), files (changed,
