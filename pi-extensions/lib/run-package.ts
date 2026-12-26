@@ -167,7 +167,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const { status, loop, workers } = world;
     switch (step.do) {
       case "start":
-        return start(step);
+        return mergeLeftOpen(step) ? start({ do: "start", work: "implementation" }, true) : start(step);
       case "wait":
         return waiting(step.work);
       case "answer":
@@ -245,7 +245,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const assignment = assign(id, status.report, work, n, extra);
     const { agent, task, report } = assignment;
     // Recorded first as well: a worker that started unseen would get a second one beside it.
-    writeDispatch(cwd, id, work, { n, agent, task, report, cycle, head: status.head, armedAt: Date.now(), returned: 0 });
+    writeDispatch(cwd, id, work, { n, agent, task, report, cycle, head: status.head, armedAt: Date.now(), returned: 0, ...(takesBase ? { takesBase } : {}) });
     const note = await deps.start(assignment);
     const state = step.work === "implementation" ? "IMPLEMENTING" : work === "review" ? "REVIEWING" : null;
     if (state && status.state !== state) {
@@ -321,10 +321,16 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     }
     await tell(
       "implementation",
-      { ...here, returned: here.returned + 1 },
+      { ...here, returned: here.returned + 1, takesBase: true, head: world.status.head },
       `The merge of package ${id} failed:\n\n${why}\n\nThe base is now merged into your worktree and not committed yet, with conflict markers where files clash. Keep what both sides meant, run the package's checks, finish with git add and git commit, add what you changed to the end of your report and stop.`,
     );
     return { outcome: "merge_failed", text: `${why}\nSent back to ${here.agent}, with the base merged into its folder. NEXT: call orch_wait.` };
+  }
+
+  /** The last executor left before it committed the merge it was given, so the next one gets that same work. */
+  function mergeLeftOpen(step: Extract<Step, { do: "start" }>): boolean {
+    const last = world.workers.implementation;
+    return (step.work === "implementation" || step.work === "fix") && last?.takesBase === true && last.head === world.status.head;
   }
 
   function waiting(work: LaneName): RunResult {
