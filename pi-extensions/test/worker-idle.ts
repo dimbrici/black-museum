@@ -24,8 +24,6 @@ interface State {
   commandWatched: boolean;
   /** The last knock about the command: what it said, and what became of it. */
   knock: { key: string; is: "new" | "overdue" | "answered" | "answered long ago" } | null;
-  /** The command's watcher told the Orchestrator that a knock went unanswered. */
-  escalated: boolean;
   /** The command ended so long ago that nobody waits for its knock any more. */
   knockGivenUp: boolean;
   /** The Orchestrator heard that this worker stands still, and why. */
@@ -45,7 +43,7 @@ export const AS_BUILT: Design = { waitsForCommand: true, commandHasWatcher: true
 
 const START: State = {
   worker: "working", ended: null, finished: false, reminded: false, result: null, command: "none", commandWatched: false,
-  knock: null, escalated: false, knockGivenUp: false, orchestratorKnows: false,
+  knock: null, knockGivenUp: false, orchestratorKnows: false,
 };
 
 const runs = (s: State) => ["running", "quiet", "overlong"].includes(s.command);
@@ -69,7 +67,7 @@ function watcher(s: State) {
   const quietSince = now - (s.command === "quiet" ? STALL_DEFAULT + 1 : 0);
   const startedAt = s.command === "overlong" ? now - 3 * OVERLONG_DEFAULT : quietSince;
   const snapshot = {
-    state: s.command === "exited" ? "DONE" : s.command === "stopped" ? "STOPPED" : "RUNNING", escalated: s.escalated,
+    state: s.command === "exited" ? "DONE" : s.command === "stopped" ? "STOPPED" : "RUNNING", escalated: 0,
     started_at: startedAt, log_mtime: quietSince, ack: answered(s) ? at : 0, stall: STALL_DEFAULT, overlong: OVERLONG_DEFAULT,
     extensions_used: 0, deadline: startedAt + OVERLONG_DEFAULT, extension_requested: false, exit_code: 0,
   };
@@ -91,8 +89,8 @@ function workerMoves(s: State, design: Design): Move<State>[] {
   const go = (does: string, to: Partial<State>): Move<State> => ({ does, to: { ...s, ...to }, maybe: true });
   if (s.worker !== "working") return [];
   const out = [
-    { ...go("the worker stops with its work finished", stop(s, true, design)) },
-    { ...go("the worker stops with something missing", stop(s, false, design)) },
+    go("the worker stops with its work finished", stop(s, true, design)),
+    go("the worker stops with something missing", stop(s, false, design)),
     go("the worker asks a question", { worker: "idle", ended: "stop", result: "question" }),
     go("the worker says it is blocked", { worker: "idle", ended: "stop", result: "blocked" }),
     go("the model's provider fails", { worker: "idle", ended: "error" }),
@@ -104,7 +102,7 @@ function workerMoves(s: State, design: Design): Move<State>[] {
     out.push(go("the worker stops its command", { command: "stopped" }));
   } else {
     if (s.command === "exited" && s.knock) out.push(go("the worker looks at its command", { knock: { ...s.knock, is: "answered" } }));
-    out.push(go("the worker starts a long command", { command: "running", commandWatched: design.commandHasWatcher, knock: null, escalated: false, knockGivenUp: false }));
+    out.push(go("the worker starts a long command", { command: "running", commandWatched: design.commandHasWatcher, knock: null, knockGivenUp: false }));
   }
   return out;
 }
@@ -126,16 +124,15 @@ function bmMoves(s: State, design: Design): Move<State>[] {
   const go = (does: string, to: Partial<State>) => out.push({ does, to: { ...s, ...to } });
   if (s.commandWatched && s.worker === "gone") go("the command's watcher leaves, because the worker is gone", { commandWatched: false });
   if (s.commandWatched && s.worker !== "gone") {
-    let to: State = s;
     for (const act of watcher(s)) {
       if (act.action === "knock") {
         const wakes = s.worker === "idle" ? { worker: "working" as const, orchestratorKnows: s.orchestratorKnows && s.result !== null } : {};
-        to = { ...to, ...wakes, knock: { key: act.state!, is: "new" } };
+        go("the command's watcher knocks", { ...wakes, knock: { key: act.state!, is: "new" } });
       }
-      if (act.action === "escalate") to = { ...to, escalated: true, orchestratorKnows: true, ...afterLook(s) };
-      if (act.action === "exit") to = { ...to, commandWatched: false };
+      // It counts as a look, so that it is sent once for a knock.
+      if (act.action === "escalate") go("the command's watcher tells the Orchestrator that nobody answered", { ...afterLook(s), orchestratorKnows: true });
+      if (act.action === "exit") go("the command's watcher leaves", { commandWatched: false });
     }
-    if (to !== s) go(to.knock !== s.knock ? "the command's watcher knocks" : to.escalated && !s.escalated ? "the command's watcher tells the Orchestrator that nobody answered" : "the command's watcher leaves", to);
   }
   if (s.knock?.is === "new") go("the knock goes unanswered for 10 minutes", { knock: { ...s.knock, is: "overdue" } });
   if (s.command === "overlong" && s.knock?.is === "answered") go("as much time as the limit passes again", { knock: { ...s.knock, is: "answered long ago" } });
