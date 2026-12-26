@@ -42,7 +42,7 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // Lane state (relay scripts, with their stamps and logs) is resolved per REPO rather
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
-import { orchHome, relayDir, runsDir } from "./lib/orch-home.mjs";
+import { inboxDir, orchHome, relayDir, runsDir } from "./lib/orch-home.mjs";
 import { isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
 import { openPackage } from "./lib/open-package.ts";
 import { saveRequest, wordsOf } from "./lib/request.ts";
@@ -523,6 +523,9 @@ const snapshotPath = (cwd: string, relayTask: string) => join(relayDir(cwd), `${
 
 const relayPath = (cwd: string, relayTask: string) => join(relayDir(cwd), `${relayTask}-watch.sh`);
 
+/** The file a relay leaves once it has reported how its worker ended. */
+const toldPath = (cwd: string, relayTask: string) => join(relayDir(cwd), `${relayTask}.told`);
+
 /** Write the relay for a worker, armed now: only turns that end after this belong to it. */
 function writeRelay(cwd: string, w: { agent: string; task: string; report: string; tskId?: string }): string {
   const root = relayDir(cwd);
@@ -531,6 +534,7 @@ function writeRelay(cwd: string, w: { agent: string; task: string; report: strin
   const armedAt = Date.now();
   const scriptPath = relayPath(cwd, w.task);
   writeFileSync(stamp, "", "utf8");
+  rmSync(toldPath(cwd, w.task), { force: true });
   writeFileSync(
     scriptPath,
     relayScript({
@@ -540,6 +544,8 @@ function writeRelay(cwd: string, w: { agent: string; task: string; report: strin
       result: resultPathFor(w.report),
       tskId: w.tskId ?? "",
       relayLib: join(cwd, RELAY_LIB_RELATIVE),
+      inbox: inboxDir(cwd),
+      told: toldPath(cwd, w.task),
       stamp,
       log: join(root, `${w.task}-relay.log`),
       node: process.execPath,
@@ -839,7 +845,8 @@ async function seeWorker(pi: ExtensionAPI, cwd: string, worker: Dispatch): Promi
   const found = await agentLookup(pi, worker.agent);
   if (found.state === "unknown") throw new Error(`herdr did not say whether ${worker.agent} is there: ${found.detail}. Call again.`);
   if (found.state === "absent") return { agent: "gone", result };
-  return { agent: isWaitingForCommand(cwd, found.agent) ? "working" : found.agent.agent_status ?? "unknown", result };
+  // Idle while its own long command runs is still at work, unless it asked or reported something.
+  return { agent: !result && isWaitingForCommand(cwd, found.agent) ? "working" : found.agent.agent_status ?? "unknown", result };
 }
 
 /** The run engine's hands: helpers, herdr and the relay, for one package. */
@@ -1169,7 +1176,11 @@ export default function (pi: ExtensionAPI) {
       if (!dryRun) {
         for (const relay of plan.staleRelays) {
           const res = await sh(pi, "pkill", ["-f", relay.script]);
-          if (res.code === 0) killedRelays.push(relay.script);
+          if (res.code !== 0) continue;
+          killedRelays.push(relay.script);
+          // The sweep itself says that this worker is gone, so orch_wait need not.
+          const told = index[relay.agent]?.told;
+          if (told) writeFileSync(told, "", "utf8");
         }
         for (const tab of plan.emptyTabs) {
           const res = await sh(pi, "herdr", ["tab", "close", tab.tab_id]);

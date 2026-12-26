@@ -38,7 +38,7 @@ import {
   reportPathFor,
   writeResult,
 } from "./lib/orch-report.mjs";
-import { KNOCK_PREFIX, awaitsCommand } from "./lib/run-store.mjs";
+import { KNOCK_PREFIX, awaitsCommand, commandRuns } from "./lib/run-store.mjs";
 
 const REVIEW_CASES_RELATIVE = ".planning/orch/roles/review_cases.py";
 const REVIEW_CASES_MS = 60 * 60_000;
@@ -171,6 +171,9 @@ export default function (pi: ExtensionAPI) {
       async execute(_id: string, params: any, _signal: any, _onUpdate: any, ctx: any) {
         const checked = checkReport(kind, params, { reportExists: reportWrittenAt(resultPath) !== null });
         if (!checked.ok) throw new Error(`orch_report refused: ${checked.problem}`);
+        if (["pass", "fail", "match", "mismatch"].includes(params.outcome) && commandRuns(ctx?.sessionManager?.getSessionFile?.())) {
+          throw new Error("orch_report refused: your own command still runs. End your turn and report when it wakes you, or stop it with run_command stop.");
+        }
         if (isVerdict(kind, params.outcome)) await casesAgree(ctx.cwd, checked.result);
         writeResult(resultPath, checked.result);
         reported = true;
@@ -209,7 +212,9 @@ export default function (pi: ExtensionAPI) {
     if (!resultPath || reported) return undefined;
     // Never judge or remind after a provider error or abort; let the relay report STOP=error/aborted.
     if (event?.outcome === "error" || event?.outcome === "aborted") return undefined;
-    if (awaitsCommand(ctx?.sessionManager?.getSessionFile?.())) return undefined;
+    // Without a watcher nothing wakes the worker, but the relay then reports this turn.
+    const session = ctx?.sessionManager?.getSessionFile?.();
+    if (commandRuns(session) || awaitsCommand(session)) return undefined;
     const cwd = ctx?.cwd ?? process.cwd();
     const writtenAt = reportWrittenAt(resultPath);
     const head = git(cwd, ["rev-parse", "HEAD"]);

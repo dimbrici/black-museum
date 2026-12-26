@@ -290,8 +290,8 @@ function overlongFrom(snap) {
  * the relay can be driven by an injected clock.
  */
 export function runVerdict(snap) {
-  if (snap.state === "DONE") return { key: "DONE", exit: snap.exit_code, window: snap.log_mtime };
-  if (snap.state === "CRASHED") return { key: "CRASHED", exit: "none", window: snap.log_mtime };
+  if (snap.state === "DONE") return { key: "DONE", exit: snap.exit_code, window: 0 };
+  if (snap.state === "CRASHED") return { key: "CRASHED", exit: "none", window: 0 };
   if (snap.state !== "RUNNING") return null;
   const quiet = quietSince(snap);
   if (snap.now - quiet > snap.stall) {
@@ -406,7 +406,10 @@ export function startRun({ command, cwd, stall, overlong, env = process.env, now
   if (!child.pid) throw new Error("could not start the command process");
   writeFileSync(join(dir, "pid"), `${child.pid}\n`, "utf8");
 
-  if (relay) detach(process.execPath, [relay, dir], { cwd, env, logPath: join(dir, "relay.log") });
+  if (relay) {
+    const watcher = detach(process.execPath, [relay, dir], { cwd, env, logPath: join(dir, "relay.log") });
+    if (watcher.pid) writeFileSync(join(dir, "relay_pid"), `${watcher.pid}\n`, "utf8");
+  }
 
   return { id, dir, owner, stall: checkedStall, overlong: checkedOverlong };
 }
@@ -554,8 +557,9 @@ function sessionFileOf(runDir) {
   }
 }
 
-/** Will this run's relay still wake its owner? Yes until it has told it that the command ended. */
+/** Will this run's relay still wake its owner? Yes until it has told it that the command ended, or is gone itself. */
 function knockIsDue(runDir, nowSec) {
+  if (!alive(Number(readText(join(runDir, "relay_pid"))))) return false;
   const { state, log_mtime } = readSnapshot(runDir, nowSec);
   if (state === "RUNNING") return true;
   if (state === "STOPPED" || readKnocks(runDir).some((entry) => entry.key === state)) return false;
@@ -563,13 +567,19 @@ function knockIsDue(runDir, nowSec) {
   return nowSec - mtimeSeconds(join(runDir, "exit"), log_mtime) < KNOCK_GRACE_SECONDS;
 }
 
+const runsOf = (sessionFile, root) => (sessionFile ? runDirs(root).filter((dir) => sessionFileOf(dir) === sessionFile) : []);
+
+/** True while a command that the session at `sessionFile` started is still running. */
+export function commandRuns(sessionFile, root = runsDir()) {
+  return runsOf(sessionFile, root).some((dir) => readSnapshot(dir).state === "RUNNING");
+}
+
 /**
  * True when the session at `sessionFile` started a command that will still wake it. A worker that
  * stops then is waiting, as run_command told it to, and has not handed in its work.
  */
 export function awaitsCommand(sessionFile, root = runsDir(), nowSec = Date.now() / 1000) {
-  if (!sessionFile) return false;
-  return runDirs(root).some((dir) => sessionFileOf(dir) === sessionFile && knockIsDue(dir, nowSec));
+  return runsOf(sessionFile, root).some((dir) => knockIsDue(dir, nowSec));
 }
 
 /** Append one knock record, so the relay can tell what it has already sent. */

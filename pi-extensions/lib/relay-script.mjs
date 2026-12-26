@@ -86,6 +86,8 @@ SESSION_TURN=${shellQuote(o.sessionTurn ?? "")}
 ARMED_AT=${shellQuote(o.armedAt ?? 0)}
 FINAL_DIR=${shellQuote(o.finalDir ?? "")}
 RUNS_DIR=${shellQuote(o.runsDir ?? "")}
+ORCH_EVENTS_DIR=${shellQuote(o.inbox)}
+TOLD=${shellQuote(o.told ?? "/dev/null")}
 source ${shellQuote(o.relayLib)}
 STAMP=${shellQuote(o.stamp)}
 WAIT_MS="\${RELAY_WAIT_MS:-20000}"
@@ -174,7 +176,11 @@ turn_end_check() {
     idle_since=""
     return 0
   fi
-  [ "$id" = "$last_seen" ] && return 0
+  if [ "$id" = "$last_seen" ]; then
+    # The Orchestrator already has this question, also when a knock woke the worker since.
+    [ "$status" = question ] && idle_fired=yes
+    return 0
+  fi
   last_seen=$id
   idle_fired=yes
   [ "$final" = "-" ] && final=$REPORT
@@ -188,7 +194,7 @@ turn_end_check() {
     extra="STOP=$stop OUTCOME=$outcome RESULT=$(sq "$RESULT") EXCERPT=$(sq "$excerpt")"
   fi
   emit "$status" "$st" "$final" "$extra"
-  [ "$status" = settled ] && exit 0
+  [ "$status" = settled ] && { : >"$TOLD"; exit 0; }
   return 0
 }
 
@@ -210,6 +216,7 @@ while true; do
     relay_log "state=gone confirmed_reads=$gone_reads"
     if [ "$gone_reads" -ge 3 ]; then
       emit gone unknown "$REPORT" "GONE_READS=$gone_reads"
+      : >"$TOLD"
       exit 0
     fi
   else

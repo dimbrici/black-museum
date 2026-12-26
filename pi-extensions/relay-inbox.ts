@@ -47,7 +47,7 @@ import {
   renderFlatLine,
   startInboxWatch,
 } from "./lib/orch-events.mjs";
-import { needsYou } from "./lib/live-workers.ts";
+import { checkWorkers } from "./lib/live-workers.ts";
 import { isOrchestrator } from "./lib/run-identity.mjs";
 
 /** How often a wait without an event looks at the workers. */
@@ -62,6 +62,8 @@ export default function (pi: ExtensionAPI) {
   /** Ends the running `orch_wait`, when there is one. */
   let wake: (() => void) | null = null;
   let isIdle = () => true;
+  /** What the last check found about each worker, so that no wait ends twice for the same thing. */
+  let known = new Map<string, string>();
 
   pi.on("session_start", async (_event, ctx: ExtensionContext) => {
     // Unresolved or a worker: stay inert. An event that is not delivered here is still
@@ -125,24 +127,35 @@ export default function (pi: ExtensionAPI) {
       if (events.length > 0) return answer(events.map(renderFlatLine).join("\n"), events);
       // Ending the turn is what lets a queued human message through, whichever way it was queued.
       if (why === "human") return { ...answer("The human wrote a message; read it next. Workers keep running."), terminate: true };
-      return answer(`No event, but a check of the workers found:\n${why.found.join("\n")}\nNEXT: act on this, then call orch_wait again if other workers still run.`);
+      return answer(`No event, but a check of the workers found:\n${why.found.join("\n")}\nNEXT: act on this, then call orch_wait again if other workers still run. If you can only wait for the human, end your turn: an event wakes you.`);
     },
   });
 
   const answer = (text: string, events: any[] = []) => ({ content: [{ type: "text" as const, text }], details: { events } });
+
+  /** One line for every worker with something new, or for all of them when no other worker is at work. */
+  async function news(cwd: string, isOver: () => boolean): Promise<string[]> {
+    const { findings, working } = await checkWorkers(pi, cwd);
+    if (isOver()) return []; // nobody will read this, so it is not known
+    const unheard = findings.filter((f) => known.get(f.worker) !== f.about);
+    known = new Map(findings.map((f) => [f.worker, f.about]));
+    if (unheard.length > 0) return unheard.map((f) => f.line);
+    if (working > 0) return [];
+    return [...findings.map((f) => f.line), `No ${findings.length > 0 ? "other " : ""}worker is at work, so no event will come.`];
+  }
 
   /** Resolves when an event is held, the human wrote, or a check found something. Rejects when aborted. */
   function nextEvent(signal: AbortSignal | undefined, ctx: ExtensionContext): Promise<"event" | "human" | { found: string[] }> {
     if (held.length > 0) return Promise.resolve("event");
     return new Promise((resolve, reject) => {
       let nextCheck = Date.now() + CHECK_MS;
+      let over = false;
       const check = async () => {
         nextCheck = Infinity; // one at a time
-        const found = await needsYou(pi, ctx.cwd).catch((cause) => [`the workers could not be checked: ${cause.message}`]);
+        const found = await news(ctx.cwd, () => over).catch((cause) => [`the workers could not be checked: ${cause.message}`]);
         if (found.length > 0) done(() => resolve({ found }));
         nextCheck = Date.now() + CHECK_MS;
       };
-      let over = false;
       const done = (settle: () => void) => {
         if (over) return; // a check that was still running must not end the next wait
         over = true;

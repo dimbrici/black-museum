@@ -2,7 +2,7 @@
  * The workers that are out there now, and which of them need the Orchestrator.
  *
  * orch_status, orch_run and orch_sweep look workers up here one by one. orch_wait asks
- * `needsYou` about all of them, so that a quiet wait costs no model call.
+ * `checkWorkers` about all of them, so that a quiet wait costs no model call.
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -64,9 +64,11 @@ interface RelayEntry {
   armedAt?: number;
   tskId?: string;
   finalDir?: string;
+  /** The file the relay leaves once it has reported the end; undefined in scripts from before it did. */
+  told?: string;
 }
 
-/** Index the generated relay scripts by the agent they watch, for the repo at `cwd`. */
+/** The newest generated relay script of every agent, for the repo at `cwd`. A name can be used again. */
 export function relayIndex(cwd: string): Record<string, RelayEntry> {
   const index: Record<string, RelayEntry> = {};
   const dir = relayDir(cwd);
@@ -88,6 +90,7 @@ export function relayIndex(cwd: string): Record<string, RelayEntry> {
     if (!agent) continue;
     const rawArmed = field("ARMED_AT");
     const armedAt = rawArmed !== undefined && Number.isFinite(Number(rawArmed)) ? Number(rawArmed) : undefined;
+    if ((index[agent]?.armedAt ?? 0) > (armedAt ?? 0)) continue;
     index[agent] = {
       script,
       task: field("TASK"),
@@ -96,6 +99,7 @@ export function relayIndex(cwd: string): Record<string, RelayEntry> {
       armedAt,
       tskId: field("TSK_ID"),
       finalDir: field("FINAL_DIR"),
+      told: field("TOLD"),
     };
   }
   return index;
@@ -124,38 +128,53 @@ export function isWaitingForCommand(cwd: string, agent: HerdrAgent): boolean {
   return ["idle", "done"].includes(agent.agent_status ?? "") && awaitsCommand(agent.agent_session?.value, runsDir(cwd));
 }
 
-/** What is wrong with a worker that has not handed in, in one line; null while it works normally. */
-async function trouble(pi: Exec, cwd: string, relay: RelayEntry, agent: HerdrAgent, now: number): Promise<string | null> {
-  const result = freshResult(relay.result, relay.armedAt)?.result;
-  if (agent.agent_status === "blocked") return "is blocked, usually by its provider";
-  if (agent.agent_status === "working" || isWaitingForCommand(cwd, agent)) {
-    const minutes = agent.agent_status === "working" ? silentMinutes(agent.agent_session?.value, now) : null;
-    if (minutes !== null) return `says it is working, but its session has not changed for ${minutes} minutes`;
-    return (await relayAlive(pi, relay.script)) ? null : "is working, but its relay has stopped, so its events will not arrive";
-  }
-  if (result?.outcome === "question") return `waits for your answer: ${result.reason}`;
-  if (result) return `stopped without finishing: ${result.reason}`;
-  return `is ${agent.agent_status ?? "in an unknown state"} and has not reported`;
+/** Something about a worker that the Orchestrator has to know. The same case keeps the same `about`. */
+export interface Finding {
+  worker: string;
+  about: string;
+  line: string;
 }
 
-/**
- * One line for every worker that will not go on by itself. Empty when all of them work normally;
- * one line that says so when nobody is at work, because then no event will ever come.
- */
-export async function needsYou(pi: Exec, cwd: string, now = Date.now()): Promise<string[]> {
-  const lines: string[] = [];
-  let atWork = 0;
-  for (const [name, relay] of Object.entries(relayIndex(cwd))) {
-    const result = freshResult(relay.result, relay.armedAt)?.result;
-    if (result && !OPEN_OUTCOMES.includes(result.outcome)) continue; // handed in
-    const found = await agentLookup(pi, name);
-    if (found.state === "unknown") lines.push(`${name}: herdr did not say how it is: ${found.detail}`);
-    // A worker that left is reported by its relay; without one the lane was closed before.
-    if (found.state !== "found") continue;
-    atWork += 1;
-    const wrong = await trouble(pi, cwd, relay, found.agent, now);
-    if (wrong) lines.push(`${name} ${wrong}`);
+/** A worker as the last check saw it: at work, in need of the Orchestrator, or finished with. */
+type Seen = "working" | "over" | { about: string; says: string };
+
+const relayStopped: Seen = { about: "relay", says: "is working, but its relay has stopped, so its events will not arrive" };
+
+/** A worker that handed in or left is over once its relay has said so. A relay that still runs is about to. */
+async function hasTheOrchestratorHeard(pi: Exec, relay: RelayEntry, what: string): Promise<Seen> {
+  if (await relayAlive(pi, relay.script)) return "working";
+  if (!relay.told || existsSync(relay.told)) return "over";
+  return { about: "untold", says: `${what}, but its relay stopped before it said so` };
+}
+
+async function see(pi: Exec, cwd: string, name: string, relay: RelayEntry, now: number): Promise<Seen> {
+  const found = await agentLookup(pi, name);
+  const result = freshResult(relay.result, relay.armedAt)?.result;
+  const handedIn = result !== undefined && !OPEN_OUTCOMES.includes(result.outcome);
+  if (found.state === "unknown") return handedIn ? "over" : { about: "unknown", says: `cannot be checked, herdr did not say how it is: ${found.detail}` };
+  if (found.state === "absent") return hasTheOrchestratorHeard(pi, relay, "is gone");
+  const { agent } = found;
+  const status = agent.agent_status;
+  if (handedIn && status !== "working") return hasTheOrchestratorHeard(pi, relay, `has handed in (${result.outcome})`);
+  if (status === "blocked") return { about: "blocked", says: "is blocked, usually by its provider" };
+  if (status === "working" || (!result && isWaitingForCommand(cwd, agent))) {
+    const minutes = status === "working" ? silentMinutes(agent.agent_session?.value, now) : null;
+    if (minutes !== null) return { about: "silent", says: `says it is working, but its session has not changed for ${minutes} minutes` };
+    return (await relayAlive(pi, relay.script)) ? "working" : relayStopped;
   }
-  if (atWork === 0 && lines.length === 0) return ["No worker is at work, so no event will come."];
-  return lines;
+  if (result?.outcome === "question") return { about: `question ${result.reason}`, says: `waits for your answer: ${result.reason}` };
+  if (result) return { about: "unfinished", says: `stopped without finishing: ${result.reason}` };
+  return { about: "idle", says: `is ${status ?? "in an unknown state"} and has not reported` };
+}
+
+/** Which workers will not go on by themselves, and how many work normally, so that an event will come. */
+export async function checkWorkers(pi: Exec, cwd: string, now = Date.now()): Promise<{ findings: Finding[]; working: number }> {
+  const findings: Finding[] = [];
+  let working = 0;
+  for (const [worker, relay] of Object.entries(relayIndex(cwd))) {
+    const seen = await see(pi, cwd, worker, relay, now);
+    if (seen === "working") working += 1;
+    else if (seen !== "over") findings.push({ worker, about: `${relay.armedAt} ${seen.about}`, line: `${worker} ${seen.says}` });
+  }
+  return { findings, working };
 }

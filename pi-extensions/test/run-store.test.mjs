@@ -501,6 +501,7 @@ describe("awaitsCommand: does a stopped worker still get a knock?", () => {
     // One run at a time: a run left over from an earlier case would answer for this one.
     rmSync(env.RUN_COMMAND_RUNS_DIR, { recursive: true, force: true });
     const run = start(command);
+    writeFileSync(join(run.dir, "relay_pid"), `${process.pid}\n`);
     previous.push(run.dir);
     return run.dir;
   };
@@ -540,6 +541,14 @@ describe("awaitsCommand: does a stopped worker still get a knock?", () => {
     waitExit(dir);
     const later = Date.now() / 1000 + KNOCK_GRACE_SECONDS + 5;
     assert.equal(awaitsCommand(session(), env.RUN_COMMAND_RUNS_DIR, later), false);
+  });
+
+  test("no when its watcher is gone, or was never there: nobody would wake the worker", () => {
+    const dir = begin("sleep 30");
+    writeFileSync(join(dir, "relay_pid"), "2147483647\n");
+    assert.equal(awaitsCommand(session(), env.RUN_COMMAND_RUNS_DIR), false);
+    rmSync(join(dir, "relay_pid"));
+    assert.equal(awaitsCommand(session(), env.RUN_COMMAND_RUNS_DIR), false);
   });
 
   test("no when there are no run folders at all", () => {
