@@ -27,7 +27,6 @@ Paths under `.planning/orch/` below are relative to `~/.pi/agent/orch/framework/
 | `framework/helpers/tests/**` | Repository test suite only; excluded from consumer payload |
 | `.uml/` | Local uml-viewer output, not committed; `check_scope.py --write-policy .uml/policy.json` writes the ring policy for drawing the page |
 | `tools/bm/**` | Source for the `@dimbrici/bm` CLI (`dist/bm.js` is bundled at pack time) |
-| `tools/trial-runner/**` | Repository evaluation harness for isolated skill trials on Harbor; excluded from payload |
 | `docs/**` | Supporting documentation (including historical `docs/legacy/REVIEWER-BRIEF-template.md`); excluded from payload |
 | `README.md`, `LICENSE`, `CHANGELOG.md` | Repository root docs and license (`LICENSE` and `package.json` ship with the npm tarball) |
 | `.github/**`, `.pre-commit-config.yaml`, `Makefile`, `release-please-config.json`, `.release-please-manifest.json` | Repository CI, hooks, and release automation; excluded from payload |
