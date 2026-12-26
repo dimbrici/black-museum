@@ -10,6 +10,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { inboxDir } from "../lib/orch-home.mjs";
 import { readRequest } from "../lib/request.ts";
 import { jitiStaticPath, packageEntry } from "./jiti-path.mjs";
 
@@ -486,6 +487,8 @@ describe("orch_dispatch", () => {
     assert.equal(text.split("\n").length, 2, text);
     assert.match(text, /^dispatched d1_research role=research model=fake\/coder \(ok\) pane=w1:p1 tab=w1:t1 state=working$/m);
     assert.deepEqual([details.promptRetried, details.turnStarted, details.modelConfirmed], [false, true, true]);
+    // The relay files its events where the Orchestrator's inbox reads them.
+    assert.ok(readFileSync(details.relayScript, "utf8").includes(`\nORCH_EVENTS_DIR='${inboxDir(repo)}'\n`));
   });
 
   test("a pane that is given is used, and no tab is opened", async (t) => {

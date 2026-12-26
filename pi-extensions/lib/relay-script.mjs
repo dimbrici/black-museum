@@ -86,6 +86,7 @@ SESSION_TURN=${shellQuote(o.sessionTurn ?? "")}
 ARMED_AT=${shellQuote(o.armedAt ?? 0)}
 FINAL_DIR=${shellQuote(o.finalDir ?? "")}
 RUNS_DIR=${shellQuote(o.runsDir ?? "")}
+ORCH_EVENTS_DIR=${shellQuote(o.inbox)}
 source ${shellQuote(o.relayLib)}
 STAMP=${shellQuote(o.stamp)}
 WAIT_MS="\${RELAY_WAIT_MS:-20000}"

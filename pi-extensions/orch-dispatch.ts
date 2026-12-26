@@ -43,7 +43,7 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // Lane state (relay scripts, with their stamps and logs) is resolved per REPO rather
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
-import { orchHome, relayDir, runsDir } from "./lib/orch-home.mjs";
+import { inboxDir, orchHome, relayDir, runsDir } from "./lib/orch-home.mjs";
 import { isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
 import { awaitsCommand } from "./lib/run-store.mjs";
 import { openPackage } from "./lib/open-package.ts";
@@ -621,6 +621,7 @@ function writeRelay(cwd: string, w: { agent: string; task: string; report: strin
       result: resultPathFor(w.report),
       tskId: w.tskId ?? "",
       relayLib: join(cwd, RELAY_LIB_RELATIVE),
+      inbox: inboxDir(cwd),
       stamp,
       log: join(root, `${w.task}-relay.log`),
       node: process.execPath,
