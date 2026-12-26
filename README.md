@@ -18,6 +18,14 @@ bm update        # refreshes the machine setup (run it if npm skipped install sc
 bm upgrade       # upgrades the global `bm` CLI; the new version sets the machine up again
 ```
 
+An agent that works without the Orchestrator, such as Claude Code, uses the same checks through three commands. Point it at [`.planning/orch/roles/client.md`](framework/roles/client.md), one page that says how:
+
+```bash
+bm open work.json --request request.md   # opens a package; code sets the risk
+bm next T1                               # does every open step, then says what is needed
+bm verdict T1 verdict.json               # the reviewer hands in its verdict and its tests
+```
+
 One-off use without installing globally:
 
 ```bash
@@ -39,7 +47,7 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | Layer | Location | What it owns |
 | --- | --- | --- |
 | **Skills** | `framework/skills/` | 10 on-demand `SKILL.md` procedures (7 portable engineering/review skills + 3 harness workflow skills) plus bundled templates and references. |
-| **Role cards & models** | `framework/roles/` | 8 thin role cards declaring `role:` and `skills:` in YAML front matter, plus user-editable [`models.yaml`](framework/roles/models.yaml) and [`checks.yaml`](framework/roles/checks.yaml). |
+| **Role cards & models** | `framework/roles/` | 8 thin role cards declaring `role:` and `skills:` in YAML front matter, [`client.md`](framework/roles/client.md) for an agent that works without the Orchestrator, plus user-editable [`models.yaml`](framework/roles/models.yaml) and [`checks.yaml`](framework/roles/checks.yaml). |
 | **Helpers** | `framework/helpers/` | Shell and Python scripts that resolve models ([`routing_lookup.py`](framework/helpers/routing_lookup.py)), resolve bound skills ([`resolve_skills.py`](framework/helpers/resolve_skills.py)), watch relays, and check ring boundaries ([`check_scope.py`](framework/helpers/check_scope.py)). |
 | **Pi extensions** | `pi-extensions/` | Runtime hooks and control-plane tools: [`orchdoc.ts`](pi-extensions/orchdoc.ts) (injects Orchestrator rules every turn), [`orch-dispatch.ts`](pi-extensions/orch-dispatch.ts) (`orch_run`, `orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`, package checks), [`orch-report.ts`](pi-extensions/orch-report.ts) (in-worker `orch_report` result tool), [`relay-inbox.ts`](pi-extensions/relay-inbox.ts) (delivers worker events, `orch_wait`), detached command runner, and watchdog. |
 

@@ -88,7 +88,7 @@ const WORKTREES = ".worktrees";
  * (prepare_worktree.py), and its state is the repo's: an inbox of its own is one the
  * Orchestrator never reads.
  */
-function repoRoot(cwd) {
+export function repoRoot(cwd) {
   const root = resolve(cwd || process.cwd());
   const parent = dirname(root);
   if (!basename(parent).endsWith(WORKTREES) || basename(parent) === WORKTREES) return root;

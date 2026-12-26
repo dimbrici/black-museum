@@ -66,7 +66,7 @@ test('cli: no verb is a usage error that prints the usage', () => {
 
 test('cli: an unknown verb, an unknown option, a stray flag and a flag without a value are usage errors', () => {
   const cases: Array<[string[], RegExp]> = [
-    [['frobnicate'], /^bm: unknown verb "frobnicate"; expected update, init, check or upgrade$/],
+    [['frobnicate'], /^bm: unknown verb "frobnicate"; expected update, init, check, upgrade, open, next or verdict$/],
     [['update', '--nonsense'], /^bm: unknown option "--nonsense"$/],
     [['update', '--remote'], /^bm: --remote needs a value$/],
     [['update', '--remote', '--ref', 'main'], /^bm: --remote needs a value$/],

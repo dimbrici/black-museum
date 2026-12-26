@@ -44,10 +44,9 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // convention and for how to pin a repo to a legacy directory.
 import { inboxDir, orchHome, relayDir, runsDir } from "./lib/orch-home.mjs";
 import { isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
-import { awaitsCommand } from "./lib/run-store.mjs";
-import { openPackage } from "./lib/open-package.ts";
+import { ORCHESTRATOR } from "./lib/caller.ts";
+import { continuePackage, openWork, prepareReview, type Helper, type Hands } from "./lib/package-commands.ts";
 import { saveRequest, wordsOf } from "./lib/request.ts";
-import { runPackage, type HelperStep, type RunDeps } from "./lib/run-package.ts";
 import { agentLookup, isWaitingForCommand, markTold, relayAlive, relayIndex, sh, type HerdrAgent } from "./lib/live-workers.ts";
 import type { Dispatch, Sighting } from "./lib/lanes.ts";
 import { briefPlan } from "./lib/built-brief.mjs";
@@ -90,20 +89,9 @@ const LOOKUP_RELATIVE = ".planning/orch/roles/routing_lookup.py";
 const ROLES_RELATIVE = ".planning/orch/roles";
 const SKILLS_RELATIVE = ".planning/orch/skills";
 const SKILL_RESOLVER_RELATIVE = ".planning/orch/roles/resolve_skills.py";
-const HANDOFF_CHECK_RELATIVE = ".planning/orch/roles/check_report.py";
-/** Both checks can run the package battery, regression tests and then crapper and dryer on base and head. */
-const PACKAGE_CHECK_MS = 60 * 60_000;
 const SPEC_REFS_RELATIVE = ".planning/orch/roles/check_spec_refs.py";
-const MERGE_BACK_RELATIVE = ".planning/orch/roles/merge_package.py";
-const FAMILY_CHECK_RELATIVE = ".planning/orch/roles/check_family.py";
-const REVIEW_SNAPSHOT_RELATIVE = ".planning/orch/roles/review_snapshot.py";
-const RECORD_REVIEW_RELATIVE = ".planning/orch/roles/record_review.py";
 const BUILD_BRIEF_RELATIVE = ".planning/orch/roles/build_brief.py";
-const OPEN_PACKAGE_RELATIVE = ".planning/orch/roles/open_package.py";
-const OWN_WORK_RELATIVE = ".planning/orch/roles/own_work.py";
 const PREPARE_WORKTREE_RELATIVE = ".planning/orch/roles/prepare_worktree.py";
-/** The merge runs the package's check battery twice, so it gets a long bound. */
-const MERGE_BACK_MS = 30 * 60_000;
 const RELAY_LIB_RELATIVE = ".planning/orch/relay-lib.sh";
 /**
  * The turn-end reader the relay runs as a command. It travels in ./lib/ with this file
@@ -519,9 +507,6 @@ interface LaunchParams {
   confirmMs?: number;
 }
 
-/** Where the tree a reviewer starts from is recorded, to prove later that it changed nothing. */
-const snapshotPath = (cwd: string, relayTask: string) => join(relayDir(cwd), `${relayTask}.snapshot.json`);
-
 const relayPath = (cwd: string, relayTask: string) => join(relayDir(cwd), `${relayTask}-watch.sh`);
 
 /** The file a relay leaves once it has reported how its worker ended. */
@@ -590,31 +575,6 @@ async function prepareWorktree(pi: ExtensionAPI, ctx: ExtensionContext, params: 
   const worktree = asJson(prepared.stdout)?.worktree;
   if (!worktree) throw new Error(`prepare_worktree gave no worktree: ${prepared.stdout.trim()}`);
   return worktree;
-}
-
-/**
- * A review is tied to a package: its risk decides the family rule, and the tree is
- * recorded now so orch_run can prove the reviewer changed nothing.
- */
-async function prepareReview(
-  pi: ExtensionAPI,
-  ctx: ExtensionContext,
-  params: LaunchParams,
-  reviewRole: string,
-  refusedPrimary?: { route: ModelRoute; reason: string },
-): Promise<void> {
-  const cwd = ctx.cwd;
-  const pkg = params.package!.trim();
-  const family = await runHelper(pi, ctx, FAMILY_CHECK_RELATIVE, [pkg, reviewRole], undefined, [join(cwd, ROUTING_RELATIVE)]);
-  if (family.code !== 0) {
-    const why = refusedPrimary
-      ? `; the reviewer model '${refusedPrimary.route.provider}/${refusedPrimary.route.model}' was refused (${refusedPrimary.reason})`
-      : "";
-    throw new Error(`refused: ${(family.stderr || family.stdout).trim()}${why}`);
-  }
-  mkdirSync(relayDir(cwd), { recursive: true });
-  const taken = await runHelper(pi, ctx, REVIEW_SNAPSHOT_RELATIVE, [pkg, "take", snapshotPath(cwd, params.relayTask)]);
-  if (taken.code !== 0) throw new Error(`refused: could not record the tree before review: ${(taken.stderr || taken.stdout).trim()}`);
 }
 
 /** Refuse a relay task or an agent name that is still in use. */
@@ -778,7 +738,12 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
   const resultPath = resultPathFor(reportPath);
   const { briefPath, brief, briefBytes, skills, deliveryRoute } = await prepareBrief(pi, ctx, params, plan, reportPath);
   const { route, reviewRole, backupNote, refusedPrimary } = await chooseReadyRoute(pi, cwd, params.role, primaryRoute);
-  if (params.role === "reviewer") await prepareReview(pi, ctx, params, reviewRole, refusedPrimary);
+  if (params.role === "reviewer") {
+    const instead = refusedPrimary
+      ? `; the reviewer model '${refusedPrimary.route.provider}/${refusedPrimary.route.model}' was refused (${refusedPrimary.reason})`
+      : "";
+    await prepareReview(cwd, params.package!.trim(), params.relayTask, packageHelper(pi, ctx), { role: reviewRole, instead });
+  }
   await refuseTaken(pi, cwd, params);
   const { pane, tab } = await openPane(pi, cwd, params, workerCwd);
 
@@ -850,22 +815,17 @@ async function seeWorker(pi: ExtensionAPI, cwd: string, worker: Dispatch): Promi
   return { agent: !result && isWaitingForCommand(cwd, found.agent) ? "working" : found.agent.agent_status ?? "unknown", result };
 }
 
-/** The run engine's hands: helpers, herdr and the relay, for one package. */
-function runDeps(pi: ExtensionAPI, ctx: ExtensionContext, id: string): RunDeps {
+const packageHelper = (pi: ExtensionAPI, ctx: ExtensionContext): Helper => (script, args, timeout, before) =>
+  runHelper(pi, ctx, join(ROLES_RELATIVE, script), args, timeout, before);
+
+/** What the package commands need from this session: the helpers, herdr and the relay. */
+function hands(pi: ExtensionAPI, ctx: ExtensionContext): Hands {
   const cwd = ctx.cwd;
-  const helpers: Record<HelperStep, (args: string[]) => ReturnType<typeof runHelper>> = {
-    status: () => runHelper(pi, ctx, MERGE_BACK_RELATIVE, [id, "--status"]),
-    handoff: (args) => runHelper(pi, ctx, HANDOFF_CHECK_RELATIVE, [id, ...args], PACKAGE_CHECK_MS),
-    compareReview: ([task]) => runHelper(pi, ctx, REVIEW_SNAPSHOT_RELATIVE, [id, "compare", snapshotPath(cwd, task)]),
-    recordReview: ([reviewFile]) => runHelper(pi, ctx, RECORD_REVIEW_RELATIVE, [id, reviewFile], PACKAGE_CHECK_MS),
-    merge: () => runHelper(pi, ctx, MERGE_BACK_RELATIVE, [id], MERGE_BACK_MS),
-    prepareFolder: () => runHelper(pi, ctx, PREPARE_WORKTREE_RELATIVE, [id]),
-    ownWork: (args) => runHelper(pi, ctx, OWN_WORK_RELATIVE, [id, ...args]),
-  };
   return {
-    run: (step, args = []) => helpers[step](args),
+    caller: ORCHESTRATOR,
+    helper: packageHelper(pi, ctx),
     see: (worker) => seeWorker(pi, cwd, worker),
-    async start(a) {
+    async start(id, a) {
       const started = await launchWorker(pi, ctx, {
         role: a.work === "implementation" ? "implementation" : "reviewer",
         readback: a.work === "readback" || undefined,
@@ -1290,11 +1250,7 @@ export default function (pi: ExtensionAPI) {
       const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
       const words = wordsOf(ctx.sessionManager.getBranch());
-      const { id, text } = await openPackage({ cwd: ctx.cwd, reportDir: join(orchHome(ctx.cwd), "reports"), words, ...params }, {
-        run: (request) => runHelper(pi, ctx, OPEN_PACKAGE_RELATIVE, [request], PACKAGE_CHECK_MS),
-        see: (worker) => seeWorker(pi, ctx.cwd, worker),
-      });
-      saveRequest(ctx.cwd, id, words, params.replaces);
+      const { id, text } = await openWork(ctx.cwd, words, params, hands(pi, ctx));
       return { content: [{ type: "text", text }], details: { id } };
     },
   });
@@ -1363,7 +1319,7 @@ export default function (pi: ExtensionAPI) {
       if (existsSync(join(ctx.cwd, ".planning", "ledger", `${params.id}.package.yaml`))) {
         saveRequest(ctx.cwd, params.id, wordsOf(ctx.sessionManager.getBranch()));
       }
-      const { outcome, text } = await runPackage({ cwd: ctx.cwd, ...params }, runDeps(pi, ctx, params.id));
+      const { outcome, text } = await continuePackage({ cwd: ctx.cwd, ...params }, hands(pi, ctx));
       return { content: [{ type: "text", text: `${outcome}: ${text}` }], details: { outcome } };
     },
   });

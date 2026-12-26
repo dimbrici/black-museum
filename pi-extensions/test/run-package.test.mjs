@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
 
+import { CLIENT, ORCHESTRATOR } from "../lib/caller.ts";
 import { runPackage } from "../lib/run-package.ts";
 
 const made = [];
@@ -65,6 +66,7 @@ const helpers = {
 };
 
 const deps = {
+  caller: ORCHESTRATOR,
   async run(step, args = []) {
     if (step !== "status") w.calls.push([step, ...args].join(" "));
     return helpers[step]();
@@ -109,6 +111,58 @@ async function reviewed(outcome, route = "medium-risk", why) {
   await call();
   reports(outcome, why);
 }
+
+describe("a client agent, which has no workers", () => {
+  const client = { ...deps, caller: CLIENT, see: async (d) => w.workers[d.agent] ?? { agent: d.own ? "own" : "unknown", result: null } };
+  const ask = (params = {}) => runPackage({ cwd: w.root, id: "T1", ...params }, client);
+
+  test("it writes the code itself on the medium-risk route, and only the review is started", async () => {
+    w.route = "medium-risk";
+    const { outcome, text } = await ask();
+    assert.equal(outcome, "own_work");
+    assert.match(text, /\/w\/T1.*do not commit\.\nNEXT: run `bm next T1 --done/);
+    assert.match(ledger(), /worker: the client agent itself/);
+    w.workers.t1_executor = { agent: "own", result: { outcome: "ready" } };
+    w.head = "commit1";
+    assert.equal((await ask()).outcome, "started");
+    assert.deepEqual(agents(), ["t1_review"]);
+  });
+
+  test("high risk starts nothing", async () => {
+    w.route = "high-risk";
+    const { outcome, text } = await ask();
+    assert.equal(outcome, "blocked");
+    assert.match(text, /needs the orchestrator/);
+    assert.deepEqual([w.started, w.calls, headings()], [[], [], []]);
+  });
+
+  test("a fix handed in without a change is asked for again", async () => {
+    w.route = "medium-risk";
+    await ask();
+    w.workers.t1_executor = { agent: "own", result: { outcome: "ready" } };
+    w.head = "commit1";
+    await ask();
+    w.workers.t1_review = { agent: "unknown", result: { outcome: "fail" } };
+    assert.equal((await ask()).outcome, "review_failed");
+    w.workers.t1_executor2 = { agent: "own", result: null };
+    assert.match((await ask()).text, /fix cycle 1: fix only the findings in r\/T1-review1\.md/);
+    w.workers.t1_executor2.result = { outcome: "ready" };
+    const { outcome, text } = await ask();
+    assert.equal(outcome, "own_work");
+    assert.match(text, /no new commit[^]*fix cycle 1[^]*--done/);
+  });
+
+  test("after the last fix round the human has to know", async () => {
+    w.route = "medium-risk";
+    seed("## Fix cycle 1\n\ncommit: old\nfindings: r/T1-review1.md\n");
+    Object.assign(w, { head: "commit2", handoff: "commit2", review: "FAIL" });
+    w.workers.t1_executor2 = { agent: "own", result: { outcome: "ready" } };
+    writeFileSync(join(w.root, ".planning", "ledger", "T1.lanes.json"), JSON.stringify({ implementation: { n: 2, agent: "t1_executor2", task: "t", report: "r/T1.md", cycle: 1, head: "commit1", armedAt: 0, returned: 0, own: "/w/T1" } }));
+    const { outcome, text } = await ask();
+    assert.equal(outcome, "blocked");
+    assert.match(text, /still fails after 1 fix cycle[^]*NEXT: tell the human/);
+  });
+});
 
 describe("a delivery, one call after each report", () => {
   test("low risk: start, then check, accept, merge and record", async () => {

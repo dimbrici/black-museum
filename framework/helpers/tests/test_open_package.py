@@ -225,6 +225,28 @@ def test_a_doubt_reaches_the_report_and_a_blank_answer_does_not_count():
         own_work.check_shown(pkg, {"C1": "seen", "s.md#A": " "})
 
 
+def test_a_fix_answers_the_findings_where_the_handoff_check_looks_for_it():
+    pkg = {"id": "T1", "objective": "o", "branch": "b", "contract": [{"id": "C1", "claim": "a"}], "specs": ["s.md#A"]}
+    shown = {"C1": "seen", "s.md#A": "done", "fixed": "the limit is 10 now"}
+    own_work.check_shown(pkg, shown)
+    assert "## Addressed findings\n\nthe limit is 10 now\n" in own_work.report_text(pkg, shown, "abc", ["a"])
+    del shown["fixed"]
+    assert "Addressed findings" not in own_work.report_text(pkg, shown, "abc", ["a"])
+
+
+@pytest.mark.parametrize(
+    "extra, message",
+    [
+        ({}, "feat(T1): do the thing"),
+        ({"contract": [{"id": "C1", "regression_test": "pytest"}]}, "fix(T1): do the thing"),
+        ({"refactor": {"metric": "lines"}}, "refactor(T1): do the thing"),
+    ],
+)
+def test_the_commit_message_follows_conventional_commits(extra, message):
+    pkg = {"id": "T1", "objective": "do\n  the thing", "contract": [{"id": "C1"}], **extra}
+    assert own_work.commit_message(pkg) == message
+
+
 # ---- the risk comes from the answers and the paths, not from a pick ----
 
 

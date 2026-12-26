@@ -9,6 +9,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { GATE_USAGE, isGateVerb, runGate, type GateVerb } from './gates.ts';
 import { checkFlags, readPiPackages, type PiPackage } from './packages.ts';
 import { runUpdate, type MachineOptions } from './machine.ts';
 import {
@@ -95,6 +96,7 @@ export function usage(): string[] {
     '  bm init    [--project <dir>] [--dry-run] [--overwrite]',
     '  bm check   [--project <dir>]',
     '  bm upgrade [--to <version>] [--dry-run] [--force]',
+    ...GATE_USAGE,
     '  bm --help',
     '  bm --version',
     '',
@@ -107,6 +109,9 @@ export function usage(): string[] {
     'to .gitignore.',
     'If the machine setup is missing or stale, init runs the update first.',
     '`bm check` reports anything missing in the machine setup or in this repository.',
+    '',
+    '`open`, `next` and `verdict` take one task from the request to the merge, for an agent',
+    'that works without the orchestrator. How to use them: .planning/orch/roles/client.md.',
     '',
     'options:',
     '  --home <dir>            machine home (default: $HOME)',
@@ -207,7 +212,7 @@ export function parseArgs(argv: string[]): Options {
   const removed = REMOVED_VERBS[first];
   if (removed !== undefined) throw new BmError('usage', removed);
   if (first !== 'update' && first !== 'check' && first !== 'init') {
-    throw new BmError('usage', `unknown verb ${JSON.stringify(first)}; expected update, init, check or upgrade`);
+    throw new BmError('usage', `unknown verb ${JSON.stringify(first)}; expected update, init, check, upgrade, open, next or verdict`);
   }
 
   const options = defaultOptions(first, { frameworkRepo: defaultFramework() });
@@ -392,9 +397,20 @@ async function runUpgradeVerb(options: Options): Promise<number> {
   }
 }
 
+async function runGateVerb(verb: GateVerb, args: string[]): Promise<number> {
+  try {
+    return await runGate(verb, args, sink);
+  } catch (error) {
+    // A refusal is an answer, and the usage would bury it.
+    if (error instanceof BmError && error.kind === 'usage') throw error;
+    return exitCodeFor(reportError(error));
+  }
+}
+
 export async function main(argv: string[]): Promise<number> {
   let options: Options;
   try {
+    if (isGateVerb(argv[0])) return await runGateVerb(argv[0], argv.slice(1));
     options = parseArgs(argv);
   } catch (error) {
     if (error instanceof BmError) {
