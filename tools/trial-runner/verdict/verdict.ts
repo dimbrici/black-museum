@@ -6,7 +6,7 @@
 //   pass/fail   otherwise, the check's reward
 //
 // Shape: parse the two files once at the boundary into TrialEvidence, then decide() is pure.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type Verdict = "pass" | "fail" | "not-run" | "not-graded";
@@ -48,6 +48,22 @@ export function decide({ agent, check, exception }: TrialEvidence): VerdictRecor
 
 export function judgeTrial(trialDir: string): VerdictRecord {
   return decide(readTrial(trialDir));
+}
+
+/** Judges every trial directory (one with a result.json) in a Harbor job directory. */
+export function countVerdicts(
+  jobDir: string,
+  onTrial?: (trial: string, record: VerdictRecord) => void,
+): Record<Verdict, number> {
+  const counts: Record<Verdict, number> = { pass: 0, fail: 0, "not-run": 0, "not-graded": 0 };
+  for (const entry of readdirSync(jobDir, { withFileTypes: true })) {
+    const trialDir = join(jobDir, entry.name);
+    if (!entry.isDirectory() || !existsSync(join(trialDir, "result.json"))) continue;
+    const record = judgeTrial(trialDir);
+    counts[record.verdict]++;
+    onTrial?.(entry.name, record);
+  }
+  return counts;
 }
 
 // ---- boundary: raw files -> TrialEvidence ----

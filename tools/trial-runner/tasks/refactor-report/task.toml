@@ -1,0 +1,32 @@
+schema_version = "1.4"
+# The only files the verifier receives from the agent's container. List each one.
+artifacts = ["/app/report.py"]
+
+[metadata]
+
+[verifier]
+timeout_sec = 120.0
+environment_mode = "separate"
+collect = []
+
+[verifier.env]
+
+# Grading is offline: grading deps are baked into tests/Dockerfile.
+[verifier.environment]
+network_mode = "no-network"
+
+# The agent may reach only the credential proxy (sidecars/compose-*.yaml).
+[agent]
+timeout_sec = 600.0
+network_mode = "allowlist"
+allowed_hosts = ["llmproxy"]
+
+[environment]
+network_mode = "public"
+build_timeout_sec = 600.0
+os = "linux"
+mcp_servers = []
+
+[environment.env]
+
+[solution.env]

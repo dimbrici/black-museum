@@ -1,0 +1,1 @@
+/app/report.py: summarize_sales() and summarize_returns() are near-copies, so every fix has to be made twice. Move the shared logic into one helper function that both call, and leave neither function with a loop of its own. Do not change what either function returns for any input. Run the tests with `cd /app && python3 -m unittest`.
