@@ -28,8 +28,9 @@ stdout and exit code must be identical on base and head. Unknown keys inside it 
 Unknown top-level keys are an error.
 
 owns(owned_paths, relpath): an entry ending in "/" is a directory prefix; an
-entry with "**" matches across directories; otherwise a glob on the whole path
-where "*" and "?" never cross "/".
+entry with "*" or "?" is a glob on the whole path where wildcards never cross
+"/" (except "**", which matches across directories); any other entry names a
+file or a folder, matching the path itself and everything under entry/.
 
 request_path(repo, id), request(repo, id): the human's own messages, a JSON list in
 .planning/ledger/<ID>.request.json that orch_open or orch_run saved; [] without that file.
@@ -317,7 +318,10 @@ def owns(owned_paths, relpath):
         if entry.endswith("/"):
             if relpath.startswith(entry):
                 return True
-        elif _glob_regex(entry).match(relpath):
+        elif "*" in entry or "?" in entry:
+            if _glob_regex(entry).match(relpath):
+                return True
+        elif relpath == entry or relpath.startswith(entry + "/"):
             return True
     return False
 

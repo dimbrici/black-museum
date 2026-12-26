@@ -208,6 +208,12 @@ class TestOwns:
         assert package_file.owns(["src/a.py"], "src/a.py")
         assert not package_file.owns(["src/a.py"], "src/b.py")
 
+    def test_literal_names_a_file_or_a_folder(self):
+        assert package_file.owns(["agent_tests"], "agent_tests")
+        assert package_file.owns(["agent_tests"], "agent_tests/a.py")
+        assert package_file.owns(["agent_tests"], "agent_tests/deep/b.py")
+        assert not package_file.owns(["agent_tests"], "agent_tests_old/a.py")
+        assert not package_file.owns(["agent_tests"], "x/agent_tests/a.py")
 
     def test_dir_prefix(self):
         assert package_file.owns(["src/"], "src/x/y.py")

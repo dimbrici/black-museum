@@ -1205,7 +1205,7 @@ export default function (pi: ExtensionAPI) {
     promptGuidelines: [
       "Open every piece of work with orch_open, also work you will do yourself, then call orch_run with the id it returns.",
       "A contract row says one thing that will be true when the work is done, and what will show it.",
-      "Give orch_open regression_test only for a bug fix: a command that fails on the code as it is now and passes once it is fixed.",
+      "Give orch_open regression_test only for a bug fix: a command that fails on the code as it is now and passes once it is fixed. Inline python or node code that passes on base is refused; other passing commands are noted.",
     ],
     parameters: Type.Object({
       objective: Type.Optional(Type.String({ description: "What the work is for, in one sentence" })),
@@ -1232,7 +1232,7 @@ export default function (pi: ExtensionAPI) {
             id: Type.Optional(Type.String({ description: "Leave out: C1, C2, ... are filled in" })),
             claim: Type.String({ description: "What will be true when the work is done" }),
             evidence: Type.String({ description: "What will show it: a test, a command or an output" }),
-            regression_test: Type.Optional(Type.String({ description: "Bug fix only: a command that fails before the fix and passes after it" })),
+            regression_test: Type.Optional(Type.String({ description: "Bug fix only: a command that fails before the fix and passes after it; inline python or node code that passes on base is refused" })),
           }),
         ),
       ),

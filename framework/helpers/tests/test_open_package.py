@@ -348,3 +348,41 @@ def test_a_check_that_asks_git_is_refused_before_the_package_is_written(repo, ch
     assert check in str(refused.value)
     assert "without .git" in str(refused.value)
     assert not os.path.exists(os.path.join(repo, ".planning", "ledger", "T1.package.yaml"))
+
+
+def _with_regression(cmd, **extra):
+    row = {**REQUEST["contract"][0], "regression_test": cmd}
+    return {**REQUEST, "contract": [row], **extra}
+
+
+def test_contract_regression_test_passing_inline_refuses(repo):
+    cmd = 'python3 -c "x = 1; assert x == 1"'
+    with pytest.raises(open_package.Refuse) as err:
+        open_package.open_package(repo, _with_regression(cmd))
+    text = str(err.value)
+    assert "C1" in text and cmd in text and "main" in text
+    assert not os.path.exists(os.path.join(repo, ".planning", "ledger", "T1.package.yaml"))
+
+
+def test_contract_regression_test_passing_pytest_opens_with_note(repo):
+    cmd = "python3 -m pytest --version"
+    got = open_package.open_package(repo, _with_regression(cmd))
+    assert any("C1" in note and "passes on base" in note and "must fail" in note for note in got["notes"])
+
+
+def test_contract_regression_test_failing_opens_with_no_note(repo):
+    cmd = 'python3 -c "assert False"'
+    got = open_package.open_package(repo, _with_regression(cmd))
+    assert not any("passes on base" in note for note in got["notes"])
+
+
+def test_replaces_also_runs_contract_regression_test(repo):
+    open_package.open_package(repo, _with_regression("true"))
+    got = open_package.open_package(repo, {"replaces": "T1", "objective": "make it better"})
+    assert any("C1" in note and "passes on base" in note for note in got["notes"])
+
+
+def test_contract_regression_test_with_operator_outside_quotes_is_noted(repo):
+    cmd = 'python3 -c "assert 1 == 1" && true'
+    got = open_package.open_package(repo, _with_regression(cmd))
+    assert any("passes on base" in note for note in got["notes"])

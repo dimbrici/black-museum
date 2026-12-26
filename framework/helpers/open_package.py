@@ -40,6 +40,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 import tempfile
@@ -212,6 +213,48 @@ def failure(tree, cmd):
     return f"`{cmd}` {check_baseline.exit_text(code)}{said}", no_git or code in CANNOT_RUN
 
 
+SHELL_OPERATORS = set(";&|<>()\n")
+
+
+def inline_code_without_test(cmd):
+    """True for python -c, python3 -c or node -e with no "test" and no shell operator outside quotes."""
+    if "test" in cmd.lower():
+        return False
+    quote = None
+    i = 0
+    while i < len(cmd):
+        ch = cmd[i]
+        if quote:
+            if ch == "\\" and quote == '"' and i + 1 < len(cmd):
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            i += 1
+            continue
+        if ch == "\\":
+            i += 2
+            continue
+        if ch in SHELL_OPERATORS or ch == "`":
+            return False
+        i += 1
+    if quote:
+        return False
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        return False
+    if len(words) < 3:
+        return False
+    if words[0] in ("python", "python3") and words[1] == "-c":
+        return True
+    return words[0] == "node" and words[1] == "-e"
+
+
 def try_on_base(repo, pkg):
     """Notes about checks that fail today. Refuse names every command that can never work."""
     tree = tempfile.mkdtemp(prefix="open-package-")
@@ -226,6 +269,23 @@ def try_on_base(repo, pkg):
                 problems.append(f"checks: on {pkg['base']}, {why}")
             elif why:
                 notes.append(f"fails on {pkg['base']} today: {cmd}")
+        for row in pkg.get("contract", []):
+            cmd = row.get("regression_test")
+            if not cmd:
+                continue
+            why, _ = failure(tree, cmd)
+            if why:
+                continue
+            row_id = row.get("id") or row.get("claim")
+            if inline_code_without_test(cmd):
+                problems.append(
+                    f"contract {row_id}: regression_test passes on base {pkg['base']} today: {cmd}"
+                )
+            else:
+                notes.append(
+                    f"contract {row_id}: regression_test passes on base {pkg['base']} today, "
+                    f"and must fail there once the branch's tests are added: {cmd}"
+                )
         for cmd in refactor.get("golden", []) if refactor else []:
             why, _ = failure(tree, cmd)
             if why:

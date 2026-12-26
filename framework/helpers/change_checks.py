@@ -422,10 +422,13 @@ def _overlap(path, own):
     if own.startswith(_folders([path])) or package_file.owns([path], own):
         return True
     fixed = re.split(r"[*?]", own)[0]  # what every file under `own` starts with
-    if fixed == own and not own.endswith("/"):
-        return False
     start = re.split(r"[*?]", path)[0]
     start = start if start != path else _folders([path])[0]
+    if fixed == own and not own.endswith("/"):
+        # A literal entry names a file or a folder: a path overlaps it when it is inside it.
+        if start.startswith(fixed + "/"):
+            return True
+        return "**" in path and (fixed + "/").startswith(start)
     return start.startswith(fixed) or fixed.startswith(start)
 
 
