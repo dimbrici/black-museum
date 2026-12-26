@@ -154,7 +154,7 @@ The framework enforces five inward-only rings (`portable < harness < roles < hel
 The routing [assignment file](../framework/roles/models.yaml) selects replaceable model-service data, not role authority or risk policy.
 The [shared model lookup](../framework/helpers/routing_lookup.py) and [skill resolver](../framework/helpers/resolve_skills.py) supply model assignments and role-bound `--skill` paths to `orch_run` and `orch_dispatch`.
 The [dispatch extension](../pi-extensions/orch-dispatch.ts) checks service availability, validates `<task>_<role>` and `<task> - <description>` names, passes explicit `--model` and `--skill` flags, and reads the actual session model back.
-Invalid or unavailable assignments stop dispatch rather than silently selecting a fallback.
+Invalid or unavailable assignments stop dispatch rather than silently selecting a fallback. The one exception is the reviewer's optional `reviewer_backup` assignment: when the reviewer model is not ready and the backup is assigned and ready, dispatch runs the reviewer on the backup, names it in its reply, and stops when neither is ready.
 For HIGH-risk work, dispatch refuses a reviewer whose route has the Executor's model family (`family` in `models.yaml`), and it records the tree before every review so a later check can prove the reviewer changed nothing.
 
 `orch_run` starts a package's workers and `orch_dispatch` the others (passing `--orch-result` and `--orch-kind` so the worker gets `orch_report`) and each arms a watch-only relay; `orch_status` reads live state, session model, the worker's result outcome, and the last turn it ended.

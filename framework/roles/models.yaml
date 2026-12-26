@@ -20,6 +20,14 @@ reviewer:
   model: deepseek-v4.1-flash
   thinking: high
   family: deepseek
+# Optional backup for the reviewer only (commented-out example; uncomment and set real
+# values to use it). If the reviewer model is not ready and this role is assigned and
+# ready, orch_run starts the reviewer on it and says so in its reply.
+# reviewer_backup:
+#   provider: opencode-go
+#   model: deepseek-v4.1-flash
+#   thinking: high
+#   family: deepseek
 architect:
   provider: opencode-go
   model: glm-5.3-flash

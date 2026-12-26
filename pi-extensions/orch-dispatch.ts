@@ -264,6 +264,25 @@ async function routeFor(
 }
 
 /**
+ * The route for a role only when models.yaml assigns it; undefined when the role is
+ * absent. A role that is listed but half-written still throws, as routeFor does.
+ */
+async function routeIfAssigned(
+  pi: ExtensionAPI,
+  cwd: string,
+  role: string,
+): Promise<{ provider: string; model: string; thinking?: string } | undefined> {
+  const routing = join(cwd, ROUTING_RELATIVE);
+  const lookup = join(cwd, LOOKUP_RELATIVE);
+  if (!existsSync(routing)) throw new Error(`routing file not found: ${routing}`);
+  if (!existsSync(lookup)) throw new Error(`routing lookup not found: ${lookup}`);
+  const result = await sh(pi, "python3", [lookup, routing, "--roles"]);
+  if (result.code !== 0) throw new Error((result.stderr || result.stdout).trim() || "could not list assigned roles");
+  if (!result.stdout.split(/\s+/).includes(role)) return undefined;
+  return routeFor(pi, cwd, role);
+}
+
+/**
  * Resolve the SKILL.md paths bound in the role's card, or throw. No silent omission.
  */
 async function skillsFor(pi: ExtensionAPI, cwd: string, role: string): Promise<string[]> {
@@ -373,13 +392,14 @@ async function prepareBrief(pi: ExtensionAPI, ctx: ExtensionContext, params: any
  * `invalid_state` once `--model` forces a runtime) even when it works. Live case:
  * `commandcode` ships as an extension, answers not_ready, and runs this session.
  * So when the verdict is not `ready`, ask the runtime once with a one-token call
- * against the role's own model, and accept only real output. A provider that
- * cannot answer stays refused: no substitution either way.
+ * against the role's own model, and accept only real output. A model that cannot
+ * answer stays refused; chooseReadyRoute may then use the reviewer's assigned
+ * backup, never an arbitrary route.
  */
-async function assertProviderReady(pi: ExtensionAPI, provider: string, model: string): Promise<void> {
+async function providerProblem(pi: ExtensionAPI, provider: string, model: string): Promise<string | undefined> {
   const result = await sh(pi, "pi", ["auth", "check", "--provider", provider]);
   const verdict = (result.stdout.trim().split("\n").pop() ?? "").trim();
-  if (verdict === "ready") return;
+  if (verdict === "ready") return undefined;
 
   const probe = await sh(
     pi,
@@ -405,14 +425,57 @@ async function assertProviderReady(pi: ExtensionAPI, provider: string, model: st
   );
   const probeOut = probe.stdout.trim();
   const probeErr = probe.stderr.trim();
-  if (probe.code === 0 && probeOut.includes("PROBE_OK")) return;
+  if (probe.code === 0 && probeOut.includes("PROBE_OK")) return undefined;
 
-  throw new Error(
+  return (
     `provider '${provider}' is not ready (pi auth check said: '${verdict || result.stderr.trim()}'; ` +
-      `model probe on '${provider}/${model}' exited ${probe.code}: ` +
-      `'${(probeErr || probeOut).slice(0, 200) || "(no output)"}'). ` +
-      "No substitution is made -- fix the route or pick another assigned role.",
+    `model probe on '${provider}/${model}' exited ${probe.code}: ` +
+    `'${(probeErr || probeOut).slice(0, 200) || "(no output)"}')`
   );
+}
+
+/**
+ * Pick the route that really runs. The reviewer may have an assigned
+ * reviewer_backup in models.yaml: when the primary is not ready and the backup
+ * is ready, run the backup and say so in its own line. When neither is ready,
+ * refuse naming both models and their reasons. Other roles have no backup.
+ */
+async function chooseReadyRoute(
+  pi: ExtensionAPI,
+  cwd: string,
+  role: string,
+  primary: { provider: string; model: string; thinking?: string },
+): Promise<{
+  route: { provider: string; model: string; thinking?: string };
+  reviewRole: string;
+  backupNote?: string;
+}> {
+  const problem = await providerProblem(pi, primary.provider, primary.model);
+  if (!problem) return { route: primary, reviewRole: role };
+
+  const refusal = `${problem}. No substitution is made -- fix the route or pick another assigned role.`;
+  if (role !== "reviewer") throw new Error(refusal);
+
+  const backup = await routeIfAssigned(pi, cwd, "reviewer_backup");
+  if (!backup) throw new Error(refusal);
+
+  const backupProblem = await providerProblem(pi, backup.provider, backup.model);
+  if (backupProblem) {
+    throw new Error(
+      `refused: neither the reviewer model '${primary.provider}/${primary.model}' nor its backup ` +
+        `'${backup.provider}/${backup.model}' is ready. Primary: ${problem}. Backup: ${backupProblem}. ` +
+        "No worker was started; fix the route or pick another assigned role.",
+    );
+  }
+
+  const reason = problem.replace(/\s+/g, " ").trim();
+  return {
+    route: backup,
+    reviewRole: "reviewer_backup",
+    backupNote:
+      `note: reviewer model ${primary.provider}/${primary.model} was not ready (${reason}); ` +
+      `using reviewer_backup ${backup.provider}/${backup.model}`,
+  };
 }
 
 /** Index the generated relay scripts by the agent they watch, for the repo at `cwd`. */
@@ -593,10 +656,15 @@ async function prepareWorktree(pi: ExtensionAPI, ctx: ExtensionContext, params: 
  * A review is tied to a package: its risk decides the family rule, and the tree is
  * recorded now so orch_run can prove the reviewer changed nothing.
  */
-async function prepareReview(pi: ExtensionAPI, ctx: ExtensionContext, params: LaunchParams): Promise<void> {
+async function prepareReview(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  params: LaunchParams,
+  reviewRole: string,
+): Promise<void> {
   const cwd = ctx.cwd;
   const pkg = params.package!.trim();
-  const family = await runHelper(pi, ctx, FAMILY_CHECK_RELATIVE, [pkg], undefined, [join(cwd, ROUTING_RELATIVE)]);
+  const family = await runHelper(pi, ctx, FAMILY_CHECK_RELATIVE, [pkg, reviewRole], undefined, [join(cwd, ROUTING_RELATIVE)]);
   if (family.code !== 0) throw new Error(`refused: ${(family.stderr || family.stdout).trim()}`);
   mkdirSync(relayDir(cwd), { recursive: true });
   const taken = await runHelper(pi, ctx, REVIEW_SNAPSHOT_RELATIVE, [pkg, "take", snapshotPath(cwd, params.relayTask)]);
@@ -758,13 +826,13 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
   checkNames(cwd, params);
   const plan = briefPlan(params);
   if ("error" in plan) throw new Error(plan.error);
-  const route = await routeFor(pi, cwd, params.role);
+  const primaryRoute = await routeFor(pi, cwd, params.role);
   const workerCwd = await prepareWorktree(pi, ctx, params);
   const reportPath = absolute(cwd, params.reportPath);
   const resultPath = resultPathFor(reportPath);
   const { briefPath, brief, briefBytes, skills, deliveryRoute } = await prepareBrief(pi, ctx, params, plan, reportPath);
-  await assertProviderReady(pi, route.provider, route.model);
-  if (params.role === "reviewer") await prepareReview(pi, ctx, params);
+  const { route, reviewRole, backupNote } = await chooseReadyRoute(pi, cwd, params.role, primaryRoute);
+  if (params.role === "reviewer") await prepareReview(pi, ctx, params, reviewRole);
   await refuseTaken(pi, cwd, params);
   const { pane, tab } = await openPane(pi, cwd, params, workerCwd);
 
@@ -790,6 +858,7 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
   const lines = [
     `dispatched ${params.agent} role=${params.role} model=${route.provider}/${route.model} (${modelOk}) ` +
       `${deliveryRoute ? `route=${deliveryRoute} ` : ""}pane=${pane}${tab ? ` tab=${tab}` : ""} state=${state}`,
+    ...(backupNote ? [backupNote] : []),
     `brief ${briefPath} (${briefBytes} bytes); relay ${scriptPath}; it settles when the worker's result ${resultPath} says it is finished, else the relay reports turn_ended`,
     ...launchWarnings(submitted, ready, modelOk),
   ];
