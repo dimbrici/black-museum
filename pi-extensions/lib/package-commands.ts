@@ -60,11 +60,12 @@ export function continuePackage(request: RunRequest, { caller, helper, see, star
 
 /**
  * A review is tied to a package: its risk decides the family rule, and the tree is
- * recorded now so the engine can prove the reviewer changed nothing.
+ * recorded now so the engine can prove the reviewer changed nothing. `role` is the reviewer's
+ * route in models.yaml, and `instead` says why it is not the usual one.
  */
-export async function prepareReview(cwd: string, id: string, task: string, helper: Helper): Promise<void> {
-  const family = await helper("check_family.py", [id], undefined, [join(cwd, ".planning/orch/roles/models.yaml")]);
-  if (family.code !== 0) throw new Error(`refused: ${(family.stderr || family.stdout).trim()}`);
+export async function prepareReview(cwd: string, id: string, task: string, helper: Helper, { role = "reviewer", instead = "" } = {}): Promise<void> {
+  const family = await helper("check_family.py", [id, role], undefined, [join(cwd, ".planning/orch/roles/models.yaml")]);
+  if (family.code !== 0) throw new Error(`refused: ${(family.stderr || family.stdout).trim()}${instead}`);
   mkdirSync(relayDir(cwd), { recursive: true });
   const taken = await helper("review_snapshot.py", [id, "take", snapshotPath(cwd, task)]);
   if (taken.code !== 0) throw new Error(`refused: could not record the tree before review: ${(taken.stderr || taken.stdout).trim()}`);
