@@ -25,9 +25,9 @@ reviewer:
 # ready, orch_run starts the reviewer on it and says so in its reply.
 # reviewer_backup:
 #   provider: opencode-go
-#   model: deepseek-v4.1-flash
+#   model: glm-5.3-flash
 #   thinking: high
-#   family: deepseek
+#   family: glm
 architect:
   provider: opencode-go
   model: glm-5.3-flash

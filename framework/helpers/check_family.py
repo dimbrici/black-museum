@@ -5,9 +5,9 @@
 
 A HIGH-risk package, or one that a check raised to the high-risk route, needs a
 reviewer from a different model family than the executor. Each of the `implementation` and `reviewer` routes in models.yaml
-carries a `family` string. The optional fourth argument names the reviewer role
-to judge, default `reviewer`; orch_run passes `reviewer_backup` when the backup runs.
-Other risks may share a family.
+carries a `family` string. Other risks may share a family.
+The optional fourth argument names the reviewer role to judge, default `reviewer`;
+orch_run passes `reviewer_backup` when the backup runs.
 
 Exit 0 ok, 3 refused, 2 usage or package error.
 """
@@ -38,9 +38,6 @@ def main(argv):
         return 2
     models, repo, pkg_id = argv[0], os.path.abspath(argv[1]), argv[2]
     reviewer_role = argv[3].strip() if len(argv) == 4 else "reviewer"
-    if not reviewer_role:
-        sys.stderr.write(USAGE + "\n")
-        return 2
     try:
         pkg = package_file.load(package_file.find(repo, pkg_id))
     except package_file.PackageError as exc:

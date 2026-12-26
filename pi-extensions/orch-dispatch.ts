@@ -235,6 +235,8 @@ function modelFromSession(file: string | undefined): string | undefined {
   }
 }
 
+type ModelRoute = { provider: string; model: string; thinking?: string };
+
 /**
  * provider+model+thinking for a role, or a thrown error. No default, no fallback.
  *
@@ -246,7 +248,7 @@ async function routeFor(
   pi: ExtensionAPI,
   cwd: string,
   role: string,
-): Promise<{ provider: string; model: string; thinking?: string }> {
+): Promise<ModelRoute> {
   const routing = join(cwd, ROUTING_RELATIVE);
   const lookup = join(cwd, LOOKUP_RELATIVE);
   if (!existsSync(routing)) throw new Error(`routing file not found: ${routing}`);
@@ -271,11 +273,9 @@ async function routeIfAssigned(
   pi: ExtensionAPI,
   cwd: string,
   role: string,
-): Promise<{ provider: string; model: string; thinking?: string } | undefined> {
+): Promise<ModelRoute | undefined> {
   const routing = join(cwd, ROUTING_RELATIVE);
   const lookup = join(cwd, LOOKUP_RELATIVE);
-  if (!existsSync(routing)) throw new Error(`routing file not found: ${routing}`);
-  if (!existsSync(lookup)) throw new Error(`routing lookup not found: ${lookup}`);
   const result = await sh(pi, "python3", [lookup, routing, "--roles"]);
   if (result.code !== 0) throw new Error((result.stderr || result.stdout).trim() || "could not list assigned roles");
   if (!result.stdout.split(/\s+/).includes(role)) return undefined;
@@ -444,19 +444,30 @@ async function chooseReadyRoute(
   pi: ExtensionAPI,
   cwd: string,
   role: string,
-  primary: { provider: string; model: string; thinking?: string },
+  primary: ModelRoute,
 ): Promise<{
-  route: { provider: string; model: string; thinking?: string };
+  route: ModelRoute;
   reviewRole: string;
   backupNote?: string;
+  refusedPrimary?: { route: ModelRoute; reason: string };
 }> {
   const problem = await providerProblem(pi, primary.provider, primary.model);
   if (!problem) return { route: primary, reviewRole: role };
 
+  const reason = problem.replace(/\s+/g, " ").trim();
   const refusal = `${problem}. No substitution is made -- fix the route or pick another assigned role.`;
   if (role !== "reviewer") throw new Error(refusal);
 
-  const backup = await routeIfAssigned(pi, cwd, "reviewer_backup");
+  let backup: ModelRoute | undefined;
+  try {
+    backup = await routeIfAssigned(pi, cwd, "reviewer_backup");
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `refused: reviewer model '${primary.provider}/${primary.model}' was not ready (${reason}); ` +
+        `reviewer_backup cannot be used: ${detail}. No worker was started; fix reviewer_backup in models.yaml.`,
+    );
+  }
   if (!backup) throw new Error(refusal);
 
   const backupProblem = await providerProblem(pi, backup.provider, backup.model);
@@ -468,10 +479,10 @@ async function chooseReadyRoute(
     );
   }
 
-  const reason = problem.replace(/\s+/g, " ").trim();
   return {
     route: backup,
     reviewRole: "reviewer_backup",
+    refusedPrimary: { route: primary, reason },
     backupNote:
       `note: reviewer model ${primary.provider}/${primary.model} was not ready (${reason}); ` +
       `using reviewer_backup ${backup.provider}/${backup.model}`,
@@ -661,11 +672,17 @@ async function prepareReview(
   ctx: ExtensionContext,
   params: LaunchParams,
   reviewRole: string,
+  refusedPrimary?: { route: ModelRoute; reason: string },
 ): Promise<void> {
   const cwd = ctx.cwd;
   const pkg = params.package!.trim();
   const family = await runHelper(pi, ctx, FAMILY_CHECK_RELATIVE, [pkg, reviewRole], undefined, [join(cwd, ROUTING_RELATIVE)]);
-  if (family.code !== 0) throw new Error(`refused: ${(family.stderr || family.stdout).trim()}`);
+  if (family.code !== 0) {
+    const why = refusedPrimary
+      ? `; the reviewer model '${refusedPrimary.route.provider}/${refusedPrimary.route.model}' was refused (${refusedPrimary.reason})`
+      : "";
+    throw new Error(`refused: ${(family.stderr || family.stdout).trim()}${why}`);
+  }
   mkdirSync(relayDir(cwd), { recursive: true });
   const taken = await runHelper(pi, ctx, REVIEW_SNAPSHOT_RELATIVE, [pkg, "take", snapshotPath(cwd, params.relayTask)]);
   if (taken.code !== 0) throw new Error(`refused: could not record the tree before review: ${(taken.stderr || taken.stdout).trim()}`);
@@ -831,8 +848,8 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
   const reportPath = absolute(cwd, params.reportPath);
   const resultPath = resultPathFor(reportPath);
   const { briefPath, brief, briefBytes, skills, deliveryRoute } = await prepareBrief(pi, ctx, params, plan, reportPath);
-  const { route, reviewRole, backupNote } = await chooseReadyRoute(pi, cwd, params.role, primaryRoute);
-  if (params.role === "reviewer") await prepareReview(pi, ctx, params, reviewRole);
+  const { route, reviewRole, backupNote, refusedPrimary } = await chooseReadyRoute(pi, cwd, params.role, primaryRoute);
+  if (params.role === "reviewer") await prepareReview(pi, ctx, params, reviewRole, refusedPrimary);
   await refuseTaken(pi, cwd, params);
   const { pane, tab } = await openPane(pi, cwd, params, workerCwd);
 

@@ -185,8 +185,7 @@ const modelsFile = () => join(repo, ".planning", "orch", "roles", "models.yaml")
 const modelsWith = (extra) => readFileSync(modelsFile(), "utf8") + extra;
 const backItUp = "reviewer_backup:\n  provider: fake\n  model: backup\n  thinking: high\n  family: c\n";
 
-/** A package whose implementation is reported ready, so the next orch_run call starts the reviewer. */
-async function packageReadyForReview(id) {
+function putPackage(id, risk = "MEDIUM") {
   const branch = `pkg/${id}`;
   const src = `src/${id.toLowerCase()}.py`;
   const reportPath = join(root, "home", `${id}.md`);
@@ -199,12 +198,18 @@ async function packageReadyForReview(id) {
   put(
     `.planning/ledger/${id}.package.yaml`,
     [
-      `id: ${id}`, `objective: do ${id}`, "risk: MEDIUM", "base: main", `branch: ${branch}`, `owned_paths: [${src}]`,
+      `id: ${id}`, `objective: do ${id}`, `risk: ${risk}`, "base: main", `branch: ${branch}`, `owned_paths: [${src}]`,
       'specs: [".planning/specs/s.md#Feature A"]', "contract:", '  - {id: C1, claim: "a works", evidence: "true"}',
       'checks: ["true"]',
       `report: ${reportPath}`, "",
     ].join("\n"),
   );
+  return { src, reportPath, head };
+}
+
+/** A package whose implementation is reported ready, so the next orch_run call starts the reviewer. */
+async function packageReadyForReview(id) {
+  const { src, reportPath, head } = putPackage(id);
   const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed(`do ${id}`) }];
   const call = async () => {
     const result = await tool.execute("id", { id }, ...ctx);
@@ -270,6 +275,60 @@ test("when the backup is not ready either, nothing starts and the error names bo
     assert.equal(tabsCreated, tabs);
     assert.equal(readFileSync(fake("last-start"), "utf8"), lastStart);
     assert.equal(existsSync(agentFile("t53_review")), false);
+  } finally {
+    writeFileSync(modelsFile(), original);
+    trouble = {};
+  }
+});
+
+test("when the reviewer is not ready and reviewer_backup is half-written, the error names the primary model and its refusal", async (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  const original = readFileSync(modelsFile(), "utf8");
+  const call = await packageReadyForReview("T55");
+  try {
+    writeFileSync(modelsFile(), modelsWith("reviewer_backup:\n  provider: fake\n  family: c\n"));
+    trouble = { refuseModels: ["fake/judge"] };
+    const tabs = tabsCreated;
+    const lastStart = readFileSync(fake("last-start"), "utf8");
+    await assert.rejects(call(), (err) => {
+      assert.match(err.message, /fake\/judge/);
+      assert.match(err.message, /400 insufficient credits/);
+      assert.match(err.message, /reviewer_backup/);
+      assert.match(err.message, /no model/);
+      return true;
+    });
+    assert.equal(tabsCreated, tabs);
+    assert.equal(readFileSync(fake("last-start"), "utf8"), lastStart);
+    assert.equal(existsSync(agentFile("t55_review")), false);
+  } finally {
+    writeFileSync(modelsFile(), original);
+    trouble = {};
+  }
+});
+
+test("a HIGH-risk backup of the executor's family is refused with the primary's reason, and nothing starts", async (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  const original = readFileSync(modelsFile(), "utf8");
+  const id = "T56";
+  putPackage(id, "HIGH");
+  const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed(`do ${id}`) }];
+  try {
+    writeFileSync(
+      modelsFile(),
+      modelsWith("reviewer_backup:\n  provider: fake\n  model: backup\n  thinking: high\n  family: a\n"),
+    );
+    trouble = { refuseModels: ["fake/judge"] };
+    const tabs = tabsCreated;
+    const lastStart = readFileSync(fake("last-start"), "utf8");
+    await assert.rejects(tool.execute("id", { id }, ...ctx), (err) => {
+      assert.match(err.message, /reviewer_backup family a equals the executor family a/);
+      assert.match(err.message, /fake\/judge/);
+      assert.match(err.message, /400 insufficient credits/);
+      return true;
+    });
+    assert.equal(tabsCreated, tabs);
+    assert.equal(readFileSync(fake("last-start"), "utf8"), lastStart);
+    assert.equal(existsSync(agentFile("t56_readback")), false);
   } finally {
     writeFileSync(modelsFile(), original);
     trouble = {};
