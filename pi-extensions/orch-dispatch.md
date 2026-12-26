@@ -462,7 +462,7 @@ Whether a package was replaced is read from the package files (`replaces`), so t
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `id` | — | Package id; reads `.planning/ledger/<id>.package.yaml`, which `orch_open` or a Planner wrote. |
-| `mergeApproval` | none | The human's own words that approve this merge. They are recorded in the ledger at once, so they can be given early. |
+| `mergeApproval` | none | The human's own words that approve this merge. They are recorded in the ledger. Given early, they cover whatever the package becomes; given for an accepted package, they cover that commit only. When its code changes after that, only words passed once the new code is accepted count. |
 | `message` | none | For the package's worker that asked something or stopped: the answer or instruction. |
 | `self` | none | `true`: the Orchestrator does this low-risk work itself. `false`: hand work it started to a worker. |
 | `shown` | none | Hands in the Orchestrator's own work: how each contract id and spec reference was shown, and an open `doubt`. |
