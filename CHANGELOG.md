@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.5.0](https://github.com/dimbrici/black-museum/compare/v0.4.0...v0.5.0) (2026-12-26)
+
+
+### Features
+
+* **evals:** keep the design judge questions in the project ([#150](https://github.com/dimbrici/black-museum/issues/150)) ([7eea9be](https://github.com/dimbrici/black-museum/commit/7eea9bee9701b053e27575099d5a8a4c43037296))
+* **orch-wait:** let code check the workers during a long wait ([#144](https://github.com/dimbrici/black-museum/issues/144)) ([f9167a1](https://github.com/dimbrici/black-museum/commit/f9167a148a297022353d7f40f88b6a844e25e96d))
+* **orchestrator:** use a backup model when the reviewer's is refused ([#152](https://github.com/dimbrici/black-museum/issues/152)) ([9c4642d](https://github.com/dimbrici/black-museum/commit/9c4642d52a0c6a9cbc0c8a595a00d4344fa69b43))
+
+
+### Bug Fixes
+
+* **bm:** pin pi-meter v0.5.1 ([#155](https://github.com/dimbrici/black-museum/issues/155)) ([598a53c](https://github.com/dimbrici/black-museum/commit/598a53c189eb3aecda1e536ccd70d3811e569714))
+* **checks:** count support files of a test folder as tests ([#140](https://github.com/dimbrici/black-museum/issues/140)) ([e46e80b](https://github.com/dimbrici/black-museum/commit/e46e80bba806469ccb2ab5bf90e0bf585866131a))
+* **orch-open:** treat test commands named as golden as checks ([#139](https://github.com/dimbrici/black-museum/issues/139)) ([ac434d3](https://github.com/dimbrici/black-museum/commit/ac434d318cf36c85a8d55555d77a6044be8f067b))
+* **orch-run:** ask again when code changes after the approval ([#147](https://github.com/dimbrici/black-museum/issues/147)) ([b23a511](https://github.com/dimbrici/black-museum/commit/b23a51123fdac89a71b4b813d771dc066c92585b))
+* **orch-run:** finish a failed merge when the worker is gone ([#145](https://github.com/dimbrici/black-museum/issues/145)) ([d033beb](https://github.com/dimbrici/black-museum/commit/d033bebc2d12e8c4a638b7742019c3b05d1a2064))
+* **record-review:** a replacement still has to pass the tests that failed before ([#146](https://github.com/dimbrici/black-museum/issues/146)) ([51b4bbd](https://github.com/dimbrici/black-museum/commit/51b4bbd54fcb85d45b0e205404d0d89922241b6b))
+* **relay:** file events in the inbox the Orchestrator reads ([#143](https://github.com/dimbrici/black-museum/issues/143)) ([63c8402](https://github.com/dimbrici/black-museum/commit/63c840267c9e34fbb338316f2ea27e52d06fecae))
+* **run-command:** hand in only after the worker's own command ended ([#142](https://github.com/dimbrici/black-museum/issues/142)) ([18dc49a](https://github.com/dimbrici/black-museum/commit/18dc49a8c9f32064f5dcdf87d331f65d6445e9e1))
+
 ## [0.4.0](https://github.com/dimbrici/black-museum/compare/v0.3.0...v0.4.0) (2026-12-25)
 
 
