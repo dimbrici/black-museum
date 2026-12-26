@@ -72,10 +72,12 @@ function makeBox() {
     stamp: join(root, "armed.stamp"),
     log: join(root, "relay.log"),
     lib: join(root, "relay-lib.sh"),
-    inbox: join(root, "inbox"),
+    // A space, as in a repository called "my repo".
+    inbox: join(root, "my inbox"),
     session: join(root, "session.jsonl"),
     waitsFile: join(root, "waits.log"),
     finalDir: join(root, "final"),
+    runs: join(root, "runs"),
     armedAt: Date.now() - 1000,
   };
   mkdirSync(box.finalDir);
@@ -214,12 +216,15 @@ function startRelay(box, extraEnv = {}) {
       result: box.result,
       tskId: "T9",
       relayLib: box.lib,
+      inbox: box.inbox,
+      told: join(box.root, "told"),
       stamp: box.stamp,
       log: box.log,
       node: process.execPath,
       sessionTurn: SESSION_TURN,
       armedAt: box.armedAt,
       finalDir: box.finalDir,
+      runsDir: box.runs,
     }),
     "utf8",
   );
@@ -229,12 +234,11 @@ function startRelay(box, extraEnv = {}) {
       ...process.env,
       PATH: `${box.binDir}:${process.env.PATH}`,
       RELAY_POLL_SECONDS: "0.1",
-      ORCH_EVENTS_DIR: box.inbox,
+      // The script names the inbox itself; what the environment says does not count.
+      ORCH_EVENTS_DIR: join(box.root, "another-inbox"),
       // The real lib derives its target from the registry; the stub registry is empty,
-      // so pin the control plane the assertions expect. ORCH_HOME keeps the lib's
-      // source-time defaults (relay dir, inbox) inside this box, not under /tmp/orch.
+      // so pin the control plane the assertions expect.
       ORCH_TARGET: "orchestrator",
-      ORCH_HOME: join(box.root, "orch-home"),
       ...extraEnv,
     },
     stdio: "ignore",
@@ -362,6 +366,7 @@ describe("gone branch", () => {
     await waitFor(() => goneEvents(box.prompts()).length >= 1);
     await new Promise((done) => setTimeout(done, 300));
     assert.equal(goneEvents(box.prompts()).length, 1);
+    assert.ok(existsSync(join(box.root, "told")));
     await box.relayExit;
     assert.match(goneEvents(box.prompts())[0], /STATUS=gone WAIT_GET=unknown .*GONE_READS=3/);
     assert.match(goneEvents(box.prompts())[0], /ORCHESTRATOR_ACTION=inspect-agent/);
@@ -618,9 +623,10 @@ describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
 
   test("orch-dispatch.ts never runs a command without a timeout", () => {
     const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
-    const body = text.slice(text.indexOf("async function sh("), text.indexOf("async function shOk("));
+    const shared = readFileSync(join(import.meta.dirname, "..", "lib", "live-workers.ts"), "utf8");
+    const body = shared.slice(shared.indexOf("async function sh("), shared.indexOf("type AgentLookup"));
     assert.match(body, /timeout \?\? DEFAULT_EXEC_MS/, "sh() must fall back to a default timeout");
-    assert.match(text, /const DEFAULT_EXEC_MS = \d/);
+    assert.match(shared, /const DEFAULT_EXEC_MS = \d/);
     const ready = text.slice(text.indexOf("async function waitReady("), text.indexOf("async function pollTurn("));
     assert.match(ready, /timeoutMs \+ \d/, "waitReady must cap the exec just past herdr's own --timeout");
   });
@@ -640,7 +646,8 @@ describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
     assert.match(text, /freshResult\(/);
     assert.match(text, /lastSavedTurn\(/);
     assert.match(text, /import \{ freshResult, lastSavedTurn \} from "\.\/lib\/session-turn\.mjs";/);
-    assert.match(text, /finalDir: field\("FINAL_DIR"\)/);
+    const shared = readFileSync(join(import.meta.dirname, "..", "lib", "live-workers.ts"), "utf8");
+    assert.match(shared, /finalDir: field\("FINAL_DIR"\)/);
   });
 
   test("no extension parses text for a marker: result rules live once in orch-report.mjs and session-turn.mjs", () => {
@@ -677,9 +684,20 @@ describe("orch_report result is the completion signal", () => {
     const events = box.inboxEvents();
     assert.equal(events.length, 1, JSON.stringify(events));
     assert.equal(events[0].status, "settled");
+    assert.ok(existsSync(join(box.root, "told")), "orch_wait can see that this end was reported");
     assert.equal(events[0].orchestrator_action, "update-tsk-board");
     assert.equal(events[0].artifact_or_report, box.report);
     assert.equal(events[0].extra, `OUTCOME=ready RESULT='${box.result}' SUMMARY='all green'`);
+  });
+
+  test("an end that could not be delivered is not marked as told", async () => {
+    // The inbox is closed, and there is no Orchestrator to prompt.
+    restartRelay(box, { ORCH_TARGET: "" });
+    box.writeResult({ outcome: "ready", summary: "" });
+    box.state({ agent_status: "done" });
+    await box.relayExit;
+    assert.match(relayLog(box), /event NOT delivered/);
+    assert.equal(existsSync(join(box.root, "told")), false);
   });
 
   test("a final message without a result files ONE turn_ended event and keeps watching", async () => {
@@ -714,6 +732,60 @@ describe("orch_report result is the completion signal", () => {
     assert.equal(event.artifact_or_report, join(box.finalDir, `T9-IMPL-turn-${id}.md`));
     assert.equal(event.extra, `STOP=stop OUTCOME=no_report RESULT='${box.result}' EXCERPT='I think it is fine.'`);
     assert.equal(box.relay.exitCode, null);
+  });
+
+  test("a turn that ended to wait for its own command files nothing, however long the command takes", async () => {
+    box.openInbox();
+    const run = join(box.runs, "t9_executor", "r1");
+    mkdirSync(run, { recursive: true });
+    writeFileSync(join(run, "owner.json"), JSON.stringify({ name: "t9_executor", pane_id: "p", session_file: box.session }));
+    writeFileSync(join(run, "pid"), `${process.pid}\n`);
+    writeFileSync(join(run, "relay_pid"), `${process.pid}\n`);
+    writeFileSync(join(run, "log"), "");
+    // Two seconds: the relay counts whole seconds, so one could pass between two reads.
+    restartRelay(box, { IDLE_GRACE_SECONDS: "2" });
+    box.turnEnd("The test suite is running; I end my turn.");
+    box.state({ agent_status: "idle" });
+    await new Promise((done) => setTimeout(done, 4500));
+    assert.deepEqual(box.inboxEvents(), []);
+
+    // The command ends and the worker is knocked: the turn that waited is still not news.
+    writeFileSync(join(run, "exit"), "0\n");
+    writeFileSync(join(run, "knocks.jsonl"), `${JSON.stringify({ key: "DONE", at: Date.now() / 1000, window: 0 })}\n`);
+    await new Promise((done) => setTimeout(done, 400));
+    assert.deepEqual(box.inboxEvents(), []);
+    box.writeResult({ outcome: "ready", summary: "tests pass", by: "settle_hook" });
+    await box.relayExit;
+    assert.deepEqual(box.inboxEvents().map((event) => event.status), ["settled"]);
+  });
+
+  test("a question asked before the knock is not followed by an idle report", async () => {
+    box.openInbox();
+    restartRelay(box, { IDLE_GRACE_SECONDS: "2" });
+    box.turnEnd("Which schema?");
+    box.writeResult({ outcome: "question", reason: "Which schema?", summary: "" });
+    box.state({ agent_status: "idle" });
+    await waitFor(() => box.inboxEvents().length >= 1);
+    // The knock wakes the worker; it looks at its command and stops again.
+    box.state({ agent_status: "working" });
+    await waitFor(() => box.waits().some((line) => line.includes("--until idle")));
+    await new Promise((done) => setTimeout(done, 400));
+    box.state({ agent_status: "idle" });
+    await new Promise((done) => setTimeout(done, 4500));
+    assert.deepEqual(box.inboxEvents().map((event) => event.status), ["question"]);
+  });
+
+  test("a provider error while a command runs is still reported", async () => {
+    box.openInbox();
+    const run = join(box.runs, "t9_executor", "r1");
+    mkdirSync(run, { recursive: true });
+    writeFileSync(join(run, "owner.json"), JSON.stringify({ name: "t9_executor", pane_id: "p", session_file: box.session }));
+    writeFileSync(join(run, "pid"), `${process.pid}\n`);
+    writeFileSync(join(run, "relay_pid"), `${process.pid}\n`);
+    box.turnEnd("", "error");
+    box.state({ agent_status: "idle" });
+    await waitFor(() => box.inboxEvents().length >= 1);
+    assert.match(box.inboxEvents()[0].extra, /^STOP=error/);
   });
 
   test("a turn still calling tools files nothing", async () => {

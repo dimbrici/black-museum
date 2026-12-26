@@ -545,19 +545,188 @@ describe("orch_wait", () => {
     assert.match(result.content[0].text, /human/);
   });
 
-  test("with no event it returns at the time limit and says what to do", async (t) => {
-    const fake = await midTurn(t);
-    if (!fake) return;
-    mock.timers.enable({ apis: ["setInterval", "Date"] });
+  /**
+   * One worker as orch_dispatch leaves it, with herdr's answer about it. `told` is what the relay
+   * leaves behind once it has reported the end. `others` are more workers by name.
+   */
+  function worker(fake, { status = "working", relayRuns = true, result, session = "", herdr, told = false, others = {} } = {}) {
+    process.env.ORCH_HOME = join(box.root, "home");
+    fake.ctx.cwd = box.root;
+    const relay = join(box.root, "home", "relay");
+    mkdirSync(relay, { recursive: true });
+    const resultPath = join(box.root, "T9.md.result.json");
+    if (result) writeFileSync(resultPath, JSON.stringify(result));
+    writeFileSync(join(relay, "T9-watch.sh"), `AGENT='t9_executor'\nTASK='T9'\nRESULT='${resultPath}'\nARMED_AT='1'\nTOLD='${join(relay, "T9.told")}'\n`);
+    if (told) writeFileSync(join(relay, "T9.told"), "");
+    for (const name of Object.keys(others)) writeFileSync(join(relay, `${name}-watch.sh`), `AGENT='${name}'\nTASK='${name}'\nARMED_AT='1'\n`);
+    const now = { status, relayRuns, herdr };
+    fake.pi.exec = async (cmd, args) => {
+      const other = Object.keys(others).find((name) => args.at(-1).includes(name));
+      if (cmd === "pgrep") return other || now.relayRuns ? { code: 0, stdout: "42\n" } : { code: 1, stdout: "" };
+      if (other) return { code: 0, stdout: JSON.stringify({ result: { agent: { agent_status: others[other] } } }) };
+      if (now.herdr) return now.herdr;
+      return { code: 0, stdout: JSON.stringify({ result: { agent: { agent_status: now.status, agent_session: { value: session } } } }) };
+    };
+    return now;
+  }
+
+  /** Waits, lets `minutes` pass, and says what the wait returned; null when it still waits. */
+  async function afterMinutes(fake, minutes) {
+    mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
     try {
-      const waiting = fake.wait();
-      mock.timers.tick(10 * 60_000);
-      const result = await waiting;
-      assert.deepEqual(result.details.events, []);
-      assert.match(result.content[0].text, /orch_status/);
+      let result = null;
+      const abort = new AbortController();
+      const waiting = fake.wait(abort.signal).then((value) => (result = value), () => {});
+      for (let i = 0; i < minutes; i += 1) {
+        mock.timers.tick(60_000);
+        await new Promise((done) => setImmediate(done));
+      }
+      abort.abort();
+      await waiting;
+      return result && result.content[0].text;
     } finally {
       mock.timers.reset();
     }
+  }
+
+  test("while the workers work normally it goes on waiting, however long", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    worker(fake);
+    assert.equal(await afterMinutes(fake, 65), null);
+  });
+
+  for (const [what, how, says] of [
+    ["is idle without a result", { status: "idle" }, /t9_executor is idle and has not reported/],
+    ["is blocked", { status: "blocked" }, /t9_executor is blocked/],
+    ["still waits for an answer", { status: "idle", result: { kind: "implementation", outcome: "question", reason: "Which schema?" } }, /waits for your answer: Which schema\?/],
+    ["stopped without finishing", { status: "idle", result: { kind: "review", outcome: "no_report", reason: "no verdict" } }, /stopped without finishing: no verdict/],
+    ["works but its relay has stopped", { relayRuns: false }, /its relay has stopped/],
+    ["cannot be read", { herdr: { code: 1, stderr: "socket closed" } }, /herdr did not say how it is.*socket closed/],
+    ["left while its relay was gone", { relayRuns: false, herdr: { code: 1, stderr: JSON.stringify({ error: { code: "agent_not_found" } }) } }, /t9_executor is gone, but its relay stopped before it said so/],
+    ["handed in while its relay was gone", { status: "idle", relayRuns: false, result: { kind: "implementation", outcome: "ready" } }, /t9_executor has handed in \(ready\), but its relay stopped before it said so/],
+    ["handed in while its relay was gone and herdr does not answer", { relayRuns: false, herdr: { code: 1, stderr: "socket closed" }, result: { kind: "implementation", outcome: "ready" } }, /t9_executor has handed in \(ready\)/],
+    ["was finished with before herdr stopped answering", { told: true, relayRuns: false, herdr: { code: 1, stderr: "socket closed" } }, /found:\nNo worker is at work/],
+    ["was prompted again after it handed in", { told: true, relayRuns: false, result: { kind: "implementation", outcome: "ready" } }, /t9_executor is working, but its relay has stopped/],
+    ["has left", { told: true, relayRuns: false, herdr: { code: 1, stderr: JSON.stringify({ error: { code: "agent_not_found" } }) } }, /No worker is at work/],
+    ["has handed in", { told: true, relayRuns: false, status: "idle", result: { kind: "implementation", outcome: "ready" } }, /No worker is at work/],
+  ]) {
+    test(`a worker that ${what} ends the wait at the next check, with what was found`, async (t) => {
+      const fake = await midTurn(t);
+      if (!fake) return;
+      worker(fake, how);
+      assert.equal(await afterMinutes(fake, 9), null, "nothing is looked at before 10 minutes");
+      assert.match(await afterMinutes(fake, 11), says);
+    });
+  }
+
+  test("what was found once is not reported again while another worker is at work", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    const now = worker(fake, { status: "idle", result: { kind: "implementation", outcome: "question", reason: "Which schema?" }, others: { t8_executor: "working" } });
+    assert.match(await afterMinutes(fake, 11), /Which schema\?/);
+    assert.equal(await afterMinutes(fake, 65), null, "the Orchestrator already knows");
+    now.status = "blocked";
+    assert.match(await afterMinutes(fake, 11), /is blocked/, "something else is news");
+    now.status = "working";
+    assert.equal(await afterMinutes(fake, 11), null);
+    now.status = "blocked";
+    assert.match(await afterMinutes(fake, 11), /is blocked/, "the same again after it worked is news too");
+  });
+
+  test("when only known cases are left, the wait says that no event will come", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    worker(fake, { status: "idle" });
+    await afterMinutes(fake, 11);
+    assert.match(await afterMinutes(fake, 11), /has not reported\n.*No other worker is at work/);
+  });
+
+  test("an old relay script does not hide the worker that has the name now", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    worker(fake, { status: "blocked" });
+    const relay = join(box.root, "home", "relay");
+    const old = join(box.root, "old.json");
+    writeFileSync(old, JSON.stringify({ kind: "implementation", outcome: "ready" }));
+    writeFileSync(join(relay, "T9-watch.sh"), readFileSync(join(relay, "T9-watch.sh"), "utf8").replace("ARMED_AT='1'", "ARMED_AT='2'"));
+    writeFileSync(join(relay, "T9A-watch.sh"), `AGENT='t9_executor'\nTASK='T9A'\nRESULT='${old}'\nARMED_AT='1'\n`);
+    assert.match(await afterMinutes(fake, 11), /t9_executor is blocked/);
+  });
+
+  test("a quote in the folder's name does not cut the paths of a worker", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    worker(fake, { status: "idle", relayRuns: false });
+    const result = join(box.root, "O'Brien.json");
+    writeFileSync(result, JSON.stringify({ kind: "implementation", outcome: "ready" }));
+    const quoted = result.replaceAll("'", "'\\''");
+    writeFileSync(join(box.root, "home", "relay", "T9-watch.sh"), `AGENT='t9_executor'\nRESULT='${quoted}'\nARMED_AT='1'\nTOLD='/nowhere'\n`);
+    assert.match(await afterMinutes(fake, 11), /has handed in \(ready\)/);
+  });
+
+  test("a worker that says it works but wrote nothing for half an hour is stuck", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    const session = join(box.root, "session.jsonl");
+    writeFileSync(session, "{}\n");
+    worker(fake, { session });
+    assert.equal(await afterMinutes(fake, 25), null);
+    assert.match(await afterMinutes(fake, 45), /its session has not changed for 3\d minutes/);
+  });
+
+  test("an idle worker whose own command still runs is working normally", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    const session = join(box.root, "session.jsonl");
+    worker(fake, { status: "idle", session });
+    const run = join(box.root, "home", "runs", "run-command", "t9_executor", "r1");
+    mkdirSync(run, { recursive: true });
+    writeFileSync(join(run, "owner.json"), JSON.stringify({ session_file: session }));
+    writeFileSync(join(run, "pid"), `${process.pid}\n`);
+    writeFileSync(join(run, "relay_pid"), `${process.pid}\n`);
+    assert.equal(await afterMinutes(fake, 25), null);
+  });
+
+  test("the human ends the wait at once, also while a check is running", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    worker(fake);
+    fake.pi.exec = () => new Promise(() => {}); // herdr hangs
+    mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+    try {
+      const waiting = fake.wait();
+      mock.timers.tick(11 * 60_000);
+      fake.pendingMessages = true;
+      mock.timers.tick(1_000);
+      assert.equal((await waiting).terminate, true);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  test("what a check found after the wait had ended is said by the next wait", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    worker(fake, { status: "blocked", others: { t8_executor: "working" } });
+    const exec = fake.pi.exec;
+    let answer;
+    fake.pi.exec = async (...args) => {
+      await new Promise((done) => (answer = done));
+      return exec(...args);
+    };
+    mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+    const waiting = fake.wait();
+    mock.timers.tick(11 * 60_000);
+    fake.pendingMessages = true;
+    mock.timers.tick(1_000);
+    await waiting;
+    mock.timers.reset();
+    fake.pendingMessages = false;
+    fake.pi.exec = exec;
+    answer();
+    await new Promise((done) => setTimeout(done, 20));
+    assert.match(await afterMinutes(fake, 11), /is blocked/);
   });
 
   test("an aborted wait ends, and a later event is not lost to it", async (t) => {

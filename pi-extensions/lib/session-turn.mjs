@@ -12,7 +12,7 @@
 // answered -- is a turn in progress. Non-message entries (custom, compaction,
 // model_change, ...) are metadata and never decide.
 //
-// Node built-ins only (and the sibling orch-report.mjs): the generated relay runs this
+// Node built-ins only (and the siblings orch-report.mjs and run-store.mjs): the generated relay runs this
 // file directly as a command.
 
 import {
@@ -31,6 +31,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { freshResult } from "./orch-report.mjs";
+import { awaitsCommand } from "./run-store.mjs";
 
 export { freshResult };
 
@@ -154,19 +155,21 @@ function resultId(fresh) {
 
 /**
  * Command line for the relay:
- *   node session-turn.mjs <sessionFile> <armedAtMs> <resultPath> <outDir> <task>
+ *   node session-turn.mjs <sessionFile> <armedAtMs> <resultPath> <outDir> <task> <runsDir>
  * A result written after the arm time settles the lane, or asks a question: it prints
  *   result-<mtime>-<outcome>-<at> <settled|question> <resultPath> orch_report <summary|question> <outcome>
  * (a worker that called orch_report ends its run on that tool call, so there may be no
  * final message at all). Otherwise, on a turn end it saves the final message to
  * <outDir>/<task>-turn-<id>.md (once per turn) and prints
  *   <id> turn_ended <savedFile|-> <stopReason> <excerpt> <outcome|none>
+ * A worker that stopped while its own run_command still runs has not ended its work: it prints
+ *   <id> waiting - run_command - none
  * If a fresh `no_report` result exists but the session file has no readable turn end,
  * it still prints `turn_ended` from the result so the lane does not stall until idle grace.
  * Six tab-separated, never-empty fields; nothing when there is neither. It always exits 0:
  * a reading problem is "nothing seen", which the relay's idle watchdog still covers.
  */
-function main([sessionFile, armedAt, resultPath, outDir, task]) {
+function main([sessionFile, armedAt, resultPath, outDir, task, runsDir]) {
   const armedAtMs = Number(armedAt);
   const fresh = freshResult(resultPath, armedAtMs);
   const status = resultStatus(fresh?.result);
@@ -190,6 +193,10 @@ function main([sessionFile, armedAt, resultPath, outDir, task]) {
     return;
   }
   const id = nameSafe(end.id);
+  if (!fresh && end.stopReason === "stop" && runsDir && awaitsCommand(sessionFile, runsDir)) {
+    process.stdout.write(`${[id, "waiting", "-", "run_command", "-", "none"].join("\t")}\n`);
+    return;
+  }
   let saved = "-";
   try {
     saved = join(outDir, `${nameSafe(task)}-turn-${id}.md`);

@@ -22,15 +22,15 @@
 #
 #   RELAY_LOG=/tmp/orch/<repo>/relay/T123-relay.log   # optional; status trail
 #   TSK_ID=T15                                       # optional; board task
+#   ORCH_EVENTS_DIR=/tmp/orch/<repo>/relay-inbox
 #   source <repo>/.planning/orch/relay-lib.sh
 #   relay_settle T123-EXAMPLE my_impl /path/to/report.md
 #
 # Recognised environment:
 #
 #   ORCH_TARGET      pin the control-plane agent to wake (default: discovered)
-#   ORCH_HOME        this repo's state root (default: /tmp/orch/<repo>)
-#   ORCH_RELAY_DIR   relay scripts  (default: $ORCH_HOME/relay)
-#   ORCH_EVENTS_DIR  relay inbox    (default: $ORCH_HOME/relay-inbox)
+#   ORCH_EVENTS_DIR  relay inbox. orch_dispatch works it out and
+#                    writes it into the script; without it events go as text prompts
 #   REPO_ROOT        override the derived repo root
 #
 # WHY THE TARGET IS DISCOVERED AND NEVER HARDCODED
@@ -56,23 +56,6 @@ _relay_lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # repo's PARENT: the off-by-one silently scoped every path to the wrong directory.)
 REPO_ROOT="${REPO_ROOT:-$(cd "$_relay_lib_dir/../.." && pwd)}"
 export REPO_ROOT
-
-# --- lane state --------------------------------------------------------------
-# Per-repo, so two projects never share a directory. A repo may pin its own root
-# with a one-line .planning/orch/orch-home file (that is how a project with
-# existing state keeps its legacy path).
-#
-# /tmp/orch is literal and NOT ${TMPDIR}: on macOS TMPDIR points into
-# /var/folders/..., while the relay's Node side builds its
-# path from the literal /tmp/orch. If the two disagreed, a relay would file its
-# inbox event where the Orchestrator's inbox watcher is not looking.
-if [ -z "${ORCH_HOME:-}" ] && [ -f "$REPO_ROOT/.planning/orch/orch-home" ]; then
-  ORCH_HOME="$(head -n 1 "$REPO_ROOT/.planning/orch/orch-home" | tr -d '[:space:]')"
-fi
-ORCH_HOME="${ORCH_HOME:-/tmp/orch/$(basename "$REPO_ROOT")}"
-ORCH_RELAY_DIR="${ORCH_RELAY_DIR:-$ORCH_HOME/relay}"
-ORCH_EVENTS_DIR="${ORCH_EVENTS_DIR:-$ORCH_HOME/relay-inbox}"
-export ORCH_HOME ORCH_RELAY_DIR ORCH_EVENTS_DIR
 
 # --- logging ---------------------------------------------------------------
 relay_log() { echo "[$(date +%H:%M:%S)] $*" >> "${RELAY_LOG:-/dev/null}"; }
@@ -204,7 +187,7 @@ relay_settle() {  # $1=TASK $2=AGENT $3=REPORT
 # --- relay inbox emitter -----------------------------------------------------
 # File ONE event as JSON into the inbox, so the Orchestrator's relay-inbox
 # extension delivers it durably. Returns non-zero on any failure -- an unwritable
-# inbox, a bad name, no python3 -- and the caller then uses the text path above.
+# inbox, no inbox named, a bad name, no python3 -- and the caller then uses the text path above.
 # An event is sent once: this either files it or it does not, and only the failure
 # falls back.
 #
@@ -212,8 +195,8 @@ relay_settle() {  # $1=TASK $2=AGENT $3=REPORT
 # from STATUS the same way: settled earns a board update, everything else asks only
 # to be looked at. `extra` is free text, exactly as on the command line.
 relay_emit_event() {  # $1=TASK $2=AGENT $3=STATUS $4=WAIT_GET $5=REPORT [extra]
-  python3 - \
-    "${ORCH_EVENTS_DIR:-/tmp/orch/$(basename "$REPO_ROOT")/relay-inbox}" \
+  [ -n "${ORCH_EVENTS_DIR:-}" ] || return 1
+  python3 - "$ORCH_EVENTS_DIR" \
     "$1" "$2" "$3" "$4" "$5" "${6:-}" "${TSK_ID:-none}" "${RELAY_LOG:-}" <<'PY'
 import json, os, sys
 from datetime import datetime, timezone

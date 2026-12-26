@@ -110,7 +110,7 @@ uses the state of `<repo>`, so its events reach the Orchestrator's inbox.
 Per-consumer overrides still win over the shared root: `ORCH_RELAY_DIR`,
 `ORCH_EVENTS_DIR`, `RUN_COMMAND_RUNS_DIR`.
 
-Defined once in `lib/orch-home.mjs`; the shell side mirrors it in `relay-lib.sh`.
+Defined once in `lib/orch-home.mjs`; `orch_dispatch` writes the inbox path into each relay script.
 Paths are resolved **lazily, at call time** — never captured at module load — because
 the extension host imports the module once but the right directory depends on the
 session's cwd.
@@ -268,8 +268,7 @@ running because bash reads scripts incrementally. Shared relay helpers live in
 `.planning/orch/relay-lib.sh` (`relay_log`, `relay_state`, `relay_is_gone`,
 `relay_blocked_label`, `relay_target`, `relay_fire`, `relay_fire_status`, `relay_settle`,
 `relay_emit_event`). The library derives the repo root from its own location and names no project.
-This extension is loaded globally, not per repo, so the path convention in
-`lib/orch-home.mjs` and its shell mirror in `relay-lib.sh` must stay in step.
+The inbox path comes from the generated script, not from the library.
 
 ### The worker's result is the completion signal
 
@@ -282,6 +281,10 @@ whose report is written. If something is missing it tells the worker once what, 
 stop writes `outcome: "no_report"` with that reason. Judgments come from the worker, through the
 `orch_report` tool, and a review without one never counts as a pass. A provider error or an
 abort is not a stop: nothing is written and the relay reports the turn end.
+
+A turn that ends while the worker's own `run_command` still runs is not a stop: nothing is
+written, and the relay reports neither the turn nor the idle time. The `RUN_EVENT` that ends the
+wait is not a new prompt, so work done before it still counts.
 
 While herdr says `idle` or `done`, the relay invokes `lib/session-turn.mjs`:
 

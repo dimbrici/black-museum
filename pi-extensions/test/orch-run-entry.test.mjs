@@ -10,6 +10,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { inboxDir } from "../lib/orch-home.mjs";
 import { readRequest } from "../lib/request.ts";
 import { jitiStaticPath, packageEntry } from "./jiti-path.mjs";
 
@@ -372,6 +373,21 @@ test("a medium-risk package goes from its package file to the merge, one call pe
   assert.match(brief, /> make a work/);
   assert.equal((await call()).outcome, "waiting");
 
+  // The worker ended its turn while its own long command runs: nobody has to step in.
+  const run = join(root, "home", "runs", "run-command", "t1_executor", "r1");
+  mkdirSync(run, { recursive: true });
+  writeFileSync(join(run, "owner.json"), JSON.stringify({ session_file: fake("session.jsonl") }));
+  writeFileSync(join(run, "pid"), `${process.pid}\n`);
+  writeFileSync(join(run, "relay_pid"), `${process.pid}\n`);
+  writeFileSync(agentFile("t1_executor"), "idle");
+  assert.match((await call()).text, /t1_executor is still working/);
+  // A question is for the Orchestrator now, whatever the command does.
+  report("t1_executor", packageReport, "", { kind: "implementation", outcome: "question", reason: "Which schema?" });
+  assert.match((await call()).text, /Which schema\?/);
+  rmSync(`${packageReport}.result.json`);
+  rmSync(run, { recursive: true });
+  assert.match((await call()).text, /t1_executor is idle and has not reported/);
+
   const head = git("rev-parse", "pkg/T1");
   report("t1_executor", packageReport, "# Report\n\nC1: done\n\n## Spec coverage\n\nFeature A: src/a.py:1\n", { kind: "implementation", outcome: "ready", head_sha: head });
   const review = await call();
@@ -424,6 +440,11 @@ test("orch_open and the package check ask the same two questions about simple wo
   for (const [name, ask] of Object.entries(simple)) assert.ok(description.includes(`${name}: ${ask}`), name);
 });
 
+test("orch_open does not press for golden commands", (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  assert.deepEqual([...openTool.parameters.properties.refactor.required].sort(), ["measure", "metric"]);
+});
+
 test("a dispatch refused because the name is taken opens no tab", async (t) => {
   if (missing) return t.skip(`UNVERIFIED: ${missing}`);
   writeFileSync(agentFile("t9_research"), "idle");
@@ -471,6 +492,8 @@ describe("orch_dispatch", () => {
     assert.equal(text.split("\n").length, 2, text);
     assert.match(text, /^dispatched d1_research role=research model=fake\/coder \(ok\) pane=w1:p1 tab=w1:t1 state=working$/m);
     assert.deepEqual([details.promptRetried, details.turnStarted, details.modelConfirmed], [false, true, true]);
+    // The relay files its events where the Orchestrator's inbox reads them.
+    assert.ok(readFileSync(details.relayScript, "utf8").includes(`\nORCH_EVENTS_DIR='${inboxDir(repo)}'\n`));
   });
 
   test("a pane that is given is used, and no tab is opened", async (t) => {

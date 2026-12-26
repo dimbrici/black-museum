@@ -35,7 +35,6 @@ import { spawn } from "node:child_process";
 // separate statement because the import-shape test pins the relayScript import line.
 import { relayScript } from "./lib/relay-script.mjs";
 import { briefMismatch } from "./lib/relay-script.mjs";
-import { readAgentGet } from "./lib/herdr-agent.mjs";
 // orch_status reads the worker's result and its last saved turn with the same helpers the
 // relay uses, so the settle gate and the status line can never disagree.
 import { freshResult, lastSavedTurn } from "./lib/session-turn.mjs";
@@ -43,11 +42,12 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // Lane state (relay scripts, with their stamps and logs) is resolved per REPO rather
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
-import { orchHome, relayDir } from "./lib/orch-home.mjs";
+import { inboxDir, orchHome, relayDir, runsDir } from "./lib/orch-home.mjs";
 import { isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
 import { ORCHESTRATOR } from "./lib/caller.ts";
 import { continuePackage, openWork, prepareReview, type Helper, type Hands } from "./lib/package-commands.ts";
 import { saveRequest, wordsOf } from "./lib/request.ts";
+import { agentLookup, isWaitingForCommand, markTold, relayAlive, relayIndex, sh, type HerdrAgent } from "./lib/live-workers.ts";
 import type { Dispatch, Sighting } from "./lib/lanes.ts";
 import { briefPlan } from "./lib/built-brief.mjs";
 import {
@@ -103,23 +103,8 @@ const MAX_BRIEF_BYTES = 100_000;
 const DEFAULT_CONFIRM_MS = 25_000;
 const DEFAULT_STOP_MS = 60_000;
 const POLL_MS = 1_500;
-/**
- * Every command this extension runs is bounded. A herdr that stops answering would
- * otherwise hang the tool call -- and the Orchestrator with it -- indefinitely. Callers
- * with a longer legitimate wait pass their own timeout.
- */
-const DEFAULT_EXEC_MS = 60_000;
 /** pi records the chosen model in the session file; it appears near the top. */
 const SESSION_SCAN_BYTES = 262_144;
-
-type RunResult = { stdout: string; stderr: string; code: number };
-type HerdrAgent = {
-  name?: string;
-  agent_status?: string;
-  pane_id?: string;
-  cwd?: string;
-  agent_session?: { value?: string };
-};
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -135,16 +120,6 @@ function absolute(cwd: string, path: string): string {
   // Some models prefix paths with "@"; built-in tools strip it, so does this one.
   const cleaned = path.startsWith("@") ? path.slice(1) : path;
   return isAbsolute(cleaned) ? cleaned : resolve(cwd, cleaned);
-}
-
-async function sh(pi: ExtensionAPI, cmd: string, args: string[], timeout?: number): Promise<RunResult> {
-  // A command pi kills at the timeout comes back non-zero (128 + signal), never as success.
-  const raw: any = await pi.exec(cmd, args, { timeout: timeout ?? DEFAULT_EXEC_MS });
-  return {
-    stdout: String(raw?.stdout ?? ""),
-    stderr: String(raw?.stderr ?? ""),
-    code: Number(raw?.code ?? 0),
-  };
 }
 
 async function shOk(pi: ExtensionAPI, cmd: string, args: string[], timeout?: number): Promise<string> {
@@ -191,19 +166,6 @@ function orchestratorOnly(pi: ExtensionAPI): string | null {
 async function herdrResult(pi: ExtensionAPI, args: string[]): Promise<any> {
   const result = await sh(pi, "herdr", args);
   return result.code === 0 ? asJson(result.stdout)?.result : undefined;
-}
-
-type AgentLookup =
-  | { state: "found"; agent: HerdrAgent }
-  | { state: "absent" }
-  | { state: "unknown"; detail: string };
-
-/**
- * Ask herdr about one agent. Only herdr's own agent_not_found is "absent": a call that
- * timed out or failed is "unknown", never proof that the agent is gone.
- */
-async function agentLookup(pi: ExtensionAPI, target: string): Promise<AgentLookup> {
-  return readAgentGet(await sh(pi, "herdr", ["agent", "get", target]));
 }
 
 /** Read the model pi actually chose, out of the live agent's session file. */
@@ -478,48 +440,6 @@ async function chooseReadyRoute(
   };
 }
 
-/** Index the generated relay scripts by the agent they watch, for the repo at `cwd`. */
-function relayIndex(
-  cwd: string,
-): Record<string, { script: string; task?: string; report?: string; result?: string; armedAt?: number; tskId?: string; finalDir?: string }> {
-  const index: Record<string, { script: string; task?: string; report?: string; result?: string; armedAt?: number; tskId?: string; finalDir?: string }> = {};
-  const dir = relayDir(cwd);
-  if (!existsSync(dir)) return index;
-  for (const name of readdirSync(dir)) {
-    if (!name.endsWith("-watch.sh")) continue;
-    const script = join(dir, name);
-    let text: string;
-    try {
-      text = readFileSync(script, "utf8");
-    } catch {
-      continue;
-    }
-    // Values are written with shellQuote(); read back the simple single-quoted form
-    // and skip anything that does not match rather than guessing. Accept "KEY='v'"
-    // whether it owns its line or sits after a semicolon on a packed line.
-    const field = (key: string) => new RegExp(`(?:^|[;\\s])${key}='([^']*)'`, "m").exec(text)?.[1];
-    const agent = field("AGENT");
-    if (!agent) continue;
-    const rawArmed = field("ARMED_AT");
-    const armedAt = rawArmed !== undefined && Number.isFinite(Number(rawArmed)) ? Number(rawArmed) : undefined;
-    index[agent] = {
-      script,
-      task: field("TASK"),
-      report: field("REPORT"),
-      result: field("RESULT"),
-      armedAt,
-      tskId: field("TSK_ID"),
-      finalDir: field("FINAL_DIR"),
-    };
-  }
-  return index;
-}
-
-async function relayAlive(pi: ExtensionAPI, script: string): Promise<boolean> {
-  const result = await sh(pi, "pgrep", ["-f", script]);
-  return result.code === 0 && result.stdout.trim().length > 0;
-}
-
 /**
  * Wait until a freshly started agent is willing to take input. `agent start`
  * reports readiness, but a prompt issued a moment later can still come back
@@ -587,8 +507,10 @@ interface LaunchParams {
   confirmMs?: number;
 }
 
-/** Where the tree a reviewer starts from is recorded, to prove later that it changed nothing. */
 const relayPath = (cwd: string, relayTask: string) => join(relayDir(cwd), `${relayTask}-watch.sh`);
+
+/** The file a relay leaves once it has reported how its worker ended. */
+const toldPath = (cwd: string, relayTask: string) => join(relayDir(cwd), `${relayTask}.told`);
 
 /** Write the relay for a worker, armed now: only turns that end after this belong to it. */
 function writeRelay(cwd: string, w: { agent: string; task: string; report: string; tskId?: string }): string {
@@ -598,6 +520,7 @@ function writeRelay(cwd: string, w: { agent: string; task: string; report: strin
   const armedAt = Date.now();
   const scriptPath = relayPath(cwd, w.task);
   writeFileSync(stamp, "", "utf8");
+  rmSync(toldPath(cwd, w.task), { force: true });
   writeFileSync(
     scriptPath,
     relayScript({
@@ -607,12 +530,15 @@ function writeRelay(cwd: string, w: { agent: string; task: string; report: strin
       result: resultPathFor(w.report),
       tskId: w.tskId ?? "",
       relayLib: join(cwd, RELAY_LIB_RELATIVE),
+      inbox: inboxDir(cwd),
+      told: toldPath(cwd, w.task),
       stamp,
       log: join(root, `${w.task}-relay.log`),
       node: process.execPath,
       sessionTurn: SESSION_TURN,
       armedAt,
       finalDir: join(root, `${w.task}-turns`),
+      runsDir: runsDir(cwd),
     }),
     "utf8",
   );
@@ -884,7 +810,9 @@ async function seeWorker(pi: ExtensionAPI, cwd: string, worker: Dispatch): Promi
   if (worker.own) return { agent: "own", result };
   const found = await agentLookup(pi, worker.agent);
   if (found.state === "unknown") throw new Error(`herdr did not say whether ${worker.agent} is there: ${found.detail}. Call again.`);
-  return { agent: found.state === "absent" ? "gone" : found.agent.agent_status ?? "unknown", result };
+  if (found.state === "absent") return { agent: "gone", result };
+  // Idle while its own long command runs is still at work, unless it asked or reported something.
+  return { agent: !result && isWaitingForCommand(cwd, found.agent) ? "working" : found.agent.agent_status ?? "unknown", result };
 }
 
 const packageHelper = (pi: ExtensionAPI, ctx: ExtensionContext): Helper => (script, args, timeout, before) =>
@@ -1047,10 +975,11 @@ export default function (pi: ExtensionAPI) {
       timeoutMs: Type.Optional(Type.Number({ description: `Milliseconds to wait for each agent to disappear (default ${DEFAULT_STOP_MS})` })),
     }),
 
-    async execute(_id, params) {
+    async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
       const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
 
+      const relays = relayIndex(ctx.cwd);
       const closePane = params.closePane !== false;
       const closeTab = params.closeTab !== false;
       const timeout = params.timeoutMs ?? DEFAULT_STOP_MS;
@@ -1065,6 +994,7 @@ export default function (pi: ExtensionAPI) {
 
         if (lookup.state === "absent") {
           row.outcome = "already gone";
+          markTold(relays[name]);
           lines.push(`${name}: already gone`);
           details.push(row);
           continue;
@@ -1092,6 +1022,7 @@ export default function (pi: ExtensionAPI) {
           await sleep(POLL_MS);
         }
         row.outcome = gone ? "gone" : "STILL PRESENT after timeout";
+        if (gone) markTold(relays[name]);
 
         if (gone && closePane && pane) {
           if (isProtectedPane(paneInfo)) {
@@ -1209,7 +1140,9 @@ export default function (pi: ExtensionAPI) {
       if (!dryRun) {
         for (const relay of plan.staleRelays) {
           const res = await sh(pi, "pkill", ["-f", relay.script]);
-          if (res.code === 0) killedRelays.push(relay.script);
+          if (res.code !== 0) continue;
+          killedRelays.push(relay.script);
+          markTold(index[relay.agent]);
         }
         for (const tab of plan.emptyTabs) {
           const res = await sh(pi, "herdr", ["tab", "close", tab.tab_id]);
@@ -1232,6 +1165,11 @@ export default function (pi: ExtensionAPI) {
         `  untracked reports  : ${plan.untrackedReports.length} worktree(s)`,
         `  prunable worktrees : ${plan.prunableWorktrees.length}${dryRun ? "" : pruned ? " (pruned)" : ""}`,
       ];
+      for (const relay of plan.staleRelays) {
+        const entry = index[relay.agent];
+        const outcome = freshResult(entry?.result, entry?.armedAt)?.result?.outcome;
+        lines.push(`    ${relay.agent} is gone${outcome ? `, it had reported ${outcome}` : " and had reported nothing"}`);
+      }
       for (const item of plan.untrackedReports) {
         lines.push(`    ${item.worktree}: ${item.files.join(", ")}`);
       }
@@ -1295,7 +1233,7 @@ export default function (pi: ExtensionAPI) {
             metric: Type.String({ description: "What gets better, such as lines" }),
             measure: Type.String({ description: "Command that prints that number" }),
             direction: Type.Optional(StringEnum(["lower", "higher"], { description: "Which way is better; lower when left out" })),
-            golden: Type.Array(Type.String(), { description: "Commands whose output must be the same before and after" }),
+            golden: Type.Optional(Type.Array(Type.String(), { description: "Commands whose output must be the same before and after. Not test commands, whose output changes with every added test: those go in checks" })),
           },
           { description: "Only when behaviour must stay the same" },
         ),

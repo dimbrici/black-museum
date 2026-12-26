@@ -122,6 +122,8 @@ Only `settled` carries `ORCHESTRATOR_ACTION=update-tsk-board`. Every other statu
 
 A worker may stop too early: no report, uncommitted files, nothing new since the last prompt, or a review without a verdict. `orch-report.ts` then tells it once exactly what is missing, and it goes on. If it stops again, the hook writes `outcome: "no_report"` with the same reason and lets the run end. That is also how a question asked in plain text reaches the Orchestrator: the work is not there, so the stop is not taken for finished.
 
+A turn that ends while the worker's own `run_command` still runs is not a stop either. Nothing is judged, and the relay reports neither that turn nor the idle time. When the command ends, its watcher wakes the worker with a `RUN_EVENT`, and the work is judged at the next stop. The watcher also wakes it when the command is silent for too long or runs past its time limit, and again each time a look has bought it more time. A wake-up nobody answers for 10 minutes goes to the Orchestrator as `agent_unresponsive`, and the watcher stays until somebody knows that the command ended. If that wake-up has not come 10 minutes after the command ended, or the watcher itself is gone, the relay reports `idle_no_delivery`. A question or a block that the worker reports meanwhile reaches the Orchestrator at once; a review verdict is refused until the command has ended.
+
 A provider error is not a stop: nothing is judged, and the relay reports `turn_ended` with `STOP=error`. After an abort pi does not run the hook at all, and the relay reports `STOP=aborted`.
 
 ```mermaid
@@ -168,7 +170,7 @@ This framework gets the same contract across process boundaries:
 | The final message is the result | The worker stops; its session writes `<report>.result.json`, with the final message as its summary |
 | The harness notices the subagent finished | The relay notices the fresh result file (or a turn end without one) |
 | A completion notification is queued for the parent | An event file in the relay inbox; `relay-inbox.ts` delivers it as a follow-up that starts a turn |
-| The parent blocks until the subagent is done | `orch_wait` returns on the next event, on a message from the human, or after 10 minutes |
+| The parent blocks until the subagent is done | `orch_wait` returns on the next event, on a message from the human, or when its check every 10 minutes finds something new about a worker that will not go on by itself |
 
 The difference is that the worker can outlive the Orchestrator's session, and the Orchestrator can restart without losing an event. The inbox is on disk, and each event is moved to `processed/` before it is delivered, so it is delivered at most once.
 
