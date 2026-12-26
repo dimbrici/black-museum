@@ -115,12 +115,15 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     return { outcome: "blocked", text: `${id} was replaced by ${world.status.replaced_by}. NEXT: call orch_run for ${world.status.replaced_by}.` };
   }
   const approval = oneLine(request.mergeApproval);
+  let outdated = false;
   if (approval && !world.status.authorized && world.status.route && !CLOSED_STATES.includes(world.status.state ?? "")) {
-    // Words given for finished code are for that commit. Earlier ones are an approval in advance, but
-    // once an approval has lapsed only one for the new, accepted code counts.
+    // Words given for finished code are for that commit, and before that they are an approval in
+    // advance. Once the package was accepted and its code changed, they may be about the old code.
     const { state, missing, head, scope, lapsed } = world.status;
-    const finished = !request.shown && missing === null && ACCEPTED_STATES.includes(state ?? "");
-    if (finished || !lapsed) {
+    const accepted = ACCEPTED_STATES.includes(state ?? "");
+    const finished = accepted && !request.shown && missing === null;
+    outdated = !finished && (accepted || lapsed);
+    if (!outdated) {
       ledger.append("Merge authorized", `scope: ${scope}${finished ? `\ncommit: ${head}` : ""}\nhuman: ${approval}`);
       world = await look();
     }
@@ -194,7 +197,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
         if (status.state !== "AWAITING_INTEGRATION") ledger.append("AWAITING_INTEGRATION", `scope: ${status.scope}`);
         return {
           outcome: "needs_approval",
-          text: `${id} is accepted and waits for the human to approve the merge ${status.scope}${status.lapsed ? `. The code changed after they approved it, so that approval does not count any more: tell them what changed` : ""}. NEXT: ask, then call orch_run with mergeApproval set to their words.`,
+          text: `${id} is accepted and waits for the human to approve the merge ${status.scope}${status.lapsed || outdated ? `. The code changed after they approved it, so that approval does not count any more: tell them what changed` : ""}. NEXT: ask, then call orch_run with mergeApproval set to their words.`,
         };
       case "merge": {
         const merged = await deps.run("merge");
