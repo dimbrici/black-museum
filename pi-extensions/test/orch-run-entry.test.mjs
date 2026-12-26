@@ -132,7 +132,20 @@ let trouble = {};
 function fakeCommand(cmd, args) {
   const answer = (value) => ({ stdout: JSON.stringify(value), stderr: "", code: 0 });
   if (cmd === "pgrep") return trouble.relayRuns ? { stdout: "4242\n", stderr: "", code: 0 } : { stdout: "", stderr: "", code: 1 };
-  if (cmd === "pi") return { stdout: "ready\n", stderr: "", code: 0 };
+  if (cmd === "pi" || (cmd === "/usr/bin/env" && args.includes("pi"))) {
+    const piArgs = cmd === "pi" ? args : args.slice(args.indexOf("pi") + 1);
+    const refused = trouble.refuseModels ?? [];
+    if (piArgs.includes("--print")) {
+      const model = piArgs[piArgs.indexOf("--model") + 1] ?? "";
+      if (refused.includes(model)) return { stdout: "", stderr: "400 insufficient credits\n", code: 1 };
+      return { stdout: "PROBE_OK\n", stderr: "", code: 0 };
+    }
+    const provider = piArgs[piArgs.indexOf("--provider") + 1] ?? "";
+    if (refused.some((model) => model.startsWith(`${provider}/`))) {
+      return { stdout: "not_ready\n", stderr: "not ready\n", code: 1 };
+    }
+    return { stdout: "ready\n", stderr: "", code: 0 };
+  }
   if (cmd !== "herdr") return null;
   const [group, verb, name] = args;
   herdrCalls.push(args);
@@ -168,6 +181,180 @@ function report(agent, path, text, result) {
   writeFileSync(`${path}.result.json`, JSON.stringify(result));
   writeFileSync(agentFile(agent), "idle");
 }
+
+const modelsFile = () => join(repo, ".planning", "orch", "roles", "models.yaml");
+const modelsWith = (extra) => readFileSync(modelsFile(), "utf8") + extra;
+const backItUp = "reviewer_backup:\n  provider: fake\n  model: backup\n  thinking: high\n  family: c\n";
+
+function putPackage(id, risk = "MEDIUM") {
+  const branch = `pkg/${id}`;
+  const src = `src/${id.toLowerCase()}.py`;
+  const reportPath = join(root, "home", `${id}.md`);
+  git("checkout", "-qb", branch);
+  put(src, "v = 1\n");
+  git("add", src);
+  git("commit", "-qm", `work ${id}`);
+  const head = git("rev-parse", branch);
+  git("checkout", "-q", "main");
+  put(
+    `.planning/ledger/${id}.package.yaml`,
+    [
+      `id: ${id}`, `objective: do ${id}`, `risk: ${risk}`, "base: main", `branch: ${branch}`, `owned_paths: [${src}]`,
+      'specs: [".planning/specs/s.md#Feature A"]', "contract:", '  - {id: C1, claim: "a works", evidence: "true"}',
+      'checks: ["true"]',
+      `report: ${reportPath}`, "",
+    ].join("\n"),
+  );
+  return { src, reportPath, head };
+}
+
+/** A package whose implementation is reported ready, so the next orch_run call starts the reviewer. */
+async function packageReadyForReview(id) {
+  const { src, reportPath, head } = putPackage(id);
+  const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed(`do ${id}`) }];
+  const call = async () => {
+    const result = await tool.execute("id", { id }, ...ctx);
+    return { outcome: result.details.outcome, text: result.content[0].text };
+  };
+  trouble = {};
+  const started = await call();
+  assert.equal(started.outcome, "started", started.text);
+  report(`${id.toLowerCase()}_executor`, reportPath, `# Report\n\nC1: done\n\n## Spec coverage\n\nFeature A: ${src}:1\n`, {
+    kind: "implementation", outcome: "ready", head_sha: head,
+  });
+  return call;
+}
+
+test("when the reviewer model is not ready, an assigned ready backup runs and the reply says so", async (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  const original = readFileSync(modelsFile(), "utf8");
+  const call = await packageReadyForReview("T51");
+  try {
+    writeFileSync(modelsFile(), modelsWith(backItUp));
+    trouble = { refuseModels: ["fake/judge"] };
+    const review = await call();
+    assert.equal(review.outcome, "started", review.text);
+    assert.match(review.text, /^note: reviewer model fake\/judge was not ready .*using reviewer_backup fake\/backup$/m);
+    assert.match(review.text, /not_ready/);
+    assert.match(review.text, /400 insufficient credits/);
+    assert.match(review.text, /dispatched t51_review role=reviewer model=fake\/backup \(ok\)/);
+    const start = readFileSync(fake("last-start"), "utf8");
+    assert.match(start, /--model fake\/backup/);
+    assert.match(start, /--thinking high/);
+  } finally {
+    writeFileSync(modelsFile(), original);
+  }
+});
+
+test("without reviewer_backup a not-ready reviewer is refused and nothing starts", async (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  const call = await packageReadyForReview("T52");
+  const tabs = tabsCreated;
+  const lastStart = readFileSync(fake("last-start"), "utf8");
+  trouble = { refuseModels: ["fake/judge"] };
+  await assert.rejects(call(), /provider 'fake' is not ready.*No substitution is made/s);
+  assert.equal(tabsCreated, tabs);
+  assert.equal(readFileSync(fake("last-start"), "utf8"), lastStart);
+  assert.equal(existsSync(agentFile("t52_review")), false);
+});
+
+test("when the backup is not ready either, nothing starts and the error names both models", async (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  const original = readFileSync(modelsFile(), "utf8");
+  const call = await packageReadyForReview("T53");
+  try {
+    writeFileSync(modelsFile(), modelsWith(backItUp));
+    trouble = { refuseModels: ["fake/judge", "fake/backup"] };
+    const tabs = tabsCreated;
+    const lastStart = readFileSync(fake("last-start"), "utf8");
+    await assert.rejects(call(), (err) => {
+      assert.match(err.message, /fake\/judge/);
+      assert.match(err.message, /fake\/backup/);
+      assert.match(err.message, /400 insufficient credits/);
+      return true;
+    });
+    assert.equal(tabsCreated, tabs);
+    assert.equal(readFileSync(fake("last-start"), "utf8"), lastStart);
+    assert.equal(existsSync(agentFile("t53_review")), false);
+  } finally {
+    writeFileSync(modelsFile(), original);
+    trouble = {};
+  }
+});
+
+test("when the reviewer is not ready and reviewer_backup is half-written, the error names the primary model and its refusal", async (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  const original = readFileSync(modelsFile(), "utf8");
+  const call = await packageReadyForReview("T55");
+  try {
+    writeFileSync(modelsFile(), modelsWith("reviewer_backup:\n  provider: fake\n  family: c\n"));
+    trouble = { refuseModels: ["fake/judge"] };
+    const tabs = tabsCreated;
+    const lastStart = readFileSync(fake("last-start"), "utf8");
+    await assert.rejects(call(), (err) => {
+      assert.match(err.message, /fake\/judge/);
+      assert.match(err.message, /400 insufficient credits/);
+      assert.match(err.message, /reviewer_backup/);
+      assert.match(err.message, /no model/);
+      return true;
+    });
+    assert.equal(tabsCreated, tabs);
+    assert.equal(readFileSync(fake("last-start"), "utf8"), lastStart);
+    assert.equal(existsSync(agentFile("t55_review")), false);
+  } finally {
+    writeFileSync(modelsFile(), original);
+    trouble = {};
+  }
+});
+
+test("a HIGH-risk backup of the executor's family is refused with the primary's reason, and nothing starts", async (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  const original = readFileSync(modelsFile(), "utf8");
+  const id = "T56";
+  putPackage(id, "HIGH");
+  const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed(`do ${id}`) }];
+  try {
+    writeFileSync(
+      modelsFile(),
+      modelsWith("reviewer_backup:\n  provider: fake\n  model: backup\n  thinking: high\n  family: a\n"),
+    );
+    trouble = { refuseModels: ["fake/judge"] };
+    const tabs = tabsCreated;
+    const lastStart = readFileSync(fake("last-start"), "utf8");
+    await assert.rejects(tool.execute("id", { id }, ...ctx), (err) => {
+      assert.match(err.message, /reviewer_backup family a equals the executor family a/);
+      assert.match(err.message, /fake\/judge/);
+      assert.match(err.message, /400 insufficient credits/);
+      return true;
+    });
+    assert.equal(tabsCreated, tabs);
+    assert.equal(readFileSync(fake("last-start"), "utf8"), lastStart);
+    assert.equal(existsSync(agentFile("t56_readback")), false);
+  } finally {
+    writeFileSync(modelsFile(), original);
+    trouble = {};
+  }
+});
+
+test("a broken reviewer route is still an error even with a ready backup", async (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  const original = readFileSync(modelsFile(), "utf8");
+  const call = await packageReadyForReview("T54");
+  try {
+    writeFileSync(
+      modelsFile(),
+      original.replace(/reviewer:\n(?:  .*\n)+/, "reviewer:\n  provider: fake\n  family: b\n") + backItUp,
+    );
+    trouble = { refuseModels: ["fake/judge"] };
+    const tabs = tabsCreated;
+    await assert.rejects(call());
+    assert.equal(tabsCreated, tabs);
+    assert.equal(existsSync(agentFile("t54_review")), false);
+  } finally {
+    writeFileSync(modelsFile(), original);
+    trouble = {};
+  }
+});
 
 test("a medium-risk package goes from its package file to the merge, one call per report", async (t) => {
   if (missing) return t.skip(`UNVERIFIED: ${missing}`);
@@ -348,5 +535,22 @@ describe("orch_dispatch", () => {
     assert.equal(call("tab", "create"), undefined);
     await dispatch(8, { reportPath, allowUnmatchedBrief: true });
     assert.ok(call("agent", "start"));
+  });
+
+  test("only the reviewer has a backup: another role still refuses when its model is not ready", async (t) => {
+    if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+    const original = readFileSync(modelsFile(), "utf8");
+    try {
+      writeFileSync(modelsFile(), modelsWith(backItUp));
+      trouble = { refuseModels: ["fake/coder"] };
+      const tabs = tabsCreated;
+      await assert.rejects(dispatch(9), /not ready/);
+      assert.equal(call("tab", "create"), undefined);
+      assert.equal(call("agent", "start"), undefined);
+      assert.equal(tabsCreated, tabs);
+    } finally {
+      writeFileSync(modelsFile(), original);
+      trouble = {};
+    }
   });
 });
