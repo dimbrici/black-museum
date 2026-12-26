@@ -76,6 +76,7 @@ function makeBox() {
     session: join(root, "session.jsonl"),
     waitsFile: join(root, "waits.log"),
     finalDir: join(root, "final"),
+    runs: join(root, "runs"),
     armedAt: Date.now() - 1000,
   };
   mkdirSync(box.finalDir);
@@ -220,6 +221,7 @@ function startRelay(box, extraEnv = {}) {
       sessionTurn: SESSION_TURN,
       armedAt: box.armedAt,
       finalDir: box.finalDir,
+      runsDir: box.runs,
     }),
     "utf8",
   );
@@ -714,6 +716,42 @@ describe("orch_report result is the completion signal", () => {
     assert.equal(event.artifact_or_report, join(box.finalDir, `T9-IMPL-turn-${id}.md`));
     assert.equal(event.extra, `STOP=stop OUTCOME=no_report RESULT='${box.result}' EXCERPT='I think it is fine.'`);
     assert.equal(box.relay.exitCode, null);
+  });
+
+  test("a turn that ended to wait for its own command files nothing, however long the command takes", async () => {
+    box.openInbox();
+    const run = join(box.runs, "t9_executor", "r1");
+    mkdirSync(run, { recursive: true });
+    writeFileSync(join(run, "owner.json"), JSON.stringify({ name: "t9_executor", pane_id: "p", session_file: box.session }));
+    writeFileSync(join(run, "pid"), `${process.pid}\n`);
+    writeFileSync(join(run, "log"), "");
+    // Two seconds: the relay counts whole seconds, so one could pass between two reads.
+    restartRelay(box, { IDLE_GRACE_SECONDS: "2" });
+    box.turnEnd("The test suite is running; I end my turn.");
+    box.state({ agent_status: "idle" });
+    await new Promise((done) => setTimeout(done, 4500));
+    assert.deepEqual(box.inboxEvents(), []);
+
+    // The command ends and the worker is knocked: the turn that waited is still not news.
+    writeFileSync(join(run, "exit"), "0\n");
+    writeFileSync(join(run, "knocks.jsonl"), `${JSON.stringify({ key: "DONE", at: Date.now() / 1000, window: 0 })}\n`);
+    await new Promise((done) => setTimeout(done, 400));
+    assert.deepEqual(box.inboxEvents(), []);
+    box.writeResult({ outcome: "ready", summary: "tests pass", by: "settle_hook" });
+    await box.relayExit;
+    assert.deepEqual(box.inboxEvents().map((event) => event.status), ["settled"]);
+  });
+
+  test("a provider error while a command runs is still reported", async () => {
+    box.openInbox();
+    const run = join(box.runs, "t9_executor", "r1");
+    mkdirSync(run, { recursive: true });
+    writeFileSync(join(run, "owner.json"), JSON.stringify({ name: "t9_executor", pane_id: "p", session_file: box.session }));
+    writeFileSync(join(run, "pid"), `${process.pid}\n`);
+    box.turnEnd("", "error");
+    box.state({ agent_status: "idle" });
+    await waitFor(() => box.inboxEvents().length >= 1);
+    assert.match(box.inboxEvents()[0].extra, /^STOP=error/);
   });
 
   test("a turn still calling tools files nothing", async () => {

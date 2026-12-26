@@ -9,7 +9,9 @@
  * (judgeStop in ./lib/orch-report.mjs). An implementation is ready when its report is written
  * and its work committed; a plan or decision is done when its report is written. If something is missing the worker is told once what, and goes on;
  * if it stops again the hook records `no_report` with what is missing, so the Orchestrator
- * always hears back. A provider error or an abort is not a stop: the relay reports it.
+ * always hears back. A provider error or an abort is not a stop: the relay reports it. Neither is
+ * a turn that ends while the worker's own run_command still runs: the knock wakes it, and the
+ * work is judged at its next stop.
  *
  * A review's pass or fail comes with the reviewer's own cases. The tool runs them in a clean copy
  * of the branch (review_cases.py) and refuses a verdict they do not bear out, while the reviewer
@@ -36,6 +38,7 @@ import {
   reportPathFor,
   writeResult,
 } from "./lib/orch-report.mjs";
+import { KNOCK_PREFIX, awaitsCommand } from "./lib/run-store.mjs";
 
 const REVIEW_CASES_RELATIVE = ".planning/orch/roles/review_cases.py";
 const REVIEW_CASES_MS = 60 * 60_000;
@@ -184,7 +187,9 @@ export default function (pi: ExtensionAPI) {
   // `before_agent_start` (fired once per prompt) rather than `agent_start` (which Pi also
   // fires on `agent.continue()` after a reminder, which would wipe `reminded` and loop forever).
   // Clear any prior open result (question or no_report) so it cannot shadow this run's turn end.
-  pi.on("before_agent_start", async (_event: any, ctx: any) => {
+  // A knock from the worker's own command is not a new prompt: the same work goes on.
+  pi.on("before_agent_start", async (event: any, ctx: any) => {
+    if (event?.prompt?.startsWith(KNOCK_PREFIX)) return;
     reported = false;
     reminded = false;
     if (resultPath) {
@@ -204,6 +209,7 @@ export default function (pi: ExtensionAPI) {
     if (!resultPath || reported) return undefined;
     // Never judge or remind after a provider error or abort; let the relay report STOP=error/aborted.
     if (event?.outcome === "error" || event?.outcome === "aborted") return undefined;
+    if (awaitsCommand(ctx?.sessionManager?.getSessionFile?.())) return undefined;
     const cwd = ctx?.cwd ?? process.cwd();
     const writtenAt = reportWrittenAt(resultPath);
     const head = git(cwd, ["rev-parse", "HEAD"]);
