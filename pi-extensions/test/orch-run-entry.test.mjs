@@ -222,7 +222,7 @@ test("the orchestrator opens a package and does the work itself, in three calls"
   assert.equal(began.details.outcome, "own_work", began.content[0].text);
   const { own } = JSON.parse(readFileSync(join(repo, ".planning", "ledger", `${id}.lanes.json`), "utf8")).implementation;
   writeFileSync(join(own, "src", "b.py"), "b = 1\n");
-  const done = await tool.execute("id", { id, shown: { C1: "the file is there" }, mergeApproval: "add b and merge it" }, ...ctx);
+  const done = await tool.execute("id", { id, shown: { C1: "the file is there", C2: "the file is there" }, mergeApproval: "add b and merge it" }, ...ctx);
   assert.equal(done.details.outcome, "integrated", done.content[0].text);
   assert.equal(readFileSync(join(repo, "src", "b.py"), "utf8"), "b = 1\n");
   assert.ok(existsSync(join(root, "home", "reports", `${id}.md`)));

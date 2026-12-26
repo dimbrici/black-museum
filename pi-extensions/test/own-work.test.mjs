@@ -63,7 +63,7 @@ const JOB = {
   checks: ["python3 test_calc.py"],
   specs_none: "no spec covers it",
 };
-const SHOWN = { C1: "test_calc.py adds 1, 2 and 3" };
+const SHOWN = { C1: "test_calc.py adds 1, 2 and 3", C2: "test_calc.py adds 1, 2 and 3" };
 const APPROVAL = "commit it and merge it into main";
 const GOOD = "def add(a, b, c=0):\n    return a + b + c\n";
 const TEST = "from calc import add\nassert add(1, 2) == 3\n";
@@ -126,6 +126,14 @@ describe("own work, from opening to merge", () => {
     ], { encoding: "utf8" });
     assert.equal(res.status, 0, res.stderr);
     assert.ok(readFileSync(brief, "utf8").includes(`> ${WORDS[0]}`));
+  });
+
+  test("a human message with one decision gives the asked row C1 and the decision C2", async () => {
+    const { id } = await open(JOB);
+    const pkg = readFileSync(join(repo, ".planning/ledger", `${id}.package.yaml`), "utf8");
+    assert.match(pkg, /- id: C1\s+claim: Everything the human asked for in the quoted messages that belongs to this objective is done,\s+exactly as written there\./);
+    assert.match(pkg, /- id: C2\s+claim: add takes three numbers/);
+    assert.ok(pkg.indexOf("claim: Everything the human asked for") < pkg.indexOf("claim: add takes three numbers"));
   });
 
   test("three calls, and code writes every fact", async () => {
