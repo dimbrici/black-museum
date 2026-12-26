@@ -1,4 +1,8 @@
 FROM eval-plain:latest
+# bm's workers start in herdr panes, so pi would keep their sessions inside the container, where
+# they are lost with it. /logs/agent is the trial's log folder on the host, written as the run goes.
+# The orchestrator is not affected: its --session-dir wins over this.
+ENV PI_CODING_AGENT_SESSION_DIR=/logs/agent/worker-sessions
 ARG HERDR_VERSION=v0.9.1
 ARG HERDR_SHA256=f4ccf4de745f2cb9a39a983e9ba3703dad50ec2a58dea83026ceab721bbd8d9e
 RUN curl -fsSL -o /usr/local/bin/herdr https://github.com/herdrdev/herdr/releases/download/${HERDR_VERSION}/herdr-linux-aarch64 \
