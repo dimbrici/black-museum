@@ -96,7 +96,6 @@ Dependencies point strictly inward; [`check_scope.py`](framework/helpers/check_s
 | [docs/installation.md](docs/installation.md) | Installing, upgrading, uninstalling, framework resolution, and troubleshooting `bm`. |
 | [docs/layout.md](docs/layout.md) | Authoritative source-to-installed file map, machine-home vs repo-mode paths, and consumer record ownership. |
 | [pi-extensions/orch-dispatch.md](pi-extensions/orch-dispatch.md) | Reference for `orch_run`, `orch_dispatch`, `orch_status`, `orch_stop`, `orch_sweep`, and relay internals. |
-| [tools/trial-runner/README.md](tools/trial-runner/README.md) | Running isolated Pi skill trials on Harbor. |
 | [docs/glossary.md](docs/glossary.md) | Canonical vocabulary for roles, `orch_report` outcomes, relays, and records. |
 | [docs/contributing-checks.md](docs/contributing-checks.md) | Pre-commit hooks, Conventional Commits, branch naming, and no-attribution checks. |
 | [docs/releasing.md](docs/releasing.md) | Automated `release-please` versioning and tarball release workflow. |
