@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Hand in the work the Orchestrator did itself, the way a worker hands in its own.
+"""Hand in the work the Orchestrator did itself, the way a worker hands in its own; and bring the
+base into any package's worktree.
 
     own_work.py <repo> <ID> <shown>     commit, write the report and its result file
     own_work.py <repo> <ID> --take-base bring the base into the worktree, conflicts included

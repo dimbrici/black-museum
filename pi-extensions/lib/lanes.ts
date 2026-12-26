@@ -21,6 +21,8 @@ export interface Assignment {
   report: string;
   fixCycle?: number;
   findings?: string;
+  /** The branch was done but did not go together with its base, which is now merged into the folder. */
+  takesBase?: boolean;
 }
 
 /** The last worker started for a lane. */
@@ -32,7 +34,7 @@ export interface Dispatch {
   report: string;
   /** The fix cycle it was started in, 0 before the first. */
   cycle: number;
-  /** The branch head when it was started. */
+  /** The branch head when it was started, or when the base was merged into its folder. */
   head: string | null;
   /** A result counts only when it was written after this. */
   armedAt: number;
@@ -40,6 +42,8 @@ export interface Dispatch {
   returned: number;
   /** Its result may not be used any more; the lane needs a new worker. */
   void?: boolean;
+  /** The base was merged into its folder at `head`, for it to sort out and commit. */
+  takesBase?: boolean;
   /** Set when the Orchestrator does this work itself: the folder it works in. */
   own?: string;
 }
@@ -62,7 +66,7 @@ export function assign(
   packageReport: string,
   work: LaneName,
   n: number,
-  extra: Pick<Assignment, "fixCycle" | "findings"> = {},
+  extra: Pick<Assignment, "fixCycle" | "findings" | "takesBase"> = {},
 ): Assignment {
   const role = `_${ROLE_WORD[work]}${n > 1 ? n : ""}`;
   const name = id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "");
