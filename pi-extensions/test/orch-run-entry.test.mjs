@@ -440,6 +440,11 @@ test("orch_open and the package check ask the same two questions about simple wo
   for (const [name, ask] of Object.entries(simple)) assert.ok(description.includes(`${name}: ${ask}`), name);
 });
 
+test("orch_open does not press for golden commands", (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  assert.deepEqual([...openTool.parameters.properties.refactor.required].sort(), ["measure", "metric"]);
+});
+
 test("a dispatch refused because the name is taken opens no tab", async (t) => {
   if (missing) return t.skip(`UNVERIFIED: ${missing}`);
   writeFileSync(agentFile("t9_research"), "idle");
