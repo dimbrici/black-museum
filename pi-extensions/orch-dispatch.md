@@ -466,7 +466,7 @@ Whether a package was replaced is read from the package files (`replaces`), so t
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `id` | — | Package id; reads `.planning/ledger/<id>.package.yaml`, which `orch_open` or a Planner wrote. |
-| `mergeApproval` | none | The human's own words that approve this merge. They are recorded in the ledger at once, so they can be given early. |
+| `mergeApproval` | none | The human's own words that approve this merge. They are recorded in the ledger. Given early, they cover whatever the package becomes; given for an accepted package, they cover that commit only. When its code changes after that, only words passed once the new code is accepted count. |
 | `message` | none | For the package's worker that asked something or stopped: the answer or instruction. |
 | `self` | none | `true`: the Orchestrator does this low-risk work itself. `false`: hand work it started to a worker. |
 | `shown` | none | Hands in the Orchestrator's own work: how each contract id and spec reference was shown, and an open `doubt`. |
@@ -500,7 +500,7 @@ nothing that is done, so it is also how a new session picks a package up.
 | `review_failed` | The verdict is FAIL. Read the findings; the next call starts the fix cycle. |
 | `review_void` | The review does not count. The next call starts a fresh one. |
 | `needs_approval` | Accepted, and waiting for the human. |
-| `merge_failed` | The merge was refused or undone; the text says why. |
+| `merge_failed` | The merge was refused or undone; the text says why. After a conflict or a check that fails on both sides together, the base is merged into the worktree and the executor is told, twice at most; when it is gone, a new one starts (`started`). |
 | `integrated` | Merged and recorded. |
 | `blocked` | A decision is needed; the text says which. |
 

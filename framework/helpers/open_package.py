@@ -106,7 +106,7 @@ def next_id(repo):
 
 
 def is_merged(repo, pkg):
-    return merge_package.ledger_state_and_auth(repo, pkg)[0] == "INTEGRATED"
+    return merge_package.ledger_state_and_approvals(repo, pkg)[0] == "INTEGRATED"
 
 
 def last_merged(repo):
