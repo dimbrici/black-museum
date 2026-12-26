@@ -279,7 +279,8 @@ def try_on_base(repo, pkg):
             row_id = row.get("id") or row.get("claim")
             if inline_code_without_test(cmd):
                 problems.append(
-                    f"contract {row_id}: regression_test passes on base {pkg['base']} today: {cmd}"
+                    f"contract {row_id}: regression_test passes on base {pkg['base']} today: {cmd}; "
+                    f"it must fail before the fix: give a command that does, or leave regression_test out."
                 )
             else:
                 notes.append(

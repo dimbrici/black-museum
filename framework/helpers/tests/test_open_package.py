@@ -361,6 +361,7 @@ def test_contract_regression_test_passing_inline_refuses(repo):
         open_package.open_package(repo, _with_regression(cmd))
     text = str(err.value)
     assert "C1" in text and cmd in text and "main" in text
+    assert "it must fail before the fix: give a command that does, or leave regression_test out." in text
     assert not os.path.exists(os.path.join(repo, ".planning", "ledger", "T1.package.yaml"))
 
 
