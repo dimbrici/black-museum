@@ -121,12 +121,15 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     return { outcome: "blocked", text: `${id} was replaced by ${world.status.replaced_by}. NEXT: ${caller.goOn(world.status.replaced_by)}.` };
   }
   const approval = oneLine(request.mergeApproval);
+  let outdated = false;
   if (approval && !world.status.authorized && world.status.route && !CLOSED_STATES.includes(world.status.state ?? "")) {
-    // Words given for finished code are for that commit. Earlier ones are an approval in advance, but
-    // once an approval has lapsed only one for the new, accepted code counts.
+    // Words given for finished code are for that commit, and before that they are an approval in
+    // advance. Once the package was accepted and its code changed, they may be about the old code.
     const { state, missing, head, scope, lapsed } = world.status;
-    const finished = !request.shown && missing === null && ACCEPTED_STATES.includes(state ?? "");
-    if (finished || !lapsed) {
+    const accepted = ACCEPTED_STATES.includes(state ?? "");
+    const finished = accepted && !request.shown && missing === null;
+    outdated = !finished && (accepted || lapsed);
+    if (!outdated) {
       ledger.append("Merge authorized", `scope: ${scope}${finished ? `\ncommit: ${head}` : ""}\nhuman: ${approval}`);
       world = await look();
     }
@@ -172,7 +175,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const { status, loop, workers } = world;
     switch (step.do) {
       case "start":
-        if (!caller.writesCode) return start(step);
+        if (!caller.writesCode) return mergeLeftOpen(step) ? start({ do: "start", work: "implementation" }, true) : start(step);
         if (status.route === "high-risk") return { outcome: "blocked", text: `${id} is on the high-risk route (${status.reason}). ${caller.noHighRisk}` };
         return step.work === "implementation" || step.work === "fix" ? startOwn(step) : start(step);
       case "wait":
@@ -203,7 +206,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
         if (status.state !== "AWAITING_INTEGRATION") ledger.append("AWAITING_INTEGRATION", `scope: ${status.scope}`);
         return {
           outcome: "needs_approval",
-          text: `${id} is accepted and waits for the human to approve the merge ${status.scope}${status.lapsed ? `. The code changed after they approved it, so that approval does not count any more: tell them what changed` : ""}. NEXT: ask, then ${caller.approve(id)}.`,
+          text: `${id} is accepted and waits for the human to approve the merge ${status.scope}${status.lapsed || outdated ? `. The code changed after they approved it, so that approval does not count any more: tell them what changed` : ""}. NEXT: ask, then ${caller.approve(id)}.`,
         };
       case "merge": {
         const merged = await deps.run("merge");
@@ -247,7 +250,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const assignment = assign(id, status.report, work, n, extra);
     const { agent, task, report } = assignment;
     // Recorded first as well: a worker that started unseen would get a second one beside it.
-    writeDispatch(cwd, id, work, { n, agent, task, report, cycle, head: status.head, armedAt: Date.now(), returned: 0 });
+    writeDispatch(cwd, id, work, { n, agent, task, report, cycle, head: status.head, armedAt: Date.now(), returned: 0, ...(takesBase ? { takesBase } : {}) });
     const note = await deps.start(assignment);
     const state = step.work === "implementation" ? "IMPLEMENTING" : work === "review" ? "REVIEWING" : null;
     if (state && status.state !== state) {
@@ -349,10 +352,16 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     }
     await tell(
       "implementation",
-      { ...here, returned: here.returned + 1 },
+      { ...here, returned: here.returned + 1, takesBase: true, head: world.status.head },
       `The merge of package ${id} failed:\n\n${why}\n\nThe base is now merged into your worktree and not committed yet, with conflict markers where files clash. Keep what both sides meant, run the package's checks, finish with git add and git commit, add what you changed to the end of your report and stop.`,
     );
     return { outcome: "merge_failed", text: `${why}\nSent back to ${here.agent}, with the base merged into its folder. NEXT: call orch_wait.` };
+  }
+
+  /** The last executor left before it committed the merge it was given, so the next one gets that same work. */
+  function mergeLeftOpen(step: Extract<Step, { do: "start" }>): boolean {
+    const last = world.workers.implementation;
+    return (step.work === "implementation" || step.work === "fix") && last?.takesBase === true && last.head === world.status.head;
   }
 
   function waiting(work: LaneName): RunResult {
