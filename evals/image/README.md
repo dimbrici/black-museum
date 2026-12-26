@@ -29,3 +29,7 @@ Build in this order.
    ```
 
 `bm.tgz` is a build output and git ignores it. The herdr binary is the `linux-aarch64` one, so the image needs an arm64 Docker host.
+
+## Session transcripts
+
+A trial's folder holds every pi session of the run: the orchestrator's in `agent/pi/sessions/`, and the workers' (builder, reviewer and the rest) in `agent/worker-sessions/`. Each file names its session, such as `builder`. The workers' folder is separate because Harbor takes one file of `pi/sessions/` as the main session.
