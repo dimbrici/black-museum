@@ -55,7 +55,9 @@ export async function openPackage({ cwd, reportDir, words, ...judgments }: OpenR
   const { replaces } = judgments;
   if (replaces) await refuseLiveWorkers(cwd, replaces, deps);
   refuseInventedQuotes(cwd, [...words, ...((replaces && readRequest(cwd, replaces)) || [])], judgments);
-  const res = await deps.run(JSON.stringify({ ...judgments, report_dir: reportDir }));
+  const decided = Array.isArray(judgments.contract) && judgments.contract.length > 0;
+  const asked = words.length > 0 && !decided;
+  const res = await deps.run(JSON.stringify({ ...judgments, report_dir: reportDir, ...(asked ? { asked: true } : {}) }));
   if (res.code !== 0) {
     const problems = (res.stderr || res.stdout).trim().split("\n").map((l) => `  - ${l.replace(/^open_package: /, "")}`);
     throw new Error(`no package was opened:\n${problems.join("\n")}`);

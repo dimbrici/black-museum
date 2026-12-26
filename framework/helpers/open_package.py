@@ -6,7 +6,8 @@
 The request holds judgments: objective, risk_answers, owned_paths, contract, specs or specs_none,
 and when needed checks, protected_paths, tests_may_change, refactor, route, plan, skills. An `id` is
 taken when the task has one already. `report_dir` says where reports go; the caller sets it.
-Code fills in the rest:
+`asked: true` says the human's messages were given; with no `plan`, code puts one row for them
+first unless a contract row with that claim is already there. Code fills in the rest:
 
   id        the next free T<number>
   risk      what the risk_answers give: the highest yes, else LOW for a simple task, else MEDIUM
@@ -61,7 +62,9 @@ USAGE = "usage: open_package.py <repo> <request json>"
 # In the order they are written.
 JUDGMENTS = ("objective", "risk_answers", "route", "owned_paths", "protected_paths", "tests_may_change", "contract",
              "checks", "specs", "specs_none", "refactor", "plan", "skills")
-CALL_FIELDS = ("id", "replaces", "report_dir")
+CALL_FIELDS = ("id", "replaces", "report_dir", "asked")
+ASKED_CLAIM = "Everything the human asked for in the quoted messages that belongs to this objective is done, exactly as written there."
+ASKED_EVIDENCE = "A test or command for each of their sentences."
 NUMBERED = re.compile(r"^T(\d+)")
 CANNOT_RUN = (126, 127)
 # git's own exit codes when it is run where there is no repository.
@@ -150,6 +153,18 @@ def number_claims(contract):
     return [row if row.get("id") else {"id": next(free), **row} for row in contract]
 
 
+def with_asked_row(contract, asked, plan):
+    """The row for the human's messages, unless a plan covers the objective or the row is there."""
+    if not asked or plan:
+        return contract
+    if contract is not None and (not isinstance(contract, list) or not all(isinstance(row, dict) for row in contract)):
+        return contract
+    rows = contract or []
+    if any(row.get("claim") == ASKED_CLAIM for row in rows):
+        return contract
+    return [{"claim": ASKED_CLAIM, "evidence": ASKED_EVIDENCE}, *rows]
+
+
 def risk_of(answers, questions, old):
     """The risk the answers give, never below that of the package replaced. None without usable answers."""
     found = [old["risk"]] if old else []
@@ -181,7 +196,7 @@ def compose(repo, request, questions):
         fields.pop("specs", None)
         fields.pop("specs_none", None)
     fields.update(given)
-    fields["contract"] = number_claims(fields.get("contract"))
+    fields["contract"] = number_claims(with_asked_row(fields.get("contract"), request.get("asked"), fields.get("plan")))
 
     # None when there is nothing to take them from: package_file.check refuses that.
     fields["checks"], checks_from = checks_for(repo, fields.get("owned_paths"), given.get("checks"), (old or {}).get("checks"))

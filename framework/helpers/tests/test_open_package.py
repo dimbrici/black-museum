@@ -80,6 +80,59 @@ def without_checks():
     return {k: v for k, v in REQUEST.items() if k != "checks"}
 
 
+ASKED_CLAIM = "Everything the human asked for in the quoted messages that belongs to this objective is done, exactly as written there."
+ASKED_EVIDENCE = "A test or command for each of their sentences."
+
+
+def without_contract():
+    return {k: v for k, v in REQUEST.items() if k != "contract"}
+
+
+def test_asked_with_no_contract_gets_the_code_row_first(repo):
+    got = open_package.open_package(repo, {**without_contract(), "asked": True})
+    pkg = package_file.load(package_file.find(repo, got["id"]))
+    assert pkg["contract"] == [{"id": "C1", "claim": ASKED_CLAIM, "evidence": ASKED_EVIDENCE}]
+    assert "asked" not in pkg
+
+
+def test_asked_keeps_the_orchestrators_own_decisions_after_that_row(repo):
+    got = open_package.open_package(repo, {**REQUEST, "asked": True})
+    pkg = package_file.load(package_file.find(repo, got["id"]))
+    assert pkg["contract"] == [
+        {"id": "C1", "claim": ASKED_CLAIM, "evidence": ASKED_EVIDENCE},
+        {"id": "C2", "claim": "a works", "evidence": "make test"},
+    ]
+
+
+def test_asked_with_a_plan_adds_no_row_of_its_own(repo):
+    got = open_package.open_package(repo, {**REQUEST, "asked": True, "plan": "plan.md"})
+    pkg = package_file.load(package_file.find(repo, got["id"]))
+    assert pkg["contract"] == [{"id": "C1", "claim": "a works", "evidence": "make test"}]
+
+
+def test_not_asked_with_no_contract_is_still_refused(repo):
+    with pytest.raises(open_package.Refuse, match="missing required field: contract"):
+        open_package.open_package(repo, without_contract())
+
+
+def test_replaces_does_not_add_the_asked_row_twice(repo):
+    open_package.open_package(repo, {**without_contract(), "asked": True})
+    got = open_package.open_package(repo, {"replaces": "T1", "asked": True})
+    pkg = package_file.load(package_file.find(repo, got["id"]))
+    assert pkg["contract"] == [{"id": "C1", "claim": ASKED_CLAIM, "evidence": ASKED_EVIDENCE}]
+
+
+def test_replaces_with_a_new_contract_keeps_the_asked_row_once_and_first(repo):
+    open_package.open_package(repo, {**without_contract(), "asked": True})
+    decided = [{"claim": "a works", "evidence": "make test"}]
+    got = open_package.open_package(repo, {"replaces": "T1", "asked": True, "contract": decided})
+    pkg = package_file.load(package_file.find(repo, got["id"]))
+    assert pkg["contract"] == [
+        {"id": "C1", "claim": ASKED_CLAIM, "evidence": ASKED_EVIDENCE},
+        {"id": "C2", "claim": "a works", "evidence": "make test"},
+    ]
+
+
 def set_commands(repo, commands):
     write(os.path.join(repo, change_checks.LIST_RELATIVE), f"commands: {json.dumps(commands)}\nchecks: []\n")
 

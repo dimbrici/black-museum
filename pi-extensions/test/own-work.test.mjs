@@ -12,6 +12,7 @@ import { after, beforeEach, describe, test } from "node:test";
 import { ownFolders, readDispatches } from "../lib/lanes.ts";
 import { freshResult } from "../lib/session-turn.mjs";
 import { openPackage } from "../lib/open-package.ts";
+import { saveRequest } from "../lib/request.ts";
 import { runPackage } from "../lib/run-package.ts";
 
 const FRAMEWORK = join(import.meta.dirname, "..", "..", "framework");
@@ -108,6 +109,25 @@ async function refused(id, result, words) {
 }
 
 describe("own work, from opening to merge", () => {
+  test("a human message with no contract gets the asked row first and stays in the brief", async () => {
+    const { contract, ...rest } = JOB;
+    const opened = await open(rest);
+    const text = readFileSync(join(repo, ".planning/ledger", `${opened.id}.package.yaml`), "utf8");
+    assert.match(text, /claim: Everything the human asked for in the quoted messages that belongs to this objective is done,\s+exactly as written there\./);
+    assert.match(text, /evidence: A test or command for each of their sentences\./);
+    saveRequest(repo, opened.id, WORDS);
+    const brief = join(repo, "brief.md");
+    const res = spawnSync("python3", [
+      join(FRAMEWORK, "helpers", "build_brief.py"), repo, opened.id, "implementation",
+      "--report", join(dirname(repo), "reports", `${opened.id}.md`),
+      "--out", brief,
+      "--roles-dir", join(FRAMEWORK, "roles"),
+      "--skills-dir", join(FRAMEWORK, "skills"),
+    ], { encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+    assert.ok(readFileSync(brief, "utf8").includes(`> ${WORDS[0]}`));
+  });
+
   test("three calls, and code writes every fact", async () => {
     const opened = await open(JOB);
     assert.equal(opened.id, "T1");
@@ -284,7 +304,7 @@ describe("opening", () => {
     assert.match((await open({ ...JOB, checks: ["false"] })).text, /fails on main today: false/);
   });
   test("every problem of a bad request is named at once", async () => {
-    await assert.rejects(open({ objective: "x", risk_answers: NO }), (e) => /owned_paths/.test(e.message) && /contract/.test(e.message) && /specs/.test(e.message));
+    await assert.rejects(open({ objective: "x", risk_answers: NO }), (e) => /owned_paths/.test(e.message) && /specs/.test(e.message));
     nothingWritten();
   });
   test("a task counts as simple only on words the human wrote or a cited spec holds", async () => {
@@ -326,7 +346,7 @@ describe("replacing a package", () => {
     assert.match(old.text, /T2/);
     await run("T2", { self: true });
     assert.equal(readFileSync(join(ownFolders(repo)[0], "calc.py"), "utf8"), GOOD);
-    const done = await finish("T2");
+    const done = await finish("T2", { shown: { C1: SHOWN.C1, C2: SHOWN.C1 } });
     assert.equal(done.outcome, "integrated", done.text);
   });
   test("a path that asked for a reviewer asks for one from the start in the replacement", async () => {
