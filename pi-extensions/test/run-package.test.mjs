@@ -472,6 +472,33 @@ describe("a branch that does not go together with its base", () => {
     });
   }
 
+  const goes = (agent) => (w.workers = { ...w.workers, [agent]: { ...w.workers[agent], agent: "gone" } });
+
+  for (const [name, before, second] of [["the new executor", () => goes("t1_executor"), "t1_executor2"], ["the one that was told", () => {}, "t1_executor"]]) {
+    test(`when ${name} vanishes before it committed the merge, the next one is told about it as well`, async () => {
+      await clash(problems["a conflict"], before);
+      goes(second);
+      assert.equal((await call()).outcome, "started");
+      assert.deepEqual([w.started.at(-1).work, w.started.at(-1).takesBase], ["implementation", true]);
+    });
+  }
+
+  test("after a fix cycle that next one gets the merge, not the findings that were already fixed", async () => {
+    await reviewed("fail");
+    await call();
+    await call();
+    reports("ready");
+    await call();
+    reports("pass");
+    w.answers.merge = problems["a conflict"];
+    goes("t1_executor2");
+    assert.equal((await call(APPROVED)).outcome, "started");
+    goes("t1_executor3");
+    await call();
+    const { agent, takesBase, findings } = w.started.at(-1);
+    assert.deepEqual([agent, takesBase, findings], ["t1_executor4", true, undefined]);
+  });
+
   test("it goes back to the same executor twice at most", async () => {
     await ready();
     w.answers.merge = problems["a conflict"];
