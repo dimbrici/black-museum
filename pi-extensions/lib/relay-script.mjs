@@ -194,7 +194,11 @@ turn_end_check() {
     extra="STOP=$stop OUTCOME=$outcome RESULT=$(sq "$RESULT") EXCERPT=$(sq "$excerpt")"
   fi
   emit "$status" "$st" "$final" "$extra"
-  [ "$status" = settled ] && { : >"$TOLD"; exit 0; }
+  local sent=$?
+  if [ "$status" = settled ]; then
+    [ "$sent" -eq 0 ] && : >"$TOLD"
+    exit 0
+  fi
   return 0
 }
 
@@ -215,8 +219,7 @@ while true; do
     fi
     relay_log "state=gone confirmed_reads=$gone_reads"
     if [ "$gone_reads" -ge 3 ]; then
-      emit gone unknown "$REPORT" "GONE_READS=$gone_reads"
-      : >"$TOLD"
+      emit gone unknown "$REPORT" "GONE_READS=$gone_reads" && : >"$TOLD"
       exit 0
     fi
   else

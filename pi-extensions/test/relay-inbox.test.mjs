@@ -605,6 +605,8 @@ describe("orch_wait", () => {
     ["cannot be read", { herdr: { code: 1, stderr: "socket closed" } }, /herdr did not say how it is.*socket closed/],
     ["left while its relay was gone", { relayRuns: false, herdr: { code: 1, stderr: JSON.stringify({ error: { code: "agent_not_found" } }) } }, /t9_executor is gone, but its relay stopped before it said so/],
     ["handed in while its relay was gone", { status: "idle", relayRuns: false, result: { kind: "implementation", outcome: "ready" } }, /t9_executor has handed in \(ready\), but its relay stopped before it said so/],
+    ["handed in while its relay was gone and herdr does not answer", { relayRuns: false, herdr: { code: 1, stderr: "socket closed" }, result: { kind: "implementation", outcome: "ready" } }, /t9_executor has handed in \(ready\)/],
+    ["was finished with before herdr stopped answering", { told: true, relayRuns: false, herdr: { code: 1, stderr: "socket closed" } }, /found:\nNo worker is at work/],
     ["was prompted again after it handed in", { told: true, relayRuns: false, result: { kind: "implementation", outcome: "ready" } }, /t9_executor is working, but its relay has stopped/],
     ["has left", { told: true, relayRuns: false, herdr: { code: 1, stderr: JSON.stringify({ error: { code: "agent_not_found" } }) } }, /No worker is at work/],
     ["has handed in", { told: true, relayRuns: false, status: "idle", result: { kind: "implementation", outcome: "ready" } }, /No worker is at work/],
@@ -650,6 +652,17 @@ describe("orch_wait", () => {
     writeFileSync(join(relay, "T9-watch.sh"), readFileSync(join(relay, "T9-watch.sh"), "utf8").replace("ARMED_AT='1'", "ARMED_AT='2'"));
     writeFileSync(join(relay, "T9A-watch.sh"), `AGENT='t9_executor'\nTASK='T9A'\nRESULT='${old}'\nARMED_AT='1'\n`);
     assert.match(await afterMinutes(fake, 11), /t9_executor is blocked/);
+  });
+
+  test("a quote in the folder's name does not cut the paths of a worker", async (t) => {
+    const fake = await midTurn(t);
+    if (!fake) return;
+    worker(fake, { status: "idle", relayRuns: false });
+    const result = join(box.root, "O'Brien.json");
+    writeFileSync(result, JSON.stringify({ kind: "implementation", outcome: "ready" }));
+    const quoted = result.replaceAll("'", "'\\''");
+    writeFileSync(join(box.root, "home", "relay", "T9-watch.sh"), `AGENT='t9_executor'\nRESULT='${quoted}'\nARMED_AT='1'\nTOLD='/nowhere'\n`);
+    assert.match(await afterMinutes(fake, 11), /has handed in \(ready\)/);
   });
 
   test("a worker that says it works but wrote nothing for half an hour is stuck", async (t) => {

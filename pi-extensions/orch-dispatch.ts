@@ -48,7 +48,7 @@ import { awaitsCommand } from "./lib/run-store.mjs";
 import { openPackage } from "./lib/open-package.ts";
 import { saveRequest, wordsOf } from "./lib/request.ts";
 import { runPackage, type HelperStep, type RunDeps } from "./lib/run-package.ts";
-import { agentLookup, isWaitingForCommand, relayAlive, relayIndex, sh, type HerdrAgent } from "./lib/live-workers.ts";
+import { agentLookup, isWaitingForCommand, markTold, relayAlive, relayIndex, sh, type HerdrAgent } from "./lib/live-workers.ts";
 import type { Dispatch, Sighting } from "./lib/lanes.ts";
 import { briefPlan } from "./lib/built-brief.mjs";
 import {
@@ -1015,10 +1015,11 @@ export default function (pi: ExtensionAPI) {
       timeoutMs: Type.Optional(Type.Number({ description: `Milliseconds to wait for each agent to disappear (default ${DEFAULT_STOP_MS})` })),
     }),
 
-    async execute(_id, params) {
+    async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
       const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
 
+      const relays = relayIndex(ctx.cwd);
       const closePane = params.closePane !== false;
       const closeTab = params.closeTab !== false;
       const timeout = params.timeoutMs ?? DEFAULT_STOP_MS;
@@ -1033,6 +1034,7 @@ export default function (pi: ExtensionAPI) {
 
         if (lookup.state === "absent") {
           row.outcome = "already gone";
+          markTold(relays[name]);
           lines.push(`${name}: already gone`);
           details.push(row);
           continue;
@@ -1060,6 +1062,7 @@ export default function (pi: ExtensionAPI) {
           await sleep(POLL_MS);
         }
         row.outcome = gone ? "gone" : "STILL PRESENT after timeout";
+        if (gone) markTold(relays[name]);
 
         if (gone && closePane && pane) {
           if (isProtectedPane(paneInfo)) {
@@ -1179,9 +1182,7 @@ export default function (pi: ExtensionAPI) {
           const res = await sh(pi, "pkill", ["-f", relay.script]);
           if (res.code !== 0) continue;
           killedRelays.push(relay.script);
-          // The sweep itself says that this worker is gone, so orch_wait need not.
-          const told = index[relay.agent]?.told;
-          if (told) writeFileSync(told, "", "utf8");
+          markTold(index[relay.agent]);
         }
         for (const tab of plan.emptyTabs) {
           const res = await sh(pi, "herdr", ["tab", "close", tab.tab_id]);
@@ -1204,6 +1205,11 @@ export default function (pi: ExtensionAPI) {
         `  untracked reports  : ${plan.untrackedReports.length} worktree(s)`,
         `  prunable worktrees : ${plan.prunableWorktrees.length}${dryRun ? "" : pruned ? " (pruned)" : ""}`,
       ];
+      for (const relay of plan.staleRelays) {
+        const entry = index[relay.agent];
+        const outcome = freshResult(entry?.result, entry?.armedAt)?.result?.outcome;
+        lines.push(`    ${relay.agent} is gone${outcome ? `, it had reported ${outcome}` : " and had reported nothing"}`);
+      }
       for (const item of plan.untrackedReports) {
         lines.push(`    ${item.worktree}: ${item.files.join(", ")}`);
       }

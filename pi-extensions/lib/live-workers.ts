@@ -5,7 +5,7 @@
  * `checkWorkers` about all of them, so that a quiet wait costs no model call.
  */
 
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readAgentGet } from "./herdr-agent.mjs";
@@ -82,10 +82,10 @@ export function relayIndex(cwd: string): Record<string, RelayEntry> {
     } catch {
       continue;
     }
-    // Values are written with shellQuote(); read back the simple single-quoted form
+    // Values are written with shellQuote(), which writes a quote inside as '\''; read that back
     // and skip anything that does not match rather than guessing. Accept "KEY='v'"
     // whether it owns its line or sits after a semicolon on a packed line.
-    const field = (key: string) => new RegExp(`(?:^|[;\\s])${key}='([^']*)'`, "m").exec(text)?.[1];
+    const field = (key: string) => new RegExp(`(?:^|[;\\s])${key}='((?:[^']|'\\\\'')*)'`, "m").exec(text)?.[1].replaceAll("'\\''", "'");
     const agent = field("AGENT");
     if (!agent) continue;
     const rawArmed = field("ARMED_AT");
@@ -147,15 +147,24 @@ async function hasTheOrchestratorHeard(pi: Exec, relay: RelayEntry, what: string
   return { about: "untold", says: `${what}, but its relay stopped before it said so` };
 }
 
+/** The Orchestrator learned from a tool that this worker is gone, so orch_wait need not say it. */
+export function markTold(relay: RelayEntry | undefined): void {
+  if (relay?.told) writeFileSync(relay.told, "", "utf8");
+}
+
 async function see(pi: Exec, cwd: string, name: string, relay: RelayEntry, now: number): Promise<Seen> {
   const found = await agentLookup(pi, name);
   const result = freshResult(relay.result, relay.armedAt)?.result;
   const handedIn = result !== undefined && !OPEN_OUTCOMES.includes(result.outcome);
-  if (found.state === "unknown") return handedIn ? "over" : { about: "unknown", says: `cannot be checked, herdr did not say how it is: ${found.detail}` };
+  if (found.state === "unknown") {
+    const heard = await hasTheOrchestratorHeard(pi, relay, `has handed in (${result?.outcome})`);
+    if (handedIn || heard === "over") return heard;
+    return { about: "unknown", says: `cannot be checked, herdr did not say how it is: ${found.detail}` };
+  }
   if (found.state === "absent") return hasTheOrchestratorHeard(pi, relay, "is gone");
   const { agent } = found;
   const status = agent.agent_status;
-  if (handedIn && status !== "working") return hasTheOrchestratorHeard(pi, relay, `has handed in (${result.outcome})`);
+  if (handedIn && !["working", "blocked"].includes(status ?? "")) return hasTheOrchestratorHeard(pi, relay, `has handed in (${result.outcome})`);
   if (status === "blocked") return { about: "blocked", says: "is blocked, usually by its provider" };
   if (status === "working" || (!result && isWaitingForCommand(cwd, agent))) {
     const minutes = status === "working" ? silentMinutes(agent.agent_session?.value, now) : null;
@@ -171,8 +180,9 @@ async function see(pi: Exec, cwd: string, name: string, relay: RelayEntry, now: 
 export async function checkWorkers(pi: Exec, cwd: string, now = Date.now()): Promise<{ findings: Finding[]; working: number }> {
   const findings: Finding[] = [];
   let working = 0;
-  for (const [worker, relay] of Object.entries(relayIndex(cwd))) {
-    const seen = await see(pi, cwd, worker, relay, now);
+  // All at once: a herdr that hangs costs one timeout, not one for every worker there ever was.
+  const seenOf = async ([worker, relay]: [string, RelayEntry]) => ({ worker, relay, seen: await see(pi, cwd, worker, relay, now) });
+  for (const { worker, relay, seen } of await Promise.all(Object.entries(relayIndex(cwd)).map(seenOf))) {
     if (seen === "working") working += 1;
     else if (seen !== "over") findings.push({ worker, about: `${relay.armedAt} ${seen.about}`, line: `${worker} ${seen.says}` });
   }

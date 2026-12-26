@@ -690,6 +690,16 @@ describe("orch_report result is the completion signal", () => {
     assert.equal(events[0].extra, `OUTCOME=ready RESULT='${box.result}' SUMMARY='all green'`);
   });
 
+  test("an end that could not be delivered is not marked as told", async () => {
+    // The inbox is closed, and there is no Orchestrator to prompt.
+    restartRelay(box, { ORCH_TARGET: "" });
+    box.writeResult({ outcome: "ready", summary: "" });
+    box.state({ agent_status: "done" });
+    await box.relayExit;
+    assert.match(relayLog(box), /event NOT delivered/);
+    assert.equal(existsSync(join(box.root, "told")), false);
+  });
+
   test("a final message without a result files ONE turn_ended event and keeps watching", async () => {
     box.openInbox();
     restartRelay(box, { IDLE_GRACE_SECONDS: "0" });
