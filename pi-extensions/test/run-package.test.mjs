@@ -353,6 +353,20 @@ describe("the human's approval", () => {
     assert.deepEqual(approvals(), ["commit1"]);
   });
 
+  test("words about the accepted code, passed only after it changed, are for neither the new code nor whatever comes", async () => {
+    await ready();
+    await call();
+    await call({ message: "use a shorter name" });
+    reports("ready");
+    w.head = "commit2";
+    const asked = await call(APPROVED);
+    assert.equal(asked.outcome, "needs_approval");
+    assert.match(asked.text, /changed after/);
+    assert.deepEqual(approvals(), []);
+    assert.equal((await call({ mergeApproval: "yes, that too" })).outcome, "integrated");
+    assert.deepEqual(approvals(), ["commit2"]);
+  });
+
   test("one already in the ledger is enough", async () => {
     seed("## Merge authorized\n\nscope: pkg/T1 -> main\n");
     await ready();
