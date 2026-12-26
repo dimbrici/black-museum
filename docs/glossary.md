@@ -186,7 +186,7 @@ Observers of detached commands and open tool calls respectively; time alerts rep
 
 ### run_command
 
-Long-local-command tool returning a run folder; the owner inspects status and chooses whether to extend or stop.
+Long-local-command tool returning a run folder; the owner inspects status and chooses whether to extend or stop. A worker whose command still runs has not finished.
 
 ### orch_status, orch_stop, and orch_sweep
 

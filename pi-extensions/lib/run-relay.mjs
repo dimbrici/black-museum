@@ -3,8 +3,8 @@
 // own subprocess.
 //
 // It is the command half of the two watchers. The other half is the dispatch
-// relay armed by orch_dispatch, which watches the agent. Neither reads the
-// other's data: this one reads nothing outside its own run folder.
+// relay armed by orch_dispatch, which watches the agent and stays quiet while a
+// run here will still wake it. This one reads nothing outside its own run folder.
 //
 // It never stops, extends or judges a run, and it never kills. Its escalation is
 // a text event to the Orchestrator saying a knock went unanswered -- which is not
@@ -21,7 +21,9 @@ import { herdrBin, listAgents, ownerMatch } from "./run-identity.mjs";
 import { emitEvent } from "./orch-events.mjs";
 import {
   KNOCK_GRACE_SECONDS,
+  KNOCK_PREFIX,
   appendKnock,
+  lookedAt,
   readKnocks,
   readSnapshot,
   runVerdict,
@@ -49,16 +51,14 @@ function pause(ms) {
  */
 export function decide(snap, nowSec, limits, knocks) {
   if (snap.state === "STOPPED") return [{ action: "exit", reason: "stopped" }];
-  // An escalation is one event per run. If the marker is there, this relay's job is
-  // done even after a restart, so it leaves rather than watching on.
-  if (snap.escalated) return [{ action: "exit", reason: "already_escalated" }];
 
   const actions = [];
   const verdict = runVerdict({ ...snap, now: nowSec });
 
   // One knock per event worth knocking: DONE and CRASHED once each, STALLED once per
-  // quiet window, OVERLONG once per deadline. The window or deadline carried in the
-  // knock record is what makes a later knock a different event, not a repeat.
+  // quiet window, OVERLONG once per deadline and again when a look has bought one more
+  // time limit. The window or deadline carried in the knock record is what makes a
+  // later knock a different event, not a repeat.
   if (verdict && !knocks.some((entry) => entry.key === verdict.key && entry.window === verdict.window)) {
     actions.push({ action: "knock", state: verdict.key, exit: verdict.exit, window: verdict.window });
   }
@@ -68,19 +68,19 @@ export function decide(snap, nowSec, limits, knocks) {
   }
 
   // A knock is answered when the owner acts on the run: status, extend and stop all
-  // write `ack`. The owner being `working` proves nothing about this run.
-  const unanswered = knocks.filter((entry) => entry.at && entry.at > snap.ack).at(-1);
+  // write `ack`. The owner being `working` proves nothing about this run. An escalation
+  // counts as a look too: it is sent once for a knock, and the watch goes on, because
+  // a worker that waits for this run has nobody else to wake it.
+  const looked = lookedAt(snap);
+  const unanswered = knocks.filter((entry) => entry.at && entry.at > looked).at(-1);
   if (unanswered && nowSec - unanswered.at > limits.grace_seconds) {
-    return [
-      { action: "escalate", state: unanswered.key, unanswered_seconds: Math.round(nowSec - unanswered.at) },
-      { action: "exit", reason: "escalated" },
-    ];
+    return [{ action: "escalate", state: unanswered.key, unanswered_seconds: Math.round(nowSec - unanswered.at) }];
   }
 
-  // Finished, told the owner, and the owner looked: nothing left to watch.
+  // Finished, told the owner, and the owner or the Orchestrator knows: nothing left to watch.
   if (snap.state === "DONE" || snap.state === "CRASHED") {
     const terminalKnock = knocks.filter((entry) => entry.key === snap.state).at(-1);
-    if (terminalKnock && snap.ack >= terminalKnock.at) actions.push({ action: "exit", reason: "acked_terminal" });
+    if (terminalKnock && looked >= terminalKnock.at) actions.push({ action: "exit", reason: "end_known" });
   }
   return actions;
 }
@@ -89,7 +89,7 @@ export function decide(snap, nowSec, limits, knocks) {
 
 function knockText(state, snap, runDir) {
   const next = state === "STALLED" || state === "OVERLONG" ? "status|extend|stop" : "status";
-  return `RUN_EVENT: RUN=${runDir.split("/").pop()} STATE=${state} EXIT=${snap.exit_code ?? "none"} RUN_DIR=${runDir} NEXT=run_command ${next}`;
+  return `${KNOCK_PREFIX} RUN=${runDir.split("/").pop()} STATE=${state} EXIT=${snap.exit_code ?? "none"} RUN_DIR=${runDir} NEXT=run_command ${next}`;
 }
 
 function escalationText(owner, runDir, state, unanswered) {
@@ -222,9 +222,7 @@ export function watch(runDir, { env = process.env, pollMs = POLL_MS, graceSecond
           log("extension grant requested");
         }
       } else if (act.action === "escalate") {
-        // Marked before sending: a restart must not repeat the one escalation.
-        writeFileSync(join(runDir, "escalated"), `${new Date(nowSec * 1000).toISOString()} ${act.state}\n`, "utf8");
-        sendEvent(
+        const sent = sendEvent(
           {
             task: runDir.split("/").pop(),
             agent: owner.name,
@@ -239,7 +237,9 @@ export function watch(runDir, { env = process.env, pollMs = POLL_MS, graceSecond
           bin,
           env,
         );
-        log(`escalated knock=${act.state} unanswered=${act.unanswered_seconds}s`);
+        // Marked only when it was sent: the mark counts as a look, so a lost event would silence this run.
+        if (sent) writeFileSync(join(runDir, "escalated"), `${new Date(nowSec * 1000).toISOString()} ${act.state}\n`, "utf8");
+        log(`${sent ? "escalated" : "escalation not delivered"} knock=${act.state} unanswered=${act.unanswered_seconds}s`);
       } else if (act.action === "exit") {
         log(`exit reason=${act.reason}`);
         return { reason: act.reason };

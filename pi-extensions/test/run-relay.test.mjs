@@ -32,7 +32,7 @@ function snap(over = {}) {
     extensions_used: 0,
     deadline: T0 + 1200,
     extension_requested: false,
-    escalated: false,
+    escalated: 0,
     ...over,
   };
 }
@@ -55,9 +55,10 @@ describe("decide", () => {
     const actions = decide(done, T0 + 50, GRACE, []);
     assert.deepEqual(kinds(actions), ["knock"]);
     assert.equal(actions[0].state, "DONE");
-    assert.equal(actions[0].window, done.log_mtime);
-    const told = [knock("DONE", T0 + 50, done.log_mtime)];
+    const told = [knock("DONE", T0 + 50)];
     assert.deepEqual(decide(done, T0 + 60, GRACE, told), []);
+    // A process the command left behind may still write to the log.
+    assert.deepEqual(decide({ ...done, log_mtime: T0 + 65 }, T0 + 70, GRACE, told), []);
   });
 
   test("CRASHED knocks once, with no exit code", () => {
@@ -66,7 +67,7 @@ describe("decide", () => {
     assert.deepEqual(kinds(actions), ["knock"]);
     assert.equal(actions[0].state, "CRASHED");
     assert.equal(actions[0].exit, "none");
-    assert.deepEqual(decide(crashed, T0 + 60, GRACE, [knock("CRASHED", T0 + 50, crashed.log_mtime)]), []);
+    assert.deepEqual(decide(crashed, T0 + 60, GRACE, [knock("CRASHED", T0 + 50)]), []);
   });
 
   test("STALLED knocks once per quiet window, and a new window knocks again", () => {
@@ -115,26 +116,45 @@ describe("decide", () => {
     assert.deepEqual(kinds(decide(answered, T0 + 700, GRACE, [knock("STALLED", T0 + 400, T0)])), []);
   });
 
-  test("a knock unanswered past the grace escalates once, then exits", () => {
-    const actions = decide(snap(), T0 + 400 + GRACE.grace_seconds + 1, GRACE, [knock("STALLED", T0 + 400, T0)]);
-    assert.deepEqual(kinds(actions), ["escalate", "exit"]);
-    assert.equal(actions[0].state, "STALLED");
-    assert.equal(actions[0].unanswered_seconds, 601);
-    // Already escalated: never again, and the watch is over.
-    assert.deepEqual(decide(snap({ escalated: true }), T0 + 5000, GRACE, [knock("STALLED", T0 + 400, T0)]), [
-      { action: "exit", reason: "already_escalated" },
-    ]);
+  test("a look after the deadline buys one more time limit, then OVERLONG knocks again", () => {
+    // The command keeps printing, so only the time limit can bring the worker back.
+    const looked = (now) => snap({ log_mtime: now - 5, ack: T0 + 1320 });
+    const first = [knock("OVERLONG", T0 + 1260, T0 + 1200)];
+    assert.deepEqual(decide(looked(T0 + 2500), T0 + 2500, GRACE, first), []);
+    const again = decide(looked(T0 + 2521), T0 + 2521, GRACE, first);
+    assert.deepEqual(kinds(again), ["knock"]);
+    assert.equal(again[0].state, "OVERLONG");
+    // The same extra time never knocks twice.
+    assert.deepEqual(decide(looked(T0 + 2530), T0 + 2530, GRACE, [...first, knock("OVERLONG", T0 + 2521, again[0].window)]), []);
+  });
+
+  test("a knock unanswered past the grace escalates once, and the watch goes on", () => {
+    const stalled = [knock("STALLED", T0 + 400, T0)];
+    const at = T0 + 400 + GRACE.grace_seconds + 1;
+    assert.deepEqual(decide(snap(), at, GRACE, stalled), [{ action: "escalate", state: "STALLED", unanswered_seconds: 601 }]);
+    // The escalation counts as a look: silence at first, then the quiet time runs again.
+    const escalated = snap({ escalated: at });
+    assert.deepEqual(decide(escalated, at + 15, GRACE, stalled), []);
+    assert.deepEqual(kinds(decide(escalated, at + escalated.stall + 1, GRACE, stalled)), ["knock"]);
+  });
+
+  test("a command that ends after an escalation still knocks the owner", () => {
+    const done = snap({ state: "DONE", exit_code: 0, escalated: T0 + 1001 });
+    const actions = decide(done, T0 + 1100, GRACE, [knock("STALLED", T0 + 400, T0)]);
+    assert.deepEqual(kinds(actions), ["knock"]);
+    assert.equal(actions[0].state, "DONE");
   });
 
   test("STOPPED ends the watch with no knock", () => {
     assert.deepEqual(decide(snap({ state: "STOPPED" }), T0 + 100, GRACE, []), [{ action: "exit", reason: "stopped" }]);
   });
 
-  test("DONE and CRASHED exit once the owner has acked the terminal knock", () => {
+  test("DONE and CRASHED exit once the terminal knock is acked or escalated", () => {
     for (const state of ["DONE", "CRASHED"]) {
       const terminal = snap({ state, exit_code: state === "DONE" ? 0 : null });
-      const knocks = [knock(state, T0 + 100, terminal.log_mtime)];
+      const knocks = [knock(state, T0 + 100)];
       assert.deepEqual(kinds(decide({ ...terminal, ack: T0 + 200 }, T0 + 300, GRACE, knocks)), ["exit"]);
+      assert.deepEqual(kinds(decide({ ...terminal, escalated: T0 + 701 }, T0 + 720, GRACE, knocks)), ["exit"]);
     }
   });
 
@@ -327,6 +347,15 @@ describe("watch loop", () => {
     assert.equal(child.killed, false);
   });
 
+  test("the relay stays after an escalation while the command runs, and still knocks DONE", async () => {
+    const dir = box.run("late-end", { log: "first\n" });
+    box.watch(dir, { graceSeconds: 0.2 });
+    await box.waitForEvents(1, 8000);
+    writeFileSync(join(dir, "exit"), "0\n", "utf8");
+    await waitFor(() => box.read().some((line) => line.includes("STATE=DONE")));
+    assert.equal(box.events().filter((event) => /KNOCK=STALLED/.test(event.extra)).length, 1);
+  });
+
   test("an escalation already sent is never sent again after a relay restart", async () => {
     const dir = box.run("restart", { write: { exit: "0\n" } });
     box.watch(dir, { graceSeconds: 0.2 });
@@ -394,6 +423,19 @@ describe("watch loop", () => {
     assert.equal(readKnocks(dir)[0].key, "DONE");
     assert.ok(readKnocks(dir)[0].at > 0);
     assert.equal(readSnapshot(dir).state, "DONE");
+  });
+
+  test("an escalation nobody received is tried again", async () => {
+    box.lockInbox();
+    const dir = box.run("undelivered", { write: { exit: "0\n" } });
+    box.watch(dir, { graceSeconds: 0.2 });
+    await waitFor(() => readKnocks(dir).length > 0);
+    // From here on herdr refuses every prompt.
+    writeFileSync(box.bin, `#!/usr/bin/env bash\n[ "$2" = list ] && cat "${box.root}/registry.json" && exit 0\nexit 1\n`);
+    await waitFor(() => /escalation not delivered/.test(readFileSync(join(dir, "relay.log"), "utf8")));
+    assert.equal(existsSync(join(dir, "escalated")), false);
+    box.stub(`cat "${box.root}/registry.json"`);
+    await waitFor(() => box.read().some((line) => line.includes("agent_unresponsive")));
   });
 
   test("an unwritable inbox does not lose the escalation: it goes as a prompt", async () => {
@@ -495,7 +537,7 @@ describe("F2: a grant request is still counted as a knock (no exclusion in R2)",
     const actions = decide(snap({ extension_requested: true, extensions_used: 3, ack: 0 }), T0 + 1200 + 601, GRACE, knocks);
     assert.deepEqual(
       kinds(actions),
-      ["escalate", "exit"],
+      ["escalate"],
       "R2 was expected to change nothing here; a different result means F2 moved on its own",
     );
     assert.equal(actions[0].state, "OVERLONG");

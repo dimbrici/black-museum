@@ -43,8 +43,9 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // Lane state (relay scripts, with their stamps and logs) is resolved per REPO rather
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
-import { inboxDir, orchHome, relayDir } from "./lib/orch-home.mjs";
+import { inboxDir, orchHome, relayDir, runsDir } from "./lib/orch-home.mjs";
 import { isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
+import { awaitsCommand } from "./lib/run-store.mjs";
 import { openPackage } from "./lib/open-package.ts";
 import { saveRequest, wordsOf } from "./lib/request.ts";
 import { runPackage, type HelperStep, type RunDeps } from "./lib/run-package.ts";
@@ -627,6 +628,7 @@ function writeRelay(cwd: string, w: { agent: string; task: string; report: strin
       sessionTurn: SESSION_TURN,
       armedAt,
       finalDir: join(root, `${w.task}-turns`),
+      runsDir: runsDir(cwd),
     }),
     "utf8",
   );
@@ -918,7 +920,10 @@ async function seeWorker(pi: ExtensionAPI, cwd: string, worker: Dispatch): Promi
   if (worker.own) return { agent: "own", result };
   const found = await agentLookup(pi, worker.agent);
   if (found.state === "unknown") throw new Error(`herdr did not say whether ${worker.agent} is there: ${found.detail}. Call again.`);
-  return { agent: found.state === "absent" ? "gone" : found.agent.agent_status ?? "unknown", result };
+  if (found.state === "absent") return { agent: "gone", result };
+  // Idle while its own long command runs is still at work, unless it asked or reported something.
+  const waits = !result && ["idle", "done"].includes(found.agent.agent_status ?? "") && awaitsCommand(found.agent.agent_session?.value, runsDir(cwd));
+  return { agent: waits ? "working" : found.agent.agent_status ?? "unknown", result };
 }
 
 /** The run engine's hands: helpers, herdr and the relay, for one package. */

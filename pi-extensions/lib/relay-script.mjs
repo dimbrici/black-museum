@@ -41,6 +41,8 @@ export function briefMismatch(brief, reportPathGiven, reportPathNormalised) {
  *                  stopped early (OUTCOME=no_report when the settle hook gave up on it).
  *                  inspect-agent; the relay keeps watching, and every later turn end
  *                  earns its own event (one per turn, never twice).
+ * A worker that stopped while its own run_command still runs is waiting for that command, so
+ * neither that turn nor the idle time is reported.
  * The check runs only while herdr says idle or done. Nothing parses the model's text:
  * neither the final message nor the report file can settle a lane.
  *
@@ -52,8 +54,7 @@ export function briefMismatch(brief, reportPathGiven, reportPathNormalised) {
  *                     IDLE_GRACE_SECONDS (default 180) with no turn end reported in
  *                     that gap (e.g. the session file could not be read). One event per
  *                     gap; it names what is missing (MISSING=turn-end).
- * The relay never stops, extends or judges anything it watches, and it reads no run
- * folder.
+ * The relay never stops, extends or judges anything it watches.
  *
  * Waiting is bounded at every step. Between checks the relay blocks in
  * `herdr agent wait --until <the states that would change something>`, so it reacts as
@@ -84,6 +85,7 @@ NODE=${shellQuote(o.node ?? "node")}
 SESSION_TURN=${shellQuote(o.sessionTurn ?? "")}
 ARMED_AT=${shellQuote(o.armedAt ?? 0)}
 FINAL_DIR=${shellQuote(o.finalDir ?? "")}
+RUNS_DIR=${shellQuote(o.runsDir ?? "")}
 ORCH_EVENTS_DIR=${shellQuote(o.inbox)}
 source ${shellQuote(o.relayLib)}
 STAMP=${shellQuote(o.stamp)}
@@ -164,10 +166,20 @@ turn_end_check() {
   local session line id status final stop excerpt outcome extra
   # An unknown session still lets a written result settle the lane.
   session=$(relay_session "$AGENT")
-  line=$("$NODE" "$SESSION_TURN" "$session" "$ARMED_AT" "$RESULT" "$FINAL_DIR" "$TASK" 2>>"\${RELAY_LOG:-/dev/null}")
+  line=$("$NODE" "$SESSION_TURN" "$session" "$ARMED_AT" "$RESULT" "$FINAL_DIR" "$TASK" "$RUNS_DIR" 2>>"\${RELAY_LOG:-/dev/null}")
   [ -n "$line" ] || return 0
   IFS=$'\\t' read -r id status final stop excerpt outcome <<<"$line"
-  [ "$id" = "$last_seen" ] && return 0
+  if [ "$status" = waiting ]; then
+    # Its own command still runs and will wake it: this turn is no news, now or later.
+    last_seen=$id
+    idle_since=""
+    return 0
+  fi
+  if [ "$id" = "$last_seen" ]; then
+    # The Orchestrator already has this question, also when a knock woke the worker since.
+    [ "$status" = question ] && idle_fired=yes
+    return 0
+  fi
   last_seen=$id
   idle_fired=yes
   [ "$final" = "-" ] && final=$REPORT

@@ -279,6 +279,10 @@ stop writes `outcome: "no_report"` with that reason. Judgments come from the wor
 `orch_report` tool, and a review without one never counts as a pass. A provider error or an
 abort is not a stop: nothing is written and the relay reports the turn end.
 
+A turn that ends while the worker's own `run_command` still runs is not a stop: nothing is
+written, and the relay reports neither the turn nor the idle time. The `RUN_EVENT` that ends the
+wait is not a new prompt, so work done before it still counts.
+
 While herdr says `idle` or `done`, the relay invokes `lib/session-turn.mjs`:
 
 - fresh result (`mtime > armedAt`) with a terminal outcome (`ready`, `blocked`, `brief_rejected`,
