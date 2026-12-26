@@ -193,6 +193,10 @@ def test_the_shipped_file_names_no_command_yet():
         ("package.json", "docs/", False),
         ("src/*.py", "src/a.py", True),
         ("src/*.py", "src/a.ts", False),
+        ("src/auth/login.py", "src/auth", True),
+        ("src/auth", "src/auth", True),
+        ("src/authz/x.py", "src/auth", False),
+        ("src/authz", "src/auth", False),
         ("src/a/", "src/**/x.py", True),
         ("src/a/", "docs/*.md", False),
         ("src/**/x.py", "src/a/", True),
@@ -201,6 +205,18 @@ def test_the_shipped_file_names_no_command_yet():
 )
 def test_whether_work_on_the_owned_paths_may_touch_a_path(path, owned, may):
     assert change_checks.may_touch([path], ["other/", owned]) is may
+
+
+def test_literal_owned_folder_overlaps_wildcard_paths_into_it():
+    assert change_checks.may_touch(["src/*/login.py"], ["src/auth"])
+    assert change_checks.may_touch(["*/auth/login.py"], ["src/auth"])
+    assert change_checks.may_touch(["src/a?th/x"], ["src/auth"])
+    assert change_checks.may_touch(["src/auth/login.py"], ["src/auth"])
+    assert change_checks.may_touch(["src/**/x.py"], ["src/auth"])
+    assert not change_checks.may_touch(["*.lock"], ["m.py"])
+    assert not change_checks.may_touch(["docs/*/x"], ["src"])
+    assert not change_checks.may_touch(["src/*/login.py"], ["lib/auth"])
+    assert not change_checks.may_touch(["src/authz/x.py"], ["src/auth"])
 
 
 def test_the_branch_cannot_loosen_the_list(kept):

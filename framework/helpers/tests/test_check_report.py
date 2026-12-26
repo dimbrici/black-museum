@@ -405,6 +405,19 @@ def test_owned_protected_file(env):
     env.assert_fail("owned")
 
 
+def test_owned_protected_folder_without_slash(env):
+    env.write_pkg("protected_paths: [src]\n")
+    env.assert_fail("owned")
+
+
+def test_owned_slashless_folder_covers_its_files(env):
+    text = BASE_PKG.format(id="T1", report=env.report).replace(
+        'owned_paths: [src/a.py, "tests/**"]', 'owned_paths: [src, "tests/**"]'
+    )
+    env.write_pkg(text=text)
+    assert env.run_check().returncode == 0
+
+
 def test_secret_line_detected_without_echo(env):
     secret = "AKIA" + "ABCDEFGHIJKLMNOP"  # pragma: allowlist secret
     text = BASE_PKG.format(id="T1", report=env.report).replace(
