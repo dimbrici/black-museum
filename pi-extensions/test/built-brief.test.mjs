@@ -22,6 +22,12 @@ describe("briefPlan", () => {
     });
   });
 
+  test("work on a branch the base was merged into gets its own brief file and says so", () => {
+    const plan = briefPlan({ ...base, role: "implementation", package: "P1", takesBase: true });
+    assert.equal(plan.out, ".planning/reports/P1.merge.brief.md");
+    assert.equal(plan.args.at(-1), "--takes-base");
+  });
+
   test("a fix cycle gets its own brief file and passes cycle and findings", () => {
     const plan = briefPlan({ ...base, role: "implementation", package: "P1", fixCycle: 2, findings: "f.md" });
     assert.equal(plan.out, ".planning/reports/P1.fix2.brief.md");

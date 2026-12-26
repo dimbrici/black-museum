@@ -56,6 +56,8 @@ const helpers = {
     w.review = verdict;
     return ok(`record_review: ${verdict} T1 at 0123456`);
   },
+  prepareFolder: () => ok(JSON.stringify({ worktree: "/w/T1" })),
+  ownWork: () => ok(JSON.stringify({ conflicts: ["a.py"] })),
   merge: () => w.answers.merge ?? ok("MERGED: T1 COMMIT=abc123"),
 };
 
@@ -410,17 +412,6 @@ describe("a worker that needs something", () => {
     assert.equal(w.told.length, 1);
   });
 
-  test("a merge conflict goes to the executor", async () => {
-    await ready();
-    w.answers.merge = no(4, "merge_package: CONFLICT T1: a.py");
-    const result = await call(APPROVED);
-    assert.equal(result.outcome, "merge_failed");
-    assert.match(result.text, /CONFLICT T1/);
-    assert.ok(!headings().includes("INTEGRATED"));
-    await call({ message: "merge main into your branch and resolve a.py" });
-    assert.equal(w.told[0][0], "t1_executor");
-  });
-
   test("a message that did not arrive leaves the question open", async () => {
     await call();
     reports("question", { reason: "Which port?" });
@@ -441,6 +432,88 @@ describe("a worker that needs something", () => {
   test("a message with nobody to read it is refused, and starts nothing", async () => {
     await assert.rejects(call({ message: "hello" }), /no worker/);
     assert.deepEqual(agents(), []);
+  });
+});
+
+describe("a branch that does not go together with its base", () => {
+  const problems = { "a conflict": no(4, "merge_package: CONFLICT T1: a.py"), "a check that fails after the merge": no(5, "merge_package: regression after merge: make test") };
+  /** An accepted package whose merge failed once. */
+  async function clash(problem, before = () => {}) {
+    await ready();
+    before();
+    w.answers.merge = problem;
+    const result = await call(APPROVED);
+    w.answers.merge = undefined;
+    return result;
+  }
+
+  for (const [name, problem] of Object.entries(problems)) {
+    test(`${name}: code merges the base into the folder, and the live executor sorts it out`, async () => {
+      const result = await clash(problem);
+      assert.equal(result.outcome, "merge_failed");
+      assert.ok(result.text.includes(problem.stderr));
+      assert.deepEqual(w.calls.slice(-2), ["prepareFolder", "ownWork --take-base"]);
+      assert.equal(w.told[0][0], "t1_executor");
+      assert.ok(w.told[0][1].includes(problem.stderr));
+      assert.deepEqual(agents(), ["t1_executor"]);
+      reports("ready");
+      assert.equal((await call()).outcome, "integrated");
+    });
+
+    test(`${name}: a new executor starts when the old one is gone`, async () => {
+      const result = await clash(problem, () => (w.workers = { ...w.workers, t1_executor: { ...w.workers.t1_executor, agent: "gone" } }));
+      assert.equal(result.outcome, "started");
+      assert.ok(result.text.includes(problem.stderr));
+      assert.deepEqual(w.calls.slice(-2), ["prepareFolder", "ownWork --take-base"]);
+      assert.deepEqual([w.started[1].agent, w.started[1].takesBase], ["t1_executor2", true]);
+      assert.equal((await call()).outcome, "waiting", "the same conflict is not run into again");
+      reports("ready");
+      assert.equal((await call()).outcome, "integrated");
+    });
+  }
+
+  const goes = (agent) => (w.workers = { ...w.workers, [agent]: { ...w.workers[agent], agent: "gone" } });
+
+  for (const [name, before, second] of [["the new executor", () => goes("t1_executor"), "t1_executor2"], ["the one that was told", () => {}, "t1_executor"]]) {
+    test(`when ${name} vanishes before it committed the merge, the next one is told about it as well`, async () => {
+      await clash(problems["a conflict"], before);
+      goes(second);
+      assert.equal((await call()).outcome, "started");
+      assert.deepEqual([w.started.at(-1).work, w.started.at(-1).takesBase], ["implementation", true]);
+    });
+  }
+
+  test("after a fix cycle that next one gets the merge, not the findings that were already fixed", async () => {
+    await reviewed("fail");
+    await call();
+    await call();
+    reports("ready");
+    await call();
+    reports("pass");
+    w.answers.merge = problems["a conflict"];
+    goes("t1_executor2");
+    assert.equal((await call(APPROVED)).outcome, "started");
+    goes("t1_executor3");
+    await call();
+    const { agent, takesBase, findings } = w.started.at(-1);
+    assert.deepEqual([agent, takesBase, findings], ["t1_executor4", true, undefined]);
+  });
+
+  test("it goes back to the same executor twice at most", async () => {
+    await ready();
+    w.answers.merge = problems["a conflict"];
+    for (let i = 0; i < 2; i++) {
+      await call(APPROVED);
+      reports("ready");
+    }
+    assert.match((await call()).text, /2 times already/);
+    assert.equal(w.told.length, 2);
+  });
+
+  test("a refusal that is not about the branch starts and tells nobody", async () => {
+    const result = await clash(no(3, "merge_package: main tree is not clean"));
+    assert.equal(result.outcome, "merge_failed");
+    assert.deepEqual([w.told, w.started.length], [[], 1]);
   });
 });
 
