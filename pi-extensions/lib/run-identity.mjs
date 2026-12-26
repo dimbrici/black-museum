@@ -97,6 +97,25 @@ export function sessionIdentity(pi, env = process.env) {
   return { name: null, source: "unresolved" };
 }
 
+/**
+ * Calls `start` once when this pi session is the control plane: at its start, or at the first
+ * prompt after it got the name. The Orchestrator's tools are registered here, so that no other
+ * session pays for their descriptions with every model call.
+ */
+export function whenOrchestrator(pi, start, env = process.env) {
+  let started = false;
+  const check = async (_event, ctx) => {
+    if (started || !isOrchestrator(pi, env)) return;
+    started = true;
+    start(ctx);
+  };
+  pi.on("session_start", check);
+  pi.on("before_agent_start", check);
+  pi.on("session_shutdown", async () => {
+    started = false;
+  });
+}
+
 /** True when this pi session is the control plane. */
 export function isOrchestrator(pi, env = process.env) {
   return isOrchestratorName(sessionIdentity(pi, env).name);

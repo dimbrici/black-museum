@@ -21,7 +21,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { spawnSync } from "node:child_process";
 
 import { emitEvent } from "./lib/orch-events.mjs";
-import { herdrBin, isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
+import { herdrBin, isOrchestrator, isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
 import {
   ALERT_KINDS,
   computeAlerts,
@@ -42,7 +42,7 @@ function hungText(alert, agent, pane) {
 
 export default function (pi: ExtensionAPI) {
   const watch = createToolWatch();
-  /** Resolved once per session: identity does not change underneath a running watch. */
+  /** Resolved at the start. A session can still become the Orchestrator later: see tick(). */
   let gate = { resolved: false, name: null, orchestrator: false };
   let timer = null;
 
@@ -92,6 +92,12 @@ export default function (pi: ExtensionAPI) {
     if (gate.orchestrator) return;
     const alerts = computeAlerts(watch.records, nowSec());
     if (alerts.length === 0) return;
+    // Asked only when an alert is due, because the answer can cost a herdr call. A session that
+    // got the Orchestrator's name after its start would otherwise call its own orch_wait hung.
+    if (isOrchestrator(pi)) {
+      gate.orchestrator = true;
+      return;
+    }
     for (const alert of alerts) report(alert);
     watch.alertsReported(alerts);
   }

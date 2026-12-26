@@ -17,9 +17,9 @@
  * worker's session writes its result (see orch-report.ts), and confirm the agent
  * actually started a turn.
  *
- * Tools are registered for every session but refuse to run outside the
- * Orchestrator, because the Orchestrator is the sole control plane and a worker
- * must not dispatch workers.
+ * Tools are registered only in the Orchestrator's session, because the Orchestrator is
+ * the sole control plane and a worker must not dispatch workers. They also refuse to run
+ * in a session that has lost the name since.
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -43,7 +43,7 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
 import { inboxDir, orchHome, relayDir, runsDir } from "./lib/orch-home.mjs";
-import { isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
+import { isOrchestratorName, sessionIdentity, whenOrchestrator } from "./lib/run-identity.mjs";
 import { ORCHESTRATOR } from "./lib/caller.ts";
 import { continuePackage, openWork, prepareReview, type Helper, type Hands } from "./lib/package-commands.ts";
 import { saveRequest, wordsOf } from "./lib/request.ts";
@@ -851,6 +851,10 @@ function hands(pi: ExtensionAPI, ctx: ExtensionContext): Hands {
 }
 
 export default function (pi: ExtensionAPI) {
+  whenOrchestrator(pi, () => registerTools(pi));
+}
+
+function registerTools(pi: ExtensionAPI) {
   pi.registerTool({
     name: "orch_dispatch",
     label: "Dispatch worker",

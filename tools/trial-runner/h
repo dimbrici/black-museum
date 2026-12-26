@@ -1,2 +1,0 @@
-#!/bin/sh
-exec uvx -q --python 3.12 --from harbor==0.28.0 harbor "$@"

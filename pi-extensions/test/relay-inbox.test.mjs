@@ -263,7 +263,11 @@ function fakePi(name) {
   made.pi = {
     getSessionName: () => made.name,
     on(event, handler) {
-      made.handlers[event] = handler;
+      const before = made.handlers[event];
+      made.handlers[event] = async (...args) => {
+        await before?.(...args);
+        return handler(...args);
+      };
     },
     sendMessage(message, options) {
       made.sends.push({ message, options });
@@ -750,9 +754,9 @@ describe("orch_wait", () => {
     assert.equal((await waiting).details.events.length, 1);
   });
 
-  test("a worker session may not wait", async (t) => {
+  test("a worker session does not get the tool", async (t) => {
     const fake = await midTurn(t, "t9_executor");
     if (!fake) return;
-    await assert.rejects(fake.wait(), /only the Orchestrator/);
+    assert.deepEqual(fake.tools, {});
   });
 });
