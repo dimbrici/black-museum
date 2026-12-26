@@ -67,7 +67,8 @@ All these tools, and `orch_wait` and `ledger_update` with them, are **registered
 Orchestrator's session**, because the Orchestrator is the sole control plane and a worker must
 not dispatch workers. Other sessions do not see them, so they do not pay for their descriptions
 with every model call. A session that gets the name later has the tools from its next prompt on.
-A session that loses the name keeps them, but every call is then refused.
+A session that loses the name keeps them; the tools in this file then refuse every call, while
+`orch_wait` and `ledger_update` do not check the name again.
 
 Identity is resolved in two steps, first hit wins:
 

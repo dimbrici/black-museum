@@ -17,9 +17,9 @@
  * worker's session writes its result (see orch-report.ts), and confirm the agent
  * actually started a turn.
  *
- * Tools are registered for every session but refuse to run outside the
- * Orchestrator, because the Orchestrator is the sole control plane and a worker
- * must not dispatch workers.
+ * Tools are registered only in the Orchestrator's session, because the Orchestrator is
+ * the sole control plane and a worker must not dispatch workers. They also refuse to run
+ * in a session that has lost the name since.
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
