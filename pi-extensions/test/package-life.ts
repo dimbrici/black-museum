@@ -1,5 +1,5 @@
 /**
- * The life of a package as a model, and a search through every order of steps in it.
+ * The life of a package as a model, for search.ts to try every order of steps in it.
  *
  * Real: nextStep, which picks the open step. The rest is written by hand from the code named
  * beside it: what orch_run and the Python helpers do with a step, what workers do, and what the
@@ -11,6 +11,7 @@
 
 import { nextStep } from "../lib/next-step.ts";
 import type { Lane, PackageFacts, Step } from "../lib/next-step.ts";
+import type { Model, Move as SearchMove } from "./search.ts";
 
 const ROUTES = ["low-risk", "medium-risk", "high-risk"] as const;
 const MAX_FIXES = [0, 1, 3];
@@ -75,12 +76,7 @@ export const AS_BUILT: Design = {
   lateWordsDoNotCount: true,
 };
 
-/** `givesUp`: possible, but no way to finish the work. */
-interface Move {
-  does: string;
-  to: State;
-  givesUp?: boolean;
-}
+type Move = SearchMove<State>;
 
 const opened = (risk: number): State => ({
   package: 1, risk, route: risk, hasWork: false, planChecked: false, readback: "absent", executor: "absent", reviewer: "absent",
@@ -138,7 +134,7 @@ function orchRun(s: State, step: Step, design: Design): Move[] {
 }
 
 function workers(s: State, design: Design): Move[] {
-  const go = (does: string, change: Partial<State>, givesUp = false): Move => ({ does, to: { ...s, ...change }, givesUp });
+  const go = (does: string, change: Partial<State>, maybe = false): Move => ({ does, to: { ...s, ...change }, maybe });
   const out: Move[] = [];
   if (s.readback === "running") out.push(go("the plan check matches", { readback: "match" }), go("the plan check does not match", { readback: "mismatch" }));
   if (s.reviewer === "running") out.push(go("the reviewer says pass", { reviewer: "pass" }), go("the reviewer says fail", { reviewer: "fail" }));
@@ -159,7 +155,7 @@ function workers(s: State, design: Design): Move[] {
 
 function people(s: State, step: Step, design: Design): Move[] {
   const out: Move[] = [];
-  const go = (does: string, change: Partial<State>, givesUp = false) => out.push({ does, to: { ...s, ...change }, givesUp });
+  const go = (does: string, change: Partial<State>, maybe = false) => out.push({ does, to: { ...s, ...change }, maybe });
   const finished = s.ledger === "ACCEPTED" && s.checked;
   if (finished && !s.approvedThisCode) go("the human approves this code", { approval: "for this code", approvedThisCode: true });
   if (s.approval === "none" && s.ledger !== "ACCEPTED") go("the human approves in advance", { approval: "in advance", approvedInAdvance: true });
@@ -203,33 +199,9 @@ const RULES: Record<string, (s: State) => boolean> = {
 export const CAN_END = "R10 a package can always end";
 const ended = (s: State) => s.merged || nextStep(facts(s)).do === "decide";
 
-/** Every state the design can get into, and for each broken rule the shortest way to break it. */
-export function explore(design: Design): { states: number; broken: Record<string, string[]> } {
-  const seen = new Map<string, { state: State; from: string | null; does: string }>();
-  const before = new Map<string, string[]>();
-  const add = (state: State, from: string | null, does: string) => {
-    const key = JSON.stringify(state);
-    if (!seen.has(key)) seen.set(key, { state, from, does });
-    return key;
-  };
-  for (const risk of ROUTES.keys()) add(opened(risk), null, `a package opens on ${ROUTES[risk]}`);
-  // A Map also visits what is added on the way, in order, so the first way found is a shortest one.
-  for (const [key, { state }] of seen) {
-    for (const { does, to, givesUp } of moves(state, design)) {
-      const next = add(to, key, does);
-      if (!givesUp) before.set(next, [...(before.get(next) ?? []), key]);
-    }
-  }
-
-  const canEnd = new Set([...seen].filter(([, { state }]) => ended(state)).map(([key]) => key));
-  for (const key of canEnd) for (const earlier of before.get(key) ?? []) canEnd.add(earlier);
-
-  const way = (key: string | null): string[] => (key === null ? [] : [...way(seen.get(key)!.from), seen.get(key)!.does]);
-  const broken: Record<string, string[]> = {};
-  const look = (rule: string, holds: (key: string, s: State) => boolean) => {
-    for (const [key, { state }] of seen) if (!holds(key, state)) return void (broken[rule] = way(key));
-  };
-  for (const [rule, holds] of Object.entries(RULES)) look(rule, (_, s) => holds(s));
-  look(CAN_END, (key) => canEnd.has(key));
-  return { states: seen.size, broken };
-}
+export const packageLife = (design: Design): Model<State> => ({
+  starts: [...ROUTES.keys()].map((risk) => ({ does: `a package opens on ${ROUTES[risk]}`, to: opened(risk) })),
+  moves: (s) => moves(s, design),
+  rules: RULES,
+  always: { rule: CAN_END, reaches: ended },
+});
