@@ -180,7 +180,7 @@ relay_fire_status() {  # $1=TASK $2=AGENT $3=STATUS $4=WAIT_GET $5=REPORT [extra
 }
 
 relay_settle() {  # $1=TASK $2=AGENT $3=REPORT
-  relay_fire "$1" "$2" "$3" || return 1
+  relay_fire "$1" "$2" "$3"
   relay_log "relay event sent (TSK_ID=${TSK_ID:-none})"
 }
 
