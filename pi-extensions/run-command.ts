@@ -43,7 +43,7 @@ export default function (pi: ExtensionAPI) {
       "minutes (test suites, builds, waits). After start, do bounded independent work only if it does not change the " +
       "running command's inputs or invalidate its evidence; otherwise end your turn. Do not poll in a foreground " +
       "sleep; when the relay knocks you, use run_command status before acting. The relay knocks you when the run is " +
-      "DONE, STALLED, CRASHED or OVERLONG. Local commands only -- never a cluster or cloud command. " +
+      "DONE, STALLED, CRASHED or OVERLONG, and your work is handed in only at a stop after that. Local commands only -- never a cluster or cloud command. " +
       "Executor only. You set stall and overlong inside a fence; extensions 1-3 are free, the 4th needs an " +
       "Orchestrator grant. Nothing is ever killed on time: a knock is a check-in, and stop is your decision. " +
       "When you report BLOCKED, copy the report block this tool returns into it and fill DONE_SO_FAR and REMAINING.",

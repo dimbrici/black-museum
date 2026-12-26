@@ -22,7 +22,8 @@ sentence holds. So a case sees committed work only, and leaves nothing behind.
   fail         at least one case fails
 
 A case that failed a review (checks_record, `failed`) is run again in every later review of the
-package, whether or not the next reviewer lists it.
+package, whether or not the next reviewer lists it. A package that replaces this one takes them
+over, except those that quote words it no longer holds, such as a contract row it corrects.
 
 judge(repo, pkg, review, result) returns ([problem], [case that fails]) for record_review.
 """
@@ -112,9 +113,16 @@ def run_cases(repo, head, folder, cases):
         shutil.rmtree(tree, ignore_errors=True)
 
 
-def earlier_failures(repo, pkg_id):
-    review = checks_record.load(repo, pkg_id).get("review") or {}
-    return review.get("failed") or []
+def earlier_failures(repo, pkg):
+    """The cases that failed a review of this package, or before its first one those of the package it replaces."""
+    review = checks_record.load(repo, pkg["id"]).get("review")
+    if review:
+        return review.get("failed") or []
+    if not pkg.get("replaces"):
+        return []
+    texts = quotable(repo, pkg)
+    old = package_file.load(package_file.find(repo, pkg["replaces"]))
+    return [case for case in earlier_failures(repo, old) if any(flat(case["quote"]) in text for text in texts)]
 
 
 def judge(repo, pkg, review, result):
@@ -138,7 +146,7 @@ def judge(repo, pkg, review, result):
     folder = review + CASES_SUFFIX
     names = {id(case): f"case {n} ({case['claim']})" for n, case in enumerate(cases, 1)}
     rows = run_cases(repo, head, folder, [case for case in cases if case.get("run")])
-    for case in earlier_failures(repo, pkg["id"]):
+    for case in earlier_failures(repo, pkg):
         names[id(case)] = f"a case of an earlier review ({case['claim']}, \"{case['quote']}\")"
         rows += run_cases(repo, head, case["folder"], [case])
 

@@ -35,7 +35,6 @@ import { spawn } from "node:child_process";
 // separate statement because the import-shape test pins the relayScript import line.
 import { relayScript } from "./lib/relay-script.mjs";
 import { briefMismatch } from "./lib/relay-script.mjs";
-import { readAgentGet } from "./lib/herdr-agent.mjs";
 // orch_status reads the worker's result and its last saved turn with the same helpers the
 // relay uses, so the settle gate and the status line can never disagree.
 import { freshResult, lastSavedTurn } from "./lib/session-turn.mjs";
@@ -43,11 +42,13 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // Lane state (relay scripts, with their stamps and logs) is resolved per REPO rather
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
-import { orchHome, relayDir } from "./lib/orch-home.mjs";
+import { inboxDir, orchHome, relayDir, runsDir } from "./lib/orch-home.mjs";
 import { isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
+import { awaitsCommand } from "./lib/run-store.mjs";
 import { openPackage } from "./lib/open-package.ts";
 import { saveRequest, wordsOf } from "./lib/request.ts";
 import { runPackage, type HelperStep, type RunDeps } from "./lib/run-package.ts";
+import { agentLookup, isWaitingForCommand, markTold, relayAlive, relayIndex, sh, type HerdrAgent } from "./lib/live-workers.ts";
 import type { Dispatch, Sighting } from "./lib/lanes.ts";
 import { briefPlan } from "./lib/built-brief.mjs";
 import {
@@ -114,23 +115,8 @@ const MAX_BRIEF_BYTES = 100_000;
 const DEFAULT_CONFIRM_MS = 25_000;
 const DEFAULT_STOP_MS = 60_000;
 const POLL_MS = 1_500;
-/**
- * Every command this extension runs is bounded. A herdr that stops answering would
- * otherwise hang the tool call -- and the Orchestrator with it -- indefinitely. Callers
- * with a longer legitimate wait pass their own timeout.
- */
-const DEFAULT_EXEC_MS = 60_000;
 /** pi records the chosen model in the session file; it appears near the top. */
 const SESSION_SCAN_BYTES = 262_144;
-
-type RunResult = { stdout: string; stderr: string; code: number };
-type HerdrAgent = {
-  name?: string;
-  agent_status?: string;
-  pane_id?: string;
-  cwd?: string;
-  agent_session?: { value?: string };
-};
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -146,16 +132,6 @@ function absolute(cwd: string, path: string): string {
   // Some models prefix paths with "@"; built-in tools strip it, so does this one.
   const cleaned = path.startsWith("@") ? path.slice(1) : path;
   return isAbsolute(cleaned) ? cleaned : resolve(cwd, cleaned);
-}
-
-async function sh(pi: ExtensionAPI, cmd: string, args: string[], timeout?: number): Promise<RunResult> {
-  // A command pi kills at the timeout comes back non-zero (128 + signal), never as success.
-  const raw: any = await pi.exec(cmd, args, { timeout: timeout ?? DEFAULT_EXEC_MS });
-  return {
-    stdout: String(raw?.stdout ?? ""),
-    stderr: String(raw?.stderr ?? ""),
-    code: Number(raw?.code ?? 0),
-  };
 }
 
 async function shOk(pi: ExtensionAPI, cmd: string, args: string[], timeout?: number): Promise<string> {
@@ -204,19 +180,6 @@ async function herdrResult(pi: ExtensionAPI, args: string[]): Promise<any> {
   return result.code === 0 ? asJson(result.stdout)?.result : undefined;
 }
 
-type AgentLookup =
-  | { state: "found"; agent: HerdrAgent }
-  | { state: "absent" }
-  | { state: "unknown"; detail: string };
-
-/**
- * Ask herdr about one agent. Only herdr's own agent_not_found is "absent": a call that
- * timed out or failed is "unknown", never proof that the agent is gone.
- */
-async function agentLookup(pi: ExtensionAPI, target: string): Promise<AgentLookup> {
-  return readAgentGet(await sh(pi, "herdr", ["agent", "get", target]));
-}
-
 /** Read the model pi actually chose, out of the live agent's session file. */
 function modelFromSession(file: string | undefined): string | undefined {
   if (!file || !existsSync(file)) return undefined;
@@ -235,6 +198,8 @@ function modelFromSession(file: string | undefined): string | undefined {
   }
 }
 
+type ModelRoute = { provider: string; model: string; thinking?: string };
+
 /**
  * provider+model+thinking for a role, or a thrown error. No default, no fallback.
  *
@@ -246,7 +211,7 @@ async function routeFor(
   pi: ExtensionAPI,
   cwd: string,
   role: string,
-): Promise<{ provider: string; model: string; thinking?: string }> {
+): Promise<ModelRoute> {
   const routing = join(cwd, ROUTING_RELATIVE);
   const lookup = join(cwd, LOOKUP_RELATIVE);
   if (!existsSync(routing)) throw new Error(`routing file not found: ${routing}`);
@@ -261,6 +226,23 @@ async function routeFor(
     throw new Error(`routing lookup for '${role}' printed ${JSON.stringify(result.stdout)}`);
   }
   return { provider, model, thinking: thinking || undefined };
+}
+
+/**
+ * The route for a role only when models.yaml assigns it; undefined when the role is
+ * absent. A role that is listed but half-written still throws, as routeFor does.
+ */
+async function routeIfAssigned(
+  pi: ExtensionAPI,
+  cwd: string,
+  role: string,
+): Promise<ModelRoute | undefined> {
+  const routing = join(cwd, ROUTING_RELATIVE);
+  const lookup = join(cwd, LOOKUP_RELATIVE);
+  const result = await sh(pi, "python3", [lookup, routing, "--roles"]);
+  if (result.code !== 0) throw new Error((result.stderr || result.stdout).trim() || "could not list assigned roles");
+  if (!result.stdout.split(/\s+/).includes(role)) return undefined;
+  return routeFor(pi, cwd, role);
 }
 
 /**
@@ -373,13 +355,14 @@ async function prepareBrief(pi: ExtensionAPI, ctx: ExtensionContext, params: any
  * `invalid_state` once `--model` forces a runtime) even when it works. Live case:
  * `commandcode` ships as an extension, answers not_ready, and runs this session.
  * So when the verdict is not `ready`, ask the runtime once with a one-token call
- * against the role's own model, and accept only real output. A provider that
- * cannot answer stays refused: no substitution either way.
+ * against the role's own model, and accept only real output. A model that cannot
+ * answer stays refused; chooseReadyRoute may then use the reviewer's assigned
+ * backup, never an arbitrary route.
  */
-async function assertProviderReady(pi: ExtensionAPI, provider: string, model: string): Promise<void> {
+async function providerProblem(pi: ExtensionAPI, provider: string, model: string): Promise<string | undefined> {
   const result = await sh(pi, "pi", ["auth", "check", "--provider", provider]);
   const verdict = (result.stdout.trim().split("\n").pop() ?? "").trim();
-  if (verdict === "ready") return;
+  if (verdict === "ready") return undefined;
 
   const probe = await sh(
     pi,
@@ -405,56 +388,68 @@ async function assertProviderReady(pi: ExtensionAPI, provider: string, model: st
   );
   const probeOut = probe.stdout.trim();
   const probeErr = probe.stderr.trim();
-  if (probe.code === 0 && probeOut.includes("PROBE_OK")) return;
+  if (probe.code === 0 && probeOut.includes("PROBE_OK")) return undefined;
 
-  throw new Error(
+  return (
     `provider '${provider}' is not ready (pi auth check said: '${verdict || result.stderr.trim()}'; ` +
-      `model probe on '${provider}/${model}' exited ${probe.code}: ` +
-      `'${(probeErr || probeOut).slice(0, 200) || "(no output)"}'). ` +
-      "No substitution is made -- fix the route or pick another assigned role.",
+    `model probe on '${provider}/${model}' exited ${probe.code}: ` +
+    `'${(probeErr || probeOut).slice(0, 200) || "(no output)"}')`
   );
 }
 
-/** Index the generated relay scripts by the agent they watch, for the repo at `cwd`. */
-function relayIndex(
+/**
+ * Pick the route that really runs. The reviewer may have an assigned
+ * reviewer_backup in models.yaml: when the primary is not ready and the backup
+ * is ready, run the backup and say so in its own line. When neither is ready,
+ * refuse naming both models and their reasons. Other roles have no backup.
+ */
+async function chooseReadyRoute(
+  pi: ExtensionAPI,
   cwd: string,
-): Record<string, { script: string; task?: string; report?: string; result?: string; armedAt?: number; tskId?: string; finalDir?: string }> {
-  const index: Record<string, { script: string; task?: string; report?: string; result?: string; armedAt?: number; tskId?: string; finalDir?: string }> = {};
-  const dir = relayDir(cwd);
-  if (!existsSync(dir)) return index;
-  for (const name of readdirSync(dir)) {
-    if (!name.endsWith("-watch.sh")) continue;
-    const script = join(dir, name);
-    let text: string;
-    try {
-      text = readFileSync(script, "utf8");
-    } catch {
-      continue;
-    }
-    // Values are written with shellQuote(); read back the simple single-quoted form
-    // and skip anything that does not match rather than guessing. Accept "KEY='v'"
-    // whether it owns its line or sits after a semicolon on a packed line.
-    const field = (key: string) => new RegExp(`(?:^|[;\\s])${key}='([^']*)'`, "m").exec(text)?.[1];
-    const agent = field("AGENT");
-    if (!agent) continue;
-    const rawArmed = field("ARMED_AT");
-    const armedAt = rawArmed !== undefined && Number.isFinite(Number(rawArmed)) ? Number(rawArmed) : undefined;
-    index[agent] = {
-      script,
-      task: field("TASK"),
-      report: field("REPORT"),
-      result: field("RESULT"),
-      armedAt,
-      tskId: field("TSK_ID"),
-      finalDir: field("FINAL_DIR"),
-    };
-  }
-  return index;
-}
+  role: string,
+  primary: ModelRoute,
+): Promise<{
+  route: ModelRoute;
+  reviewRole: string;
+  backupNote?: string;
+  refusedPrimary?: { route: ModelRoute; reason: string };
+}> {
+  const problem = await providerProblem(pi, primary.provider, primary.model);
+  if (!problem) return { route: primary, reviewRole: role };
 
-async function relayAlive(pi: ExtensionAPI, script: string): Promise<boolean> {
-  const result = await sh(pi, "pgrep", ["-f", script]);
-  return result.code === 0 && result.stdout.trim().length > 0;
+  const reason = problem.replace(/\s+/g, " ").trim();
+  const refusal = `${problem}. No substitution is made -- fix the route or pick another assigned role.`;
+  if (role !== "reviewer") throw new Error(refusal);
+
+  let backup: ModelRoute | undefined;
+  try {
+    backup = await routeIfAssigned(pi, cwd, "reviewer_backup");
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `refused: reviewer model '${primary.provider}/${primary.model}' was not ready (${reason}); ` +
+        `reviewer_backup cannot be used: ${detail}. No worker was started; fix reviewer_backup in models.yaml.`,
+    );
+  }
+  if (!backup) throw new Error(refusal);
+
+  const backupProblem = await providerProblem(pi, backup.provider, backup.model);
+  if (backupProblem) {
+    throw new Error(
+      `refused: neither the reviewer model '${primary.provider}/${primary.model}' nor its backup ` +
+        `'${backup.provider}/${backup.model}' is ready. Primary: ${problem}. Backup: ${backupProblem}. ` +
+        "No worker was started; fix the route or pick another assigned role.",
+    );
+  }
+
+  return {
+    route: backup,
+    reviewRole: "reviewer_backup",
+    refusedPrimary: { route: primary, reason },
+    backupNote:
+      `note: reviewer model ${primary.provider}/${primary.model} was not ready (${reason}); ` +
+      `using reviewer_backup ${backup.provider}/${backup.model}`,
+  };
 }
 
 /**
@@ -515,6 +510,7 @@ interface LaunchParams {
   package?: string;
   fixCycle?: number;
   findings?: string;
+  takesBase?: boolean;
   readback?: boolean;
   pane?: string;
   tabLabel?: string;
@@ -528,6 +524,9 @@ const snapshotPath = (cwd: string, relayTask: string) => join(relayDir(cwd), `${
 
 const relayPath = (cwd: string, relayTask: string) => join(relayDir(cwd), `${relayTask}-watch.sh`);
 
+/** The file a relay leaves once it has reported how its worker ended. */
+const toldPath = (cwd: string, relayTask: string) => join(relayDir(cwd), `${relayTask}.told`);
+
 /** Write the relay for a worker, armed now: only turns that end after this belong to it. */
 function writeRelay(cwd: string, w: { agent: string; task: string; report: string; tskId?: string }): string {
   const root = relayDir(cwd);
@@ -536,6 +535,7 @@ function writeRelay(cwd: string, w: { agent: string; task: string; report: strin
   const armedAt = Date.now();
   const scriptPath = relayPath(cwd, w.task);
   writeFileSync(stamp, "", "utf8");
+  rmSync(toldPath(cwd, w.task), { force: true });
   writeFileSync(
     scriptPath,
     relayScript({
@@ -545,12 +545,15 @@ function writeRelay(cwd: string, w: { agent: string; task: string; report: strin
       result: resultPathFor(w.report),
       tskId: w.tskId ?? "",
       relayLib: join(cwd, RELAY_LIB_RELATIVE),
+      inbox: inboxDir(cwd),
+      told: toldPath(cwd, w.task),
       stamp,
       log: join(root, `${w.task}-relay.log`),
       node: process.execPath,
       sessionTurn: SESSION_TURN,
       armedAt,
       finalDir: join(root, `${w.task}-turns`),
+      runsDir: runsDir(cwd),
     }),
     "utf8",
   );
@@ -593,11 +596,22 @@ async function prepareWorktree(pi: ExtensionAPI, ctx: ExtensionContext, params: 
  * A review is tied to a package: its risk decides the family rule, and the tree is
  * recorded now so orch_run can prove the reviewer changed nothing.
  */
-async function prepareReview(pi: ExtensionAPI, ctx: ExtensionContext, params: LaunchParams): Promise<void> {
+async function prepareReview(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  params: LaunchParams,
+  reviewRole: string,
+  refusedPrimary?: { route: ModelRoute; reason: string },
+): Promise<void> {
   const cwd = ctx.cwd;
   const pkg = params.package!.trim();
-  const family = await runHelper(pi, ctx, FAMILY_CHECK_RELATIVE, [pkg], undefined, [join(cwd, ROUTING_RELATIVE)]);
-  if (family.code !== 0) throw new Error(`refused: ${(family.stderr || family.stdout).trim()}`);
+  const family = await runHelper(pi, ctx, FAMILY_CHECK_RELATIVE, [pkg, reviewRole], undefined, [join(cwd, ROUTING_RELATIVE)]);
+  if (family.code !== 0) {
+    const why = refusedPrimary
+      ? `; the reviewer model '${refusedPrimary.route.provider}/${refusedPrimary.route.model}' was refused (${refusedPrimary.reason})`
+      : "";
+    throw new Error(`refused: ${(family.stderr || family.stdout).trim()}${why}`);
+  }
   mkdirSync(relayDir(cwd), { recursive: true });
   const taken = await runHelper(pi, ctx, REVIEW_SNAPSHOT_RELATIVE, [pkg, "take", snapshotPath(cwd, params.relayTask)]);
   if (taken.code !== 0) throw new Error(`refused: could not record the tree before review: ${(taken.stderr || taken.stdout).trim()}`);
@@ -758,13 +772,13 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
   checkNames(cwd, params);
   const plan = briefPlan(params);
   if ("error" in plan) throw new Error(plan.error);
-  const route = await routeFor(pi, cwd, params.role);
+  const primaryRoute = await routeFor(pi, cwd, params.role);
   const workerCwd = await prepareWorktree(pi, ctx, params);
   const reportPath = absolute(cwd, params.reportPath);
   const resultPath = resultPathFor(reportPath);
   const { briefPath, brief, briefBytes, skills, deliveryRoute } = await prepareBrief(pi, ctx, params, plan, reportPath);
-  await assertProviderReady(pi, route.provider, route.model);
-  if (params.role === "reviewer") await prepareReview(pi, ctx, params);
+  const { route, reviewRole, backupNote, refusedPrimary } = await chooseReadyRoute(pi, cwd, params.role, primaryRoute);
+  if (params.role === "reviewer") await prepareReview(pi, ctx, params, reviewRole, refusedPrimary);
   await refuseTaken(pi, cwd, params);
   const { pane, tab } = await openPane(pi, cwd, params, workerCwd);
 
@@ -790,6 +804,7 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
   const lines = [
     `dispatched ${params.agent} role=${params.role} model=${route.provider}/${route.model} (${modelOk}) ` +
       `${deliveryRoute ? `route=${deliveryRoute} ` : ""}pane=${pane}${tab ? ` tab=${tab}` : ""} state=${state}`,
+    ...(backupNote ? [backupNote] : []),
     `brief ${briefPath} (${briefBytes} bytes); relay ${scriptPath}; it settles when the worker's result ${resultPath} says it is finished, else the relay reports turn_ended`,
     ...launchWarnings(submitted, ready, modelOk),
   ];
@@ -830,7 +845,9 @@ async function seeWorker(pi: ExtensionAPI, cwd: string, worker: Dispatch): Promi
   if (worker.own) return { agent: "own", result };
   const found = await agentLookup(pi, worker.agent);
   if (found.state === "unknown") throw new Error(`herdr did not say whether ${worker.agent} is there: ${found.detail}. Call again.`);
-  return { agent: found.state === "absent" ? "gone" : found.agent.agent_status ?? "unknown", result };
+  if (found.state === "absent") return { agent: "gone", result };
+  // Idle while its own long command runs is still at work, unless it asked or reported something.
+  return { agent: !result && isWaitingForCommand(cwd, found.agent) ? "working" : found.agent.agent_status ?? "unknown", result };
 }
 
 /** The run engine's hands: helpers, herdr and the relay, for one package. */
@@ -859,6 +876,7 @@ function runDeps(pi: ExtensionAPI, ctx: ExtensionContext, id: string): RunDeps {
         reportPath: a.report,
         fixCycle: a.fixCycle,
         findings: a.findings,
+        takesBase: a.takesBase,
       });
       return started.content[0].text;
     },
@@ -997,10 +1015,11 @@ export default function (pi: ExtensionAPI) {
       timeoutMs: Type.Optional(Type.Number({ description: `Milliseconds to wait for each agent to disappear (default ${DEFAULT_STOP_MS})` })),
     }),
 
-    async execute(_id, params) {
+    async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
       const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
 
+      const relays = relayIndex(ctx.cwd);
       const closePane = params.closePane !== false;
       const closeTab = params.closeTab !== false;
       const timeout = params.timeoutMs ?? DEFAULT_STOP_MS;
@@ -1015,6 +1034,7 @@ export default function (pi: ExtensionAPI) {
 
         if (lookup.state === "absent") {
           row.outcome = "already gone";
+          markTold(relays[name]);
           lines.push(`${name}: already gone`);
           details.push(row);
           continue;
@@ -1042,6 +1062,7 @@ export default function (pi: ExtensionAPI) {
           await sleep(POLL_MS);
         }
         row.outcome = gone ? "gone" : "STILL PRESENT after timeout";
+        if (gone) markTold(relays[name]);
 
         if (gone && closePane && pane) {
           if (isProtectedPane(paneInfo)) {
@@ -1159,7 +1180,9 @@ export default function (pi: ExtensionAPI) {
       if (!dryRun) {
         for (const relay of plan.staleRelays) {
           const res = await sh(pi, "pkill", ["-f", relay.script]);
-          if (res.code === 0) killedRelays.push(relay.script);
+          if (res.code !== 0) continue;
+          killedRelays.push(relay.script);
+          markTold(index[relay.agent]);
         }
         for (const tab of plan.emptyTabs) {
           const res = await sh(pi, "herdr", ["tab", "close", tab.tab_id]);
@@ -1182,6 +1205,11 @@ export default function (pi: ExtensionAPI) {
         `  untracked reports  : ${plan.untrackedReports.length} worktree(s)`,
         `  prunable worktrees : ${plan.prunableWorktrees.length}${dryRun ? "" : pruned ? " (pruned)" : ""}`,
       ];
+      for (const relay of plan.staleRelays) {
+        const entry = index[relay.agent];
+        const outcome = freshResult(entry?.result, entry?.armedAt)?.result?.outcome;
+        lines.push(`    ${relay.agent} is gone${outcome ? `, it had reported ${outcome}` : " and had reported nothing"}`);
+      }
       for (const item of plan.untrackedReports) {
         lines.push(`    ${item.worktree}: ${item.files.join(", ")}`);
       }
@@ -1245,7 +1273,7 @@ export default function (pi: ExtensionAPI) {
             metric: Type.String({ description: "What gets better, such as lines" }),
             measure: Type.String({ description: "Command that prints that number" }),
             direction: Type.Optional(StringEnum(["lower", "higher"], { description: "Which way is better; lower when left out" })),
-            golden: Type.Array(Type.String(), { description: "Commands whose output must be the same before and after" }),
+            golden: Type.Optional(Type.Array(Type.String(), { description: "Commands whose output must be the same before and after. Not test commands, whose output changes with every added test: those go in checks" })),
           },
           { description: "Only when behaviour must stay the same" },
         ),
@@ -1313,7 +1341,7 @@ export default function (pi: ExtensionAPI) {
       "Call orch_run with the package id once the package is open, and again each time one of its workers reports. Do not run those checks, write those ledger sections, commit or merge by hand.",
       "To do low-risk work yourself, call orch_run with self: true. It names the folder to edit in. When the work is done, call it again with shown: for each contract id and spec reference, how it was shown.",
       "Calling orch_run accepts what the worker reported if the checks pass, so read the report, read-back or review first.",
-      "Pass orch_run mergeApproval only with the human's own words that approve this merge, from the task or a later message. If they have not approved it, leave it out: the package is accepted and waits.",
+      "Pass orch_run mergeApproval only with the human's own words that approve this merge, from the task or a later message. If they have not approved it, leave it out: the package is accepted and waits. When orch_run says the code changed after their approval, tell them what changed and wait for new words.",
       "Pass orch_run message to answer a worker's question or to tell a stopped worker how to go on. On a merge CONFLICT, tell the executor to resolve it; never resolve it by discarding a side.",
     ],
     parameters: Type.Object({

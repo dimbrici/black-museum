@@ -17,7 +17,7 @@ function workKind(p) {
 
 /**
  * @param {{role: string, package?: string, briefPath?: string, reportPath: string,
- *          fixCycle?: number, findings?: string, readback?: boolean}} p
+ *          fixCycle?: number, findings?: string, takesBase?: boolean, readback?: boolean}} p
  * @returns {{error: string} | {build: false, kind: string} | {build: true, kind: string, out: string, args: string[]}}
  */
 export function briefPlan(p) {
@@ -35,10 +35,11 @@ export function briefPlan(p) {
     return { error: `refused: the ${p.role} brief is built from the package; do not pass briefPath` };
   }
   const stem = p.reportPath.replace(/\.md$/, "");
-  const out = `${stem}${p.fixCycle !== undefined ? `.fix${p.fixCycle}` : ""}.brief.md`;
+  const out = `${stem}${p.fixCycle !== undefined ? `.fix${p.fixCycle}` : p.takesBase ? ".merge" : ""}.brief.md`;
   const args = [pkg, p.role, "--report", p.reportPath, "--out", out];
   if (p.fixCycle !== undefined) args.push("--fix", String(p.fixCycle));
   if (p.findings !== undefined) args.push("--findings", p.findings);
+  if (p.takesBase) args.push("--takes-base");
   if (p.readback) args.push("--readback");
   return { build: true, kind: workKind(p), out, args };
 }

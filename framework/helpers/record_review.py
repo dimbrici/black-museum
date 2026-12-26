@@ -75,7 +75,7 @@ def main(argv):
         sys.stderr.write("record_review: the cases do not bear out the verdict; nothing recorded\n")
         sys.stderr.writelines(f"{p}\n" for p in problems)
         return 1
-    failed = review_cases.earlier_failures(repo, pkg_id)
+    failed = review_cases.earlier_failures(repo, pkg)
     failed += [case for case in failing if case not in failed]
     checks_record.record(repo, pkg_id, "review", commit=head, result=result, failed=failed)
     print(f"record_review: {result} {pkg_id} at {head[:7]}")

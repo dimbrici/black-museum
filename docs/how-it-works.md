@@ -108,7 +108,7 @@ No progress, disagreement, changed scope or design, new ambiguity, the cap, or a
 The ledger records the stop reason.
 
 A passing review accepted by the Orchestrator establishes acceptance, not integration into the shipping tree.
-The human must authorize integration separately, or explicitly pre-authorize its exact scope in the recorded `auto` mode; otherwise approval remains `pending`.
+The human must authorize integration separately, or explicitly pre-authorize its exact scope in the recorded `auto` mode; otherwise approval remains `pending`. An approval of a finished package covers that commit; changed code needs a new one.
 After acceptance, the Orchestrator runs merge-back with `orch_run` as the package's closing step, never as a new acceptance package.
 The tool refuses without the recorded authorization, aborts on a conflict or a regression, and hands a conflict back to the package's executor instead of discarding changes.
 Dependent work unlocks only after prerequisites are accepted and any prerequisite worktree changes are integrated.
@@ -154,7 +154,7 @@ The framework enforces five inward-only rings (`portable < harness < roles < hel
 The routing [assignment file](../framework/roles/models.yaml) selects replaceable model-service data, not role authority or risk policy.
 The [shared model lookup](../framework/helpers/routing_lookup.py) and [skill resolver](../framework/helpers/resolve_skills.py) supply model assignments and role-bound `--skill` paths to `orch_run` and `orch_dispatch`.
 The [dispatch extension](../pi-extensions/orch-dispatch.ts) checks service availability, validates `<task>_<role>` and `<task> - <description>` names, passes explicit `--model` and `--skill` flags, and reads the actual session model back.
-Invalid or unavailable assignments stop dispatch rather than silently selecting a fallback.
+Invalid or unavailable assignments stop dispatch rather than silently selecting a fallback. The reviewer may use its optional assigned and ready `reviewer_backup` instead.
 For HIGH-risk work, dispatch refuses a reviewer whose route has the Executor's model family (`family` in `models.yaml`), and it records the tree before every review so a later check can prove the reviewer changed nothing.
 
 `orch_run` starts a package's workers and `orch_dispatch` the others (passing `--orch-result` and `--orch-kind` so the worker gets `orch_report`) and each arms a watch-only relay; `orch_status` reads live state, session model, the worker's result outcome, and the last turn it ended.

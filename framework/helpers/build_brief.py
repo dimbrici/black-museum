@@ -2,13 +2,13 @@
 """Build a worker brief for one package from its package file, fragments and skills.
 
     build_brief.py <repo> <package-id> <implementation|reviewer> --report PATH --out PATH
-                   [--fix N] [--findings PATH] [--readback] [--roles-dir DIR] [--skills-dir DIR]
+                   [--fix N] [--findings PATH] [--takes-base] [--readback] [--roles-dir DIR] [--skills-dir DIR]
 
 The brief is a header written from the package fields (no placeholder
 substitution there), with the human's own messages above the contract
 (package_file.request; past REQUEST_LIMIT characters only the newest), the
 role's fragments from <skills-dir>/deliver-task/fragments
-({{id}}, {{report}}, {{fix_cycle}}, {{findings}} are the only placeholders), then
+({{id}}, {{base}}, {{report}}, {{fix_cycle}}, {{findings}} are the only placeholders), then
 the sections the role card lists in `brief_sections` (`<skill-id>#<heading>`).
 
 The route (low-risk, medium-risk, high-risk) comes from choose_route.py; it is shown in the header and sets the review
@@ -16,7 +16,10 @@ fragments: review-cases.md, then medium-risk gets review-checked.md, high-risk g
 review-full.md for risk tier HIGH), low-risk has no reviewer. The medium-risk route
 allows one fix cycle.
 
-High-risk implementation (not a --fix cycle) is refused until check_plan.problems is
+`--takes-base` is for an executor that gets a finished branch with the base merged into it,
+because the two did not go together: implementation-merge.md comes first.
+
+High-risk implementation (not a --fix cycle or --takes-base) is refused until check_plan.problems is
 empty and the ledger .planning/ledger/<ID>.md has a last "## Plan checked" section with
 the line `result: match`. `--readback` (reviewer, high-risk only, no --findings) builds
 the read-back brief instead of a review brief: header, readback.md, no brief_sections.
@@ -87,6 +90,8 @@ def check_flags(args, pkg):
             raise Refuse("--readback is for the reviewer role")
         if args.findings:
             raise Refuse("--readback cannot be combined with --findings")
+    if args.takes_base and args.role != "implementation":
+        raise Refuse("--takes-base is only for the implementation role")
     if args.fix is not None:
         if args.role != "implementation":
             raise Refuse("--fix is only for the implementation role")
@@ -264,7 +269,8 @@ def fragment_names(args, pkg, route):
     if args.readback:
         return ["readback.md"]
     if args.role == "implementation":
-        return (["implementation-fix.md"] if args.fix else []) + ["implementation.md"] + (
+        first = ["implementation-fix.md"] if args.fix else ["implementation-merge.md"] if args.takes_base else []
+        return first + ["implementation.md"] + (
             ["implementation-refactor.md"] if "refactor" in pkg else [])
     names = ["review-recheck.md"] if args.findings else []
     names += ["review-cases.md"]
@@ -291,7 +297,7 @@ def build(args):
     except choose_route.RouteError as exc:
         raise Refuse(str(exc))
     check_route(args, route)
-    if args.role == "implementation" and route == "high-risk" and not args.fix:
+    if args.role == "implementation" and route == "high-risk" and not args.fix and not args.takes_base:
         check_plan_done(args, pkg)
 
     cards = resolve_skills.load_role_cards(args.roles_dir)
@@ -300,7 +306,7 @@ def build(args):
     card_path, allowed = cards[args.role]
     skills = pick_skills(args.role, pkg, allowed, args.skills_dir)
 
-    values = {"id": pkg["id"], "report": args.report, "findings": args.findings,
+    values = {"id": pkg["id"], "base": pkg["base"], "report": args.report, "findings": args.findings,
               "fix_cycle": None if args.fix is None else str(args.fix)}
     parts = [header(pkg, args.role, f"{route} ({reason})", request, args.readback)]
     if args.role == "reviewer" and not args.readback:
@@ -323,6 +329,7 @@ def main(argv):
     ap.add_argument("--out", required=True)
     ap.add_argument("--fix", type=int)
     ap.add_argument("--findings")
+    ap.add_argument("--takes-base", action="store_true")
     ap.add_argument("--readback", action="store_true")
     ap.add_argument("--roles-dir", default=HERE)
     ap.add_argument("--skills-dir", default=os.path.join(HERE, "..", "skills"))
