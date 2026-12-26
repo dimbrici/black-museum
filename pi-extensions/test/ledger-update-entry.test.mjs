@@ -32,7 +32,13 @@ async function loadTool() {
     });
     const factory = await jiti.import(ENTRY, { default: true });
     const registered = [];
-    factory({ registerTool: (definition) => registered.push(definition) });
+    const starts = [];
+    factory({
+      registerTool: (definition) => registered.push(definition),
+      on: (event, handler) => event === "session_start" && starts.push(handler),
+      getSessionName: () => "orchestrator",
+    });
+    for (const start of starts) await start({}, {});
     return { tool: registered.find((definition) => definition.name === "ledger_update") };
   } catch (cause) {
     return { error: cause.message };

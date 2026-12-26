@@ -43,7 +43,7 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // than from one project's hardcoded /tmp path. See ./lib/orch-home.mjs for the
 // convention and for how to pin a repo to a legacy directory.
 import { inboxDir, orchHome, relayDir, runsDir } from "./lib/orch-home.mjs";
-import { isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
+import { isOrchestratorName, sessionIdentity, whenOrchestrator } from "./lib/run-identity.mjs";
 import { awaitsCommand } from "./lib/run-store.mjs";
 import { openPackage } from "./lib/open-package.ts";
 import { saveRequest, wordsOf } from "./lib/request.ts";
@@ -891,6 +891,10 @@ function runDeps(pi: ExtensionAPI, ctx: ExtensionContext, id: string): RunDeps {
 }
 
 export default function (pi: ExtensionAPI) {
+  whenOrchestrator(pi, () => registerTools(pi));
+}
+
+function registerTools(pi: ExtensionAPI) {
   pi.registerTool({
     name: "orch_dispatch",
     label: "Dispatch worker",

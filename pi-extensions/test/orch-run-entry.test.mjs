@@ -39,9 +39,10 @@ async function loadTools() {
   });
   const factory = await jiti.import(ENTRY, { default: true });
   const tools = [];
+  const starts = [];
   factory({
     registerTool: (definition) => tools.push(definition),
-    on: () => {},
+    on: (event, handler) => event === "session_start" && starts.push(handler),
     getSessionName: () => "orchestrator",
     exec: async (cmd, args) => {
       const faked = fakeCommand(cmd, args);
@@ -50,6 +51,7 @@ async function loadTools() {
       return { stdout: r.stdout, stderr: r.stderr, code: r.status };
     },
   });
+  for (const start of starts) await start({}, {});
   return ["orch_run", "orch_open", "orch_dispatch"].map((name) => tools.find((definition) => definition.name === name));
 }
 
