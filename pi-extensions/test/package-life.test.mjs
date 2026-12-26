@@ -21,6 +21,7 @@ describe("a design with one decision missing breaks the rule it is there for", (
     fixReportHasSection: CAN_END,
     conflictGetsExecutor: CAN_END,
     approvalIsForTheCode: "R1 merged code is approved",
+    lateWordsDoNotCount: "R1 merged code is approved",
   };
   for (const [decision, rule] of Object.entries(missing)) {
     test(`${decision}: ${rule}`, () => {
