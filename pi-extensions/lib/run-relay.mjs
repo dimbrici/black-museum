@@ -23,6 +23,7 @@ import {
   KNOCK_GRACE_SECONDS,
   KNOCK_PREFIX,
   appendKnock,
+  lookedAt,
   readKnocks,
   readSnapshot,
   runVerdict,
@@ -50,16 +51,14 @@ function pause(ms) {
  */
 export function decide(snap, nowSec, limits, knocks) {
   if (snap.state === "STOPPED") return [{ action: "exit", reason: "stopped" }];
-  // An escalation is one event per run. If the marker is there, this relay's job is
-  // done even after a restart, so it leaves rather than watching on.
-  if (snap.escalated) return [{ action: "exit", reason: "already_escalated" }];
 
   const actions = [];
   const verdict = runVerdict({ ...snap, now: nowSec });
 
   // One knock per event worth knocking: DONE and CRASHED once each, STALLED once per
-  // quiet window, OVERLONG once per deadline. The window or deadline carried in the
-  // knock record is what makes a later knock a different event, not a repeat.
+  // quiet window, OVERLONG once per deadline and again when a look has bought one more
+  // time limit. The window or deadline carried in the knock record is what makes a
+  // later knock a different event, not a repeat.
   if (verdict && !knocks.some((entry) => entry.key === verdict.key && entry.window === verdict.window)) {
     actions.push({ action: "knock", state: verdict.key, exit: verdict.exit, window: verdict.window });
   }
@@ -69,19 +68,19 @@ export function decide(snap, nowSec, limits, knocks) {
   }
 
   // A knock is answered when the owner acts on the run: status, extend and stop all
-  // write `ack`. The owner being `working` proves nothing about this run.
-  const unanswered = knocks.filter((entry) => entry.at && entry.at > snap.ack).at(-1);
+  // write `ack`. The owner being `working` proves nothing about this run. An escalation
+  // counts as a look too: it is sent once for a knock, and the watch goes on, because
+  // a worker that waits for this run has nobody else to wake it.
+  const looked = lookedAt(snap);
+  const unanswered = knocks.filter((entry) => entry.at && entry.at > looked).at(-1);
   if (unanswered && nowSec - unanswered.at > limits.grace_seconds) {
-    return [
-      { action: "escalate", state: unanswered.key, unanswered_seconds: Math.round(nowSec - unanswered.at) },
-      { action: "exit", reason: "escalated" },
-    ];
+    return [{ action: "escalate", state: unanswered.key, unanswered_seconds: Math.round(nowSec - unanswered.at) }];
   }
 
-  // Finished, told the owner, and the owner looked: nothing left to watch.
+  // Finished, told the owner, and the owner or the Orchestrator knows: nothing left to watch.
   if (snap.state === "DONE" || snap.state === "CRASHED") {
     const terminalKnock = knocks.filter((entry) => entry.key === snap.state).at(-1);
-    if (terminalKnock && snap.ack >= terminalKnock.at) actions.push({ action: "exit", reason: "acked_terminal" });
+    if (terminalKnock && looked >= terminalKnock.at) actions.push({ action: "exit", reason: "end_known" });
   }
   return actions;
 }
@@ -223,7 +222,7 @@ export function watch(runDir, { env = process.env, pollMs = POLL_MS, graceSecond
           log("extension grant requested");
         }
       } else if (act.action === "escalate") {
-        // Marked before sending: a restart must not repeat the one escalation.
+        // Marked before sending: a restart must not repeat this escalation.
         writeFileSync(join(runDir, "escalated"), `${new Date(nowSec * 1000).toISOString()} ${act.state}\n`, "utf8");
         sendEvent(
           {

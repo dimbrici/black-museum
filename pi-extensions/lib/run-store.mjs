@@ -42,7 +42,7 @@ export const FREE_EXTENSIONS = 3;
 /** How every knock begins, so a session can tell one from a new prompt. */
 export const KNOCK_PREFIX = "RUN_EVENT:";
 
-/** Seconds a knock may go unanswered before the relay escalates exactly once. */
+/** Seconds a knock may go unanswered before the relay tells the Orchestrator. */
 export const KNOCK_GRACE_SECONDS = 600;
 
 const LOG_TAIL_LINES = 40;
@@ -259,7 +259,7 @@ export function readSnapshot(runDir, nowSec = Date.now() / 1000) {
     extensions_used: limits.extensions.length,
     deadline: startedAt + limits.overlong * (1 + limits.extensions.length),
     extension_requested: existsSync(join(runDir, "extension-requested.json")),
-    escalated: existsSync(join(runDir, "escalated")),
+    escalated: mtimeSeconds(join(runDir, "escalated")),
     now: nowSec,
   };
 }
@@ -269,9 +269,20 @@ export function writeAck(runDir, nowSec = Date.now() / 1000) {
   writeAtomic(join(runDir, "ack"), `${Math.floor(nowSec)}\n`);
 }
 
+/** When somebody last took this run in hand: its owner by an ack, or the Orchestrator by an escalation. */
+export function lookedAt(snap) {
+  return Math.max(snap.ack, snap.escalated);
+}
+
 /** The start of the current quiet window: the last thing that proved progress. */
 export function quietSince(snap) {
-  return Math.max(snap.log_mtime, snap.started_at, snap.ack);
+  return Math.max(snap.log_mtime, snap.started_at, lookedAt(snap));
+}
+
+/** When the run is overlong: at its deadline, or one more `overlong` after a look that came later. */
+function overlongFrom(snap) {
+  const looked = lookedAt(snap);
+  return looked > snap.deadline ? looked + snap.overlong : snap.deadline;
 }
 
 /**
@@ -286,9 +297,8 @@ export function runVerdict(snap) {
   if (snap.now - quiet > snap.stall) {
     return { key: "STALLED", exit: "none", window: quiet };
   }
-  if (snap.now - snap.started_at > snap.overlong * (1 + snap.extensions_used)) {
-    return { key: "OVERLONG", exit: "none", window: snap.deadline };
-  }
+  const due = overlongFrom(snap);
+  if (snap.now > due) return { key: "OVERLONG", exit: "none", window: due };
   return null;
 }
 
