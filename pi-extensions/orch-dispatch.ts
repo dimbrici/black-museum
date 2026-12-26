@@ -920,8 +920,8 @@ async function seeWorker(pi: ExtensionAPI, cwd: string, worker: Dispatch): Promi
   const found = await agentLookup(pi, worker.agent);
   if (found.state === "unknown") throw new Error(`herdr did not say whether ${worker.agent} is there: ${found.detail}. Call again.`);
   if (found.state === "absent") return { agent: "gone", result };
-  // Idle while its own long command runs is still at work.
-  const waits = ["idle", "done"].includes(found.agent.agent_status ?? "") && awaitsCommand(found.agent.agent_session?.value, runsDir(cwd));
+  // Idle while its own long command runs is still at work, unless it asked or reported something.
+  const waits = !result && ["idle", "done"].includes(found.agent.agent_status ?? "") && awaitsCommand(found.agent.agent_session?.value, runsDir(cwd));
   return { agent: waits ? "working" : found.agent.agent_status ?? "unknown", result };
 }
 

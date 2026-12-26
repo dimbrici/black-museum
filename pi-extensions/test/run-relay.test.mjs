@@ -55,9 +55,10 @@ describe("decide", () => {
     const actions = decide(done, T0 + 50, GRACE, []);
     assert.deepEqual(kinds(actions), ["knock"]);
     assert.equal(actions[0].state, "DONE");
-    assert.equal(actions[0].window, done.log_mtime);
-    const told = [knock("DONE", T0 + 50, done.log_mtime)];
+    const told = [knock("DONE", T0 + 50)];
     assert.deepEqual(decide(done, T0 + 60, GRACE, told), []);
+    // A process the command left behind may still write to the log.
+    assert.deepEqual(decide({ ...done, log_mtime: T0 + 65 }, T0 + 70, GRACE, told), []);
   });
 
   test("CRASHED knocks once, with no exit code", () => {
@@ -66,7 +67,7 @@ describe("decide", () => {
     assert.deepEqual(kinds(actions), ["knock"]);
     assert.equal(actions[0].state, "CRASHED");
     assert.equal(actions[0].exit, "none");
-    assert.deepEqual(decide(crashed, T0 + 60, GRACE, [knock("CRASHED", T0 + 50, crashed.log_mtime)]), []);
+    assert.deepEqual(decide(crashed, T0 + 60, GRACE, [knock("CRASHED", T0 + 50)]), []);
   });
 
   test("STALLED knocks once per quiet window, and a new window knocks again", () => {
@@ -151,7 +152,7 @@ describe("decide", () => {
   test("DONE and CRASHED exit once the terminal knock is acked or escalated", () => {
     for (const state of ["DONE", "CRASHED"]) {
       const terminal = snap({ state, exit_code: state === "DONE" ? 0 : null });
-      const knocks = [knock(state, T0 + 100, terminal.log_mtime)];
+      const knocks = [knock(state, T0 + 100)];
       assert.deepEqual(kinds(decide({ ...terminal, ack: T0 + 200 }, T0 + 300, GRACE, knocks)), ["exit"]);
       assert.deepEqual(kinds(decide({ ...terminal, escalated: T0 + 701 }, T0 + 720, GRACE, knocks)), ["exit"]);
     }
@@ -422,6 +423,19 @@ describe("watch loop", () => {
     assert.equal(readKnocks(dir)[0].key, "DONE");
     assert.ok(readKnocks(dir)[0].at > 0);
     assert.equal(readSnapshot(dir).state, "DONE");
+  });
+
+  test("an escalation nobody received is tried again", async () => {
+    box.lockInbox();
+    const dir = box.run("undelivered", { write: { exit: "0\n" } });
+    box.watch(dir, { graceSeconds: 0.2 });
+    await waitFor(() => readKnocks(dir).length > 0);
+    // From here on herdr refuses every prompt.
+    writeFileSync(box.bin, `#!/usr/bin/env bash\n[ "$2" = list ] && cat "${box.root}/registry.json" && exit 0\nexit 1\n`);
+    await waitFor(() => /escalation not delivered/.test(readFileSync(join(dir, "relay.log"), "utf8")));
+    assert.equal(existsSync(join(dir, "escalated")), false);
+    box.stub(`cat "${box.root}/registry.json"`);
+    await waitFor(() => box.read().some((line) => line.includes("agent_unresponsive")));
   });
 
   test("an unwritable inbox does not lose the escalation: it goes as a prompt", async () => {

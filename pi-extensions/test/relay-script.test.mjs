@@ -724,6 +724,7 @@ describe("orch_report result is the completion signal", () => {
     mkdirSync(run, { recursive: true });
     writeFileSync(join(run, "owner.json"), JSON.stringify({ name: "t9_executor", pane_id: "p", session_file: box.session }));
     writeFileSync(join(run, "pid"), `${process.pid}\n`);
+    writeFileSync(join(run, "relay_pid"), `${process.pid}\n`);
     writeFileSync(join(run, "log"), "");
     // Two seconds: the relay counts whole seconds, so one could pass between two reads.
     restartRelay(box, { IDLE_GRACE_SECONDS: "2" });
@@ -742,12 +743,29 @@ describe("orch_report result is the completion signal", () => {
     assert.deepEqual(box.inboxEvents().map((event) => event.status), ["settled"]);
   });
 
+  test("a question asked before the knock is not followed by an idle report", async () => {
+    box.openInbox();
+    restartRelay(box, { IDLE_GRACE_SECONDS: "2" });
+    box.turnEnd("Which schema?");
+    box.writeResult({ outcome: "question", reason: "Which schema?", summary: "" });
+    box.state({ agent_status: "idle" });
+    await waitFor(() => box.inboxEvents().length >= 1);
+    // The knock wakes the worker; it looks at its command and stops again.
+    box.state({ agent_status: "working" });
+    await waitFor(() => box.waits().some((line) => line.includes("--until idle")));
+    await new Promise((done) => setTimeout(done, 400));
+    box.state({ agent_status: "idle" });
+    await new Promise((done) => setTimeout(done, 4500));
+    assert.deepEqual(box.inboxEvents().map((event) => event.status), ["question"]);
+  });
+
   test("a provider error while a command runs is still reported", async () => {
     box.openInbox();
     const run = join(box.runs, "t9_executor", "r1");
     mkdirSync(run, { recursive: true });
     writeFileSync(join(run, "owner.json"), JSON.stringify({ name: "t9_executor", pane_id: "p", session_file: box.session }));
     writeFileSync(join(run, "pid"), `${process.pid}\n`);
+    writeFileSync(join(run, "relay_pid"), `${process.pid}\n`);
     box.turnEnd("", "error");
     box.state({ agent_status: "idle" });
     await waitFor(() => box.inboxEvents().length >= 1);

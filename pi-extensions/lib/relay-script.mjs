@@ -174,7 +174,11 @@ turn_end_check() {
     idle_since=""
     return 0
   fi
-  [ "$id" = "$last_seen" ] && return 0
+  if [ "$id" = "$last_seen" ]; then
+    # The Orchestrator already has this question, also when a knock woke the worker since.
+    [ "$status" = question ] && idle_fired=yes
+    return 0
+  fi
   last_seen=$id
   idle_fired=yes
   [ "$final" = "-" ] && final=$REPORT

@@ -222,9 +222,7 @@ export function watch(runDir, { env = process.env, pollMs = POLL_MS, graceSecond
           log("extension grant requested");
         }
       } else if (act.action === "escalate") {
-        // Marked before sending: a restart must not repeat this escalation.
-        writeFileSync(join(runDir, "escalated"), `${new Date(nowSec * 1000).toISOString()} ${act.state}\n`, "utf8");
-        sendEvent(
+        const sent = sendEvent(
           {
             task: runDir.split("/").pop(),
             agent: owner.name,
@@ -239,7 +237,9 @@ export function watch(runDir, { env = process.env, pollMs = POLL_MS, graceSecond
           bin,
           env,
         );
-        log(`escalated knock=${act.state} unanswered=${act.unanswered_seconds}s`);
+        // Marked only when it was sent: the mark counts as a look, so a lost event would silence this run.
+        if (sent) writeFileSync(join(runDir, "escalated"), `${new Date(nowSec * 1000).toISOString()} ${act.state}\n`, "utf8");
+        log(`${sent ? "escalated" : "escalation not delivered"} knock=${act.state} unanswered=${act.unanswered_seconds}s`);
       } else if (act.action === "exit") {
         log(`exit reason=${act.reason}`);
         return { reason: act.reason };

@@ -377,8 +377,13 @@ test("a medium-risk package goes from its package file to the merge, one call pe
   mkdirSync(run, { recursive: true });
   writeFileSync(join(run, "owner.json"), JSON.stringify({ session_file: fake("session.jsonl") }));
   writeFileSync(join(run, "pid"), `${process.pid}\n`);
+  writeFileSync(join(run, "relay_pid"), `${process.pid}\n`);
   writeFileSync(agentFile("t1_executor"), "idle");
   assert.match((await call()).text, /t1_executor is still working/);
+  // A question is for the Orchestrator now, whatever the command does.
+  report("t1_executor", packageReport, "", { kind: "implementation", outcome: "question", reason: "Which schema?" });
+  assert.match((await call()).text, /Which schema\?/);
+  rmSync(`${packageReport}.result.json`);
   rmSync(run, { recursive: true });
   assert.match((await call()).text, /t1_executor is idle and has not reported/);
 
