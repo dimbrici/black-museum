@@ -44,7 +44,7 @@ Workers do not read this skill. `orch_run` builds each implementation and review
 
 **Gate.** Code checks a package file's fields and spec references when it is created and again when a brief is built. The Orchestrator still reads a Planner-authored package's objective and contract rows against the settled spec and passes it or rejects it back with a reason; it never rewrites it. For its own package, the same reading is a self-check before dispatch, not acceptance of the work.
 
-**Defective packages.** A package file is written once, so a deficient one is never patched in place. When only a field was wrong, such as a file missing from `owned_paths`, call `orch_open` with `replaces: <ID>` and the fields that change: the rest is copied, the work done so far goes along, and the old package is closed. When the work itself turns out not to be clear and bounded, a Planner writes the new package, and the Orchestrator records in the ledger that skipping the Planner was wrong. An Executor's `brief_rejected` result, a Reviewer finding traced to the contract, or the Orchestrator's own discovery can each start this path. Unresolved design returns to the decision workflow, and a contract defect never enters a correction cycle.
+**Defective packages.** A package file is written once, so a deficient one is never patched in place. When only a field was wrong, such as a file missing from `owned_paths`, call `orch_open` with `replaces: <ID>` and the fields that change: the rest is copied, the work done so far, the route it had reached and the test cases that failed its reviews go along, and the old package is closed. A case is dropped when the correction no longer holds the words it quotes. When the human has changed their mind about such words, open a package without `replaces` instead, because their earlier messages go along too. When the work itself turns out not to be clear and bounded, a Planner writes the new package, and the Orchestrator records in the ledger that skipping the Planner was wrong. An Executor's `brief_rejected` result, a Reviewer finding traced to the contract, or the Orchestrator's own discovery can each start this path. Unresolved design returns to the decision workflow, and a contract defect never enters a correction cycle.
 
 **Corrections.** After a FAIL, the next `orch_run` starts the fix cycle for the same package, with the findings of the failed review, and later the re-review.
 
@@ -80,18 +80,18 @@ The route decides what else you read. **Medium or high risk:** `routes/review-an
 
 The human authorizes it in one of two modes, recorded in the ledger as a `## Merge authorized` section with `scope: <branch> -> <base>`:
 
-- **`pending`**, the default: the human approves each merge after reviewing the acceptance. Pass their own words as `mergeApproval` to `orch_run`, which records them. Until then the package rests at `AWAITING_INTEGRATION`.
-- **`auto`**: the human approved the merge in advance, for one package or a standing batch, and it follows acceptance at once. It counts only when it is recorded, and only for the exact scope it names. When in doubt, the mode is `pending`.
+- **`pending`**, the default: the human approves each merge after reviewing the acceptance. Pass their own words as `mergeApproval` to `orch_run`, which records them. Until then the package rests at `AWAITING_INTEGRATION`. The approval covers the accepted commit: when the code changes afterwards, for example to resolve a merge conflict, `orch_run` asks again.
+- **`auto`**: the human approved the merge in advance, for one package or a standing batch, and it follows acceptance at once. It counts only when it is recorded, and only for the exact scope it names. Given before the package is accepted, it also covers later changes, as long as they pass the checks. When in doubt, the mode is `pending`.
 
-`orch_run` does the merge. It refuses without the authorization or without the checks' own pass at the branch head (which a later commit makes stale), and undoes a merge that conflicts or breaks a check. A conflict goes back to whoever did the work, never resolved by discarding a side.
+`orch_run` does the merge. It refuses without the authorization or without the checks' own pass at the branch head (which a later commit makes stale), and undoes a merge that conflicts or breaks a check. After either, it merges the base into the package's worktree and hands that back to whoever did the work, or to a new executor when that one is gone. A conflict is never resolved by discarding a side.
 
 Where a package ships as a pull request, write its title and body with `write-pr`. Nothing in the title, body, commit message or trailers says or implies what tool or model produced the change.
 
 ## States and task ledger
 
-`PLANNING` (when Planner work is needed), `READY`, `AUTHORIZED`, `IMPLEMENTING`, `READY_FOR_REVIEW`, `REVIEWING`, `ACCEPTED`, `AWAITING_INTEGRATION` (accepted, not yet merged), `INTEGRATED` (merged), `BLOCKED`, `ESCALATED`. A package that ran in a worktree is finished only at `INTEGRATED`.
+`READY`, `IMPLEMENTING`, `REVIEWING`, `ACCEPTED`, `AWAITING_INTEGRATION` (accepted, not yet merged), `INTEGRATED` (merged), `BLOCKED`, `ESCALATED`. A package that ran in a worktree is finished only at `INTEGRATED`.
 
-The task ledger in `.planning/ledger` records each transition as a section headed by the state name (`## ACCEPTED`), with date and report link; `orch_open` and `orch_run` write theirs. Only the Orchestrator writes the ledger; all other roles read it. It never amends the decision log or the specs. Transitions of decision items are recorded in the same ledger by item id.
+The task ledger in `.planning/ledger` records each transition as a section headed by the state name (`## ACCEPTED`), with date and report link; `orch_open` and `orch_run` write theirs. Only the Orchestrator writes the ledger; all other roles read it. No code checks this, so never record a state the tools have not reached, such as `INTEGRATED` without a merge. It never amends the decision log or the specs. Transitions of decision items are recorded in the same ledger by item id.
 
 ## Worker outcomes
 

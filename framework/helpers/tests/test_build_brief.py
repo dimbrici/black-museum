@@ -14,6 +14,7 @@ import checks_record
 FRAGMENTS = {
     "implementation.md": "EXEC {{id}} report={{report}}\n",
     "implementation-fix.md": "FIX cycle {{fix_cycle}} findings={{findings}}\n",
+    "implementation-merge.md": "MERGE {{base}} for {{id}}\n",
     "review-cases.md": "CASES {{id}} in={{report}}.cases\n",
     "review-checked.md": "CHECKED {{id}} write={{report}}\n",
     "review.md": "REVIEW {{id}} write={{report}}\n",
@@ -238,6 +239,16 @@ def test_header_is_not_substituted(env):
 def test_fix_cycle(env):
     text, _ = env.ok("implementation", "--fix", "2", "--findings", env.findings)
     assert f"FIX cycle 2 findings={env.findings}\n\nEXEC T1" in text
+
+
+def test_sorting_out_a_merge_is_for_the_executor(env):
+    env.refused("reviewer", "--takes-base", expect="--takes-base", report="review.md")
+
+
+def test_sorting_out_a_merge_needs_no_plan_check(env):
+    env.pkg(env.report, **HIGH)
+    text, _ = env.ok("implementation", "--takes-base")
+    assert text.index("MERGE main for T1") < text.index("EXEC T1")
 
 
 def test_reviewer_brief(env):
@@ -549,6 +560,10 @@ def test_implementation(real):
 
 def test_implementation_fix_cycle(real):
     real.brief("implementation", "--fix", "1", "--findings", real.findings)
+
+
+def test_implementation_that_sorts_out_a_merge(real):
+    assert "did not go together with main" in real.brief("implementation", "--takes-base", risk="HIGH")
 
 
 def test_reviewer_medium(real):

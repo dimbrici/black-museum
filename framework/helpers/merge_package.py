@@ -4,9 +4,9 @@
     merge_package.py <repo> <ID> [--dry-run | --status]
 
 --status changes nothing: it prints what steps 2 and 3 below would read, as one JSON object
-(state, authorized, scope, head, missing, merged, review, route, reason, report, replaced_by),
+(state, authorized, lapsed, scope, head, missing, merged, review, route, reason, report, replaced_by),
 for orch_run.
-`missing` is the check the gate still refuses on (handoff, route, review or null); `merged` is
+`lapsed` says that an approval is on record, but for an earlier commit. `missing` is the check the gate still refuses on (handoff, route, review or null); `merged` is
 the commit of an earlier merge of the branch head, or null.
 
 Run in the main tree. Steps, stopping at the first failure:
@@ -14,6 +14,8 @@ Run in the main tree. Steps, stopping at the first failure:
   2. ledger <ID>.md: the last "## <STATE>" section must be ACCEPTED or
      AWAITING_INTEGRATION (INTEGRATED: say so, exit 0, change nothing), and a
      "## Merge authorized" section must hold the line "scope: <branch> -> <base>".
+     With a "commit: <sha>" line it covers that commit only; without one it was given
+     in advance, for whatever passes the checks.
      A section that a later one supersedes ("Supersedes: <heading>") does not count
   3. the checks recorded a pass at the branch head (checks_record.py): the handoff
      check, and a PASS review when the route is medium or high risk
@@ -46,7 +48,7 @@ import choose_route
 import package_file
 
 USAGE = "usage: merge_package.py <repo> <ID> [--dry-run | --status]"
-STATES = ["PLANNING", "READY", "AUTHORIZED", "IMPLEMENTING", "READY_FOR_REVIEW", "REVIEWING", "ACCEPTED", "AWAITING_INTEGRATION", "INTEGRATED", "BLOCKED", "ESCALATED"]
+STATES = ["READY", "IMPLEMENTING", "REVIEWING", "ACCEPTED", "AWAITING_INTEGRATION", "INTEGRATED", "BLOCKED", "ESCALATED"]
 MERGEABLE = ("ACCEPTED", "AWAITING_INTEGRATION")
 
 
@@ -91,8 +93,9 @@ def ledger_path(repo, pkg):
     return os.path.join(repo, ".planning", "ledger", f"{pkg['id']}.md")
 
 
-def ledger_state_and_auth(repo, pkg):
-    """The last recorded state, whether this merge is authorized, and the scope line that says so."""
+def ledger_state_and_approvals(repo, pkg):
+    """The last recorded state, the approvals of this merge (each the commit it is for, or None
+    when it was given in advance), and the scope line they hold."""
     try:
         with open(ledger_path(repo, pkg), encoding="utf-8") as fh:
             secs = live_sections(fh.read())
@@ -104,11 +107,16 @@ def ledger_state_and_auth(repo, pkg):
         if s:
             state = s
     scope = f"scope: {pkg['branch']} -> {pkg['base']}"
-    authorized = any(
-        heading.startswith("Merge authorized") and any(l.strip() == scope for l in body)
+    approvals = [
+        next((l.removeprefix("commit:").strip() for l in body if l.startswith("commit:")), None)
         for heading, body in secs
-    )
-    return state, authorized, scope
+        if heading.startswith("Merge authorized") and any(l.strip() == scope for l in body)
+    ]
+    return state, approvals, scope
+
+
+def covered(approvals, head):
+    return None in approvals or head in approvals
 
 
 def missing_check(repo, pkg, head):
@@ -141,7 +149,7 @@ def merged_commit(repo, pkg, head):
 
 def status(repo, pkg):
     """What the merge would find in Git, the ledger and the check records. Changes nothing."""
-    state, authorized, scope = ledger_state_and_auth(repo, pkg)
+    state, approvals, scope = ledger_state_and_approvals(repo, pkg)
     head = checks_record.branch_head(repo, pkg["branch"])
     review = checks_record.current(repo, pkg["id"], "review", head) if head else None
     try:
@@ -150,7 +158,8 @@ def status(repo, pkg):
         route, reason = None, str(exc)
     return {
         "state": state,
-        "authorized": authorized,
+        "authorized": covered(approvals, head),
+        "lapsed": bool(approvals) and not covered(approvals, head),
         "scope": scope.removeprefix("scope: "),
         "head": head,
         "missing": missing_check(repo, pkg, head)[0] if head else "handoff",
@@ -293,7 +302,7 @@ def main(argv):
 
     if not os.path.isfile(ledger_path(repo, pkg)):
         fail(3, f"not authorized: no ledger file {ledger_path(repo, pkg)}")
-    state, authorized, scope = ledger_state_and_auth(repo, pkg)
+    state, approvals, scope = ledger_state_and_approvals(repo, pkg)
     if state == "INTEGRATED":
         print(f"merge_package: {pkg_id} already integrated")
         return 0
@@ -302,8 +311,11 @@ def main(argv):
     newer = package_file.replaced_by(repo, pkg_id)
     if newer:
         fail(3, f"{pkg_id} was replaced by {newer}")
-    if not authorized:
+    if not approvals:
         fail(3, f"not authorized: no '## Merge authorized' section with '{scope}'")
+    head = checks_record.branch_head(repo, branch)
+    if head and not covered(approvals, head):
+        fail(3, f"not authorized: approved at {approvals[-1][:7]}, but {branch} is now at {head[:7]}; ask the human again")
 
     problem = gate(repo, pkg)
     if problem:

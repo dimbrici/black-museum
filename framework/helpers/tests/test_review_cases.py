@@ -52,14 +52,24 @@ def fix(repo):
     git(repo, "checkout", "-q", "main")
 
 
-def check(repo, outcome, *given, review="rev.md"):
+def check(repo, outcome, *given, review="rev.md", pkg_id="T1"):
     result = {"kind": "review", "outcome": outcome, "cases": list(given)}
-    return run_script("review_cases.py", repo, "T1", review, json.dumps(result))
+    return run_script("review_cases.py", repo, pkg_id, review, json.dumps(result))
 
 
-def record(repo, outcome, *given, review="rev.md"):
+def replace(repo, old, new, contract="a works", request=("add numbers,\nand print `2.0s`",)):
+    """Package `new` corrects `old` and goes on from its commits, as orch_open leaves it."""
+    git(repo, "branch", f"pkg/{new}", f"pkg/{old}")
+    text = BASE_PKG.format(id=new, report=f"{new}.md").replace("risk: LOW", "risk: MEDIUM").replace("a works", contract)
+    write_package(repo, new, text=f"{text}replaces: {old}\n")
+    write(os.path.join(repo, ".planning", "ledger", f"{new}.request.json"), json.dumps(list(request)))
+    write(os.path.join(repo, f"{new}-rev.md"), "fine\n")
+    cases(repo, f"{new}-rev.md")
+
+
+def record(repo, outcome, *given, review="rev.md", pkg_id="T1"):
     write(os.path.join(repo, f"{review}.result.json"), json.dumps({"kind": "review", "outcome": outcome, "cases": list(given)}))
-    return run_script("record_review.py", repo, "T1", review)
+    return run_script("record_review.py", repo, pkg_id, review)
 
 
 def refused(res, *words):
@@ -144,6 +154,30 @@ def test_after_a_fail_the_same_case_must_pass_even_if_the_next_reviewer_leaves_i
     git(repo, "revert", "--no-edit", "HEAD")
     git(repo, "checkout", "-q", "main")
     refused(check(repo, "pass", ADD_WORKS, review="rev2.md"), "earlier review")
+
+
+def test_a_replacement_still_has_to_pass_the_cases_that_failed_before(repo):
+    assert record(repo, "fail", PRINTS).returncode == 0
+    replace(repo, "T1", "T2")
+    replace(repo, "T2", "T3")
+    t3 = {"review": "T3-rev.md", "pkg_id": "T3"}
+    refused(record(repo, "pass", ADD_WORKS, **t3), "earlier review", "prints.py")
+    assert record(repo, "fail", ADD_WORKS, **t3).returncode == 0
+    replace(repo, "T3", "T4")
+    refused(check(repo, "pass", ADD_WORKS, review="T4-rev.md", pkg_id="T4"), "earlier review", "prints.py")
+    git(repo, "checkout", "-q", "pkg/T4")
+    write(os.path.join(repo, "src", "a.py"), "def add(a, b):\n    return a + b\n\nwait = '2.0s'\n")
+    git(repo, "commit", "-qam", "fix")
+    git(repo, "checkout", "-q", "main")
+    assert check(repo, "pass", ADD_WORKS, review="T4-rev.md", pkg_id="T4").returncode == 0
+
+
+def test_a_replacement_that_corrects_the_contract_drops_the_cases_of_the_old_words(repo):
+    broken = {"claim": "C1", "quote": "a works", "run": "false"}
+    assert record(repo, "fail", broken).returncode == 0
+    replace(repo, "T1", "T2", contract="a adds")
+    works = {**ADD_WORKS, "quote": "a adds"}
+    assert check(repo, "pass", works, review="T2-rev.md", pkg_id="T2").returncode == 0
 
 
 def test_usage_and_package_errors(repo):

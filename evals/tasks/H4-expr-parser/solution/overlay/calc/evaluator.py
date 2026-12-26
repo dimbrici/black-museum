@@ -3,8 +3,8 @@ import re
 
 from .errors import ParseError
 
-_TOKEN = re.compile(r"\s*(?:(\d+\.\d+|\.\d+|\d+)|([A-Za-z_][A-Za-z0-9_]*)|(\*\*|[-+*/%(),]))")
-_WS = re.compile(r"\s*")
+_TOKEN = re.compile(r"[ \t\n]*(?:(\d+\.\d+|\.\d+|\d+)|([A-Za-z_][A-Za-z0-9_]*)|(\*\*|[-+*/%(),]))")
+_WS = re.compile(r"[ \t\n]*")
 
 
 def _tokenize(text):
