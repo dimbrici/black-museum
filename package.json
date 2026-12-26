@@ -1,6 +1,6 @@
 {
   "name": "@dimbrici/bm",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Install, check and preview the orch framework payload in a repository",
   "keywords": [
     "coding-agents",

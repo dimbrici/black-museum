@@ -45,15 +45,15 @@ nothing was refused, because a refused change comes back.
             the metric is strictly better on the head
   owned     every file changed on branch (base...branch) is owned and not protected
   secrets   no added secret file, no added line holding a secret (file:line only)
-  battery   (the Orchestrator's own work only) every command of the package's `checks` passes
-            on the branch. A worker's battery runs at the merge.
+  battery   every command of the package's `checks` passes in a copy of the branch, without
+            untracked and ignored files. The merge runs them again, on the merged code.
   one-file  (only at risk LOW) the program changed in one file. Tests, .md, .rst and .txt files do
             not count. The task was taken as simple because it changes one place; more files say it was not.
   metrics   check_metrics.py records the CRAP and duplication deltas; a finding is new CRAP
             above 10 or new duplication. Shape, not correctness, so it ships as a note.
   touches   (listed with `paths`, any number of times) finds every changed file under those
             paths: a folder, a file, or a glob as in owned_paths. With `then: raise <route>` a
-            package whose owned_paths can reach them is on that route from the start (open_package.py)
+            package whose owned_paths can reach them is on that route from the start (see open_package)
 
 A `run` command is run with bash in a copy of the finished code, without its Git history, and gets
 one JSON object on stdin: package, repo (the main folder), base and head (commits), files (changed,
@@ -341,7 +341,7 @@ def check_battery(pkg, repo):
         for cmd in pkg["checks"]:
             code = check_baseline.run_in(cmd, tmp)[0]
             if code != 0:
-                return False, f"`{cmd}` " + ("times out" if code is None else f"exits {code}")
+                return False, f"`{cmd}` {check_baseline.exit_text(code)} in a copy of the committed files"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return True, f"{len(pkg['checks'])} command(s) pass"
@@ -377,8 +377,8 @@ class ListError(Exception):
     pass
 
 
-# What the checks look at. `own` is true for work the Orchestrator did itself.
-Change = namedtuple("Change", "pkg repo report_text own", defaults=(None, False))
+# What the checks look at.
+Change = namedtuple("Change", "pkg repo report_text", defaults=(None,))
 
 # run(change) -> (ok, detail) or CannotRun; `applies` is false when there is nothing to look at.
 Check = namedtuple("Check", "run then applies", defaults=(lambda change: True,))
@@ -395,7 +395,7 @@ BUILT_IN = {
     "baseline": Check(lambda c: check_baseline.check(c.pkg, c.repo), "refuse", lambda c: "refactor" in c.pkg),
     "owned": Check(lambda c: check_owned(c.pkg, c.repo), "refuse"),
     "secrets": Check(lambda c: check_secrets(c.pkg, c.repo), "refuse"),
-    "battery": Check(lambda c: check_battery(c.pkg, c.repo), "refuse", lambda c: c.own),
+    "battery": Check(lambda c: check_battery(c.pkg, c.repo), "refuse"),
     "one-file": Check(lambda c: check_one_file(c.pkg, c.repo), "raise medium-risk", lambda c: c.pkg["risk"] == "LOW"),
     "metrics": Check(_metrics, "note"),
 }

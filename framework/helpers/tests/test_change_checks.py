@@ -86,14 +86,13 @@ def test_a_planted_fault_is_refused_until_its_check_leaves_the_list(kept, name):
 
 
 def test_a_red_battery_is_refused_until_its_check_leaves_the_list(kept):
-    """Own work only: the merge runs a worker's battery."""
     write_package(kept.repo, "T1", text=BASE_PKG.format(id="T1", report=kept.report).replace('["true"]', '["exit 3"]'))
-    res = kept.run_check("--own")
+    res = kept.run_check()
     assert res.returncode == 1
     assert "FAIL battery: `exit 3` exits 3" in res.stdout
 
     set_list(kept.repo, listing(battery=None))
-    res = kept.run_check("--own")
+    res = kept.run_check()
     assert res.returncode == 0, res.stdout
     assert "note checks off: battery\n" in res.stdout
 
@@ -268,14 +267,6 @@ def test_a_list_with_a_mistake_stops_the_check(kept, text, problem):
     assert res.returncode == 2
     assert f"check_report: {change_checks.LIST_RELATIVE}: {problem}" in res.stderr
     assert res.stdout == ""
-
-
-def test_the_battery_does_not_run_at_a_worker_handoff(kept):
-    """As before the list: the merge runs a worker's battery."""
-    write_package(kept.repo, "T1", text=BASE_PKG.format(id="T1", report=kept.report).replace('["true"]', '["exit 3"]'))
-    res = kept.run_check()
-    assert res.returncode == 0, res.stdout
-    assert " battery:" not in res.stdout
 
 
 # ---- the human's own commands ----

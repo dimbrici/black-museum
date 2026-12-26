@@ -722,20 +722,20 @@ def test_executor_brief_leaves_ready_to_code():
     assert ok, detail
 
 
-# ---- --own: work the Orchestrator did itself ----
+# ---- battery ----
 
 
-def test_own_work_runs_the_battery_on_what_is_committed(kept):
+def test_the_battery_runs_on_what_is_committed(kept):
     battery = BASE_PKG.format(id="T1", report=kept.report).replace('["true"]', '["grep -q good src/a.py"]')
     write_package(kept.repo, "T1", text=battery)
-    res = kept.run_check("--no-agent", "--own")
+    res = kept.run_check("--no-agent")
     assert res.returncode == 1
-    assert "FAIL battery: `grep -q good src/a.py` exits 1" in res.stdout
+    assert "FAIL battery: `grep -q good src/a.py` exits 1 in a copy of the committed files" in res.stdout
     assert "handoff" not in checks_record.load(kept.repo, "T1")
 
     kept.on_branch(files=[("src/a.py", "good = 1\n")])
     write_package(kept.repo, "T1", text=battery)
-    res = kept.run_check("--no-agent", "--own")
+    res = kept.run_check("--no-agent")
     assert res.returncode == 0, res.stdout
 
 

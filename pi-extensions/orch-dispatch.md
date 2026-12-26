@@ -48,8 +48,11 @@ same model family as the executor it was judging.
 
 So the tool reads the routing file, verifies the provider is actually authenticated,
 pins `--model` explicitly, and then **reads the chosen model back out of the live pi
-session** to confirm what really happened. There is no default role and no fallback
-provider: an unassigned role is an error.
+session** to confirm what really happened. There is no default role: an unassigned
+role is an error. The one backup is the reviewer's optional `reviewer_backup` in
+models.yaml: when the reviewer model is not ready and the backup is assigned and
+ready, dispatch starts the reviewer on the backup and says so in a line of its
+reply. No other role has a backup.
 
 It also collapses the rest of the hand-run dance: create the tab, refuse to clobber a
 live agent, pass `--orch-result` and `--orch-kind` so the worker gets the `orch_report` tool,
@@ -104,7 +107,7 @@ uses the state of `<repo>`, so its events reach the Orchestrator's inbox.
 Per-consumer overrides still win over the shared root: `ORCH_RELAY_DIR`,
 `ORCH_EVENTS_DIR`, `RUN_COMMAND_RUNS_DIR`.
 
-Defined once in `lib/orch-home.mjs`; the shell side mirrors it in `relay-lib.sh`.
+Defined once in `lib/orch-home.mjs`; `orch_dispatch` writes the inbox path into each relay script.
 Paths are resolved **lazily, at call time** — never captured at module load — because
 the extension host imports the module once but the right directory depends on the
 session's cwd.
@@ -149,7 +152,7 @@ flowchart TD
   R --> RQ{"routing + lookup<br/>files exist?"}
   RQ -- no --> GR2["THROW<br/>routing file not found"]
   RQ -- yes --> P{"assertProviderReady<br/>pi auth check --provider"}
-  P -- not ready --> GR3["THROW<br/>no fallback, no substitution"]
+  P -- not ready --> GR3["THROW<br/>no substitution<br/><i>except reviewer_backup if assigned and ready</i>"]
   P -- ready --> B["resolve briefPath<br/>exists? ≤ 100000 bytes?"]
   B --> C{"briefMismatch()<br/>brief literally contains<br/>reportPath?"}
   C -- no --> GR4["REFUSE<br/><i>fix the brief or the arg</i><br/>P1 single-sourcing"]
@@ -200,7 +203,10 @@ brief .../T179.brief.md (4210 bytes); relay /tmp/orch/alpha/relay/T179-COMPILE-w
 When the worker stops, its session checks the report file (and git, for an implementation) and writes `<reportPath>.result.json`; a verdict, a block or a question comes from its `orch_report` call. If the worker asks a `question`, the relay emits `STATUS=question` and keeps watching. If something is missing, `orch-report.ts` tells it once what and then writes `no_report`; the relay emits `turn_ended` with the saved final message, `OUTCOME=no_report` (or `none`), and an excerpt, and keeps watching. `orch_status` reads the real state and result either way.
 
 Two lines when all is well, so the orchestrator's context does not grow with every dispatch; the
-skills, thinking level and the rest are in `details`. Warnings are appended only when something is off:
+skills, thinking level and the rest are in `details`. When the reviewer runs on
+`reviewer_backup`, one extra `note:` line names the primary model and why it was
+refused; the dispatch line and details name the backup model that really runs.
+Warnings are appended only when something is off:
 
 - `WARNING: prompt rejected: ...`, `WARNING: the worker did not reach idle before the prompt.`, and a note when the prompt was resubmitted once.
 
@@ -231,7 +237,7 @@ the point of reading the model back at all. Never a prefix, never a substring.
 | `agent name '...' must follow <task>_<role>` | `agent` does not follow `<task>_<role>` |
 | `tabLabel ... must follow '<task> - <description>'` | `tabLabel` does not follow `<task> - <description>` |
 | `routing file not found` / `routing lookup not found` / `skill resolver not found` | `.planning/orch/roles/` incomplete |
-| `provider '<p>' is not ready` | `pi auth check` did not say `ready`. **No substitution is made.** |
+| `provider '<p>' is not ready` | The model did not answer as ready. **No substitution is made**, except the reviewer's assigned and ready `reviewer_backup`. Without a ready backup, nothing starts and the error names the model(s) and reason(s). |
 | `role ... needs briefPath` | a role with a hand-written brief must name `briefPath` |
 | `brief not found` | bad `briefPath` |
 | `brief is N bytes (limit 100000)` | prompt the agent with the path instead |
@@ -259,8 +265,7 @@ running because bash reads scripts incrementally. Shared relay helpers live in
 `.planning/orch/relay-lib.sh` (`relay_log`, `relay_state`, `relay_is_gone`,
 `relay_blocked_label`, `relay_target`, `relay_fire`, `relay_fire_status`, `relay_settle`,
 `relay_emit_event`). The library derives the repo root from its own location and names no project.
-This extension is loaded globally, not per repo, so the path convention in
-`lib/orch-home.mjs` and its shell mirror in `relay-lib.sh` must stay in step.
+The inbox path comes from the generated script, not from the library.
 
 ### The worker's result is the completion signal
 
@@ -439,6 +444,8 @@ that fails, since old and new could not be compared. A check that only fails tod
 
 `replaces: <id>` corrects an open package. The other fields are copied, the new branch starts from the old
 one's work, the old file stays as it is, and the old package is closed: `orch_run` and the merge refuse it.
+The correction starts at least on the route the old package had reached, so own work that a check raised goes
+on with a worker.
 It also saves what the human typed in this session, word for word, in `.planning/ledger/<id>.request.json`
 (`lib/request.ts`). `orch_run` does the same for a package file that a Planner wrote. The file is written once:
 a later message does not change what the package was opened for. Messages from relays (`RELAY_EVENT:`) are left
@@ -454,7 +461,7 @@ Whether a package was replaced is read from the package files (`replaces`), so t
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `id` | — | Package id; reads `.planning/ledger/<id>.package.yaml`, which `orch_open` or a Planner wrote. |
-| `mergeApproval` | none | The human's own words that approve this merge. They are recorded in the ledger at once, so they can be given early. |
+| `mergeApproval` | none | The human's own words that approve this merge. They are recorded in the ledger. Given early, they cover whatever the package becomes; given for an accepted package, they cover that commit only. When its code changes after that, only words passed once the new code is accepted count. |
 | `message` | none | For the package's worker that asked something or stopped: the answer or instruction. |
 | `self` | none | `true`: the Orchestrator does this low-risk work itself. `false`: hand work it started to a worker. |
 | `shown` | none | Hands in the Orchestrator's own work: how each contract id and spec reference was shown, and an open `doubt`. |
@@ -488,20 +495,20 @@ nothing that is done, so it is also how a new session picks a package up.
 | `review_failed` | The verdict is FAIL. Read the findings; the next call starts the fix cycle. |
 | `review_void` | The review does not count. The next call starts a fresh one. |
 | `needs_approval` | Accepted, and waiting for the human. |
-| `merge_failed` | The merge was refused or undone; the text says why. |
+| `merge_failed` | The merge was refused or undone; the text says why. After a conflict or a check that fails on both sides together, the base is merged into the worktree and the executor is told, twice at most; when it is gone, a new one starts (`started`). |
 | `integrated` | Merged and recorded. |
 | `blocked` | A decision is needed; the text says which. |
 
 **The record.** The ledger holds the states, the fix cycles (`commit:` and `findings:` lines) and the approval.
 `<id>.checks.json` holds what the checks said, and at which commit. `<id>.lanes.json` holds the last worker of
-each kind: read-back, implementation, review. All sit in `.planning/ledger/`, and the guard refuses hand edits
-of them. A worker's result counts only when it is newer than its start or its last message.
+each kind: read-back, implementation, review. All sit in `.planning/ledger/`, and the guard refuses the
+Orchestrator's hand edits of them; workers are only told not to. A worker's result counts only when it is newer than its start or its last message.
 
 **Own work** (`own_work.py`) takes the same path as a worker's. `self: true` prepares the same worktree and
 branch and records the Orchestrator as the implementation in `<id>.lanes.json`, with the folder. While that
 entry is open, the guard allows edits in that folder and nowhere else. `shown` commits the work as one commit,
 made anew on every hand-in so nothing a check refused stays in the history, and writes the report and the
-result file. The handoff check then runs with `--own`, which adds the package's `checks`. They run in a
+result file. The handoff check then runs the package's `checks`, as it does for a worker. They run in a
 `git archive` export, so checks that need untracked or ignored files (installed dependencies, build output)
 must set them up themselves. On a merge conflict the base is merged into the folder, markers included.
 

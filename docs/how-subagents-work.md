@@ -110,7 +110,7 @@ RELAY_EVENT: TASK=T9-IMPL AGENT=t9_executor STATUS=settled WAIT_GET=idle ARTIFAC
 | Status | When the relay files it | Relay afterwards | What the Orchestrator does |
 |---|---|---|---|
 | `settled` | A fresh result with a terminal outcome (`OUTCOME=`, `RESULT=`, `SUMMARY=`). | Exits | Reads the report, runs handoff/review checks, and updates the board. The event only starts that check. |
-| `question` | Worker called `orch_report` with `outcome: "question"` (`QUESTION=`). | Keeps watching | Reads the question and answers with `herdr agent prompt`; the worker resumes. |
+| `question` | Worker called `orch_report` with `outcome: "question"` (`QUESTION=`). | Keeps watching | Reads the question and answers with `orch_run` `message`, or with `herdr agent prompt` for a worker without a package; the worker resumes. |
 | `turn_ended` | A turn end with no result, or after `orch-report.ts` recorded `no_report` (`OUTCOME=no_report\|none`, `EXCERPT=`). | Keeps watching | Reads the saved final message, then answers the worker or tells it what to finish. See the next section. |
 | `provider_error` | herdr reports the worker as blocked. Once per blocked spell. | Keeps watching | Inspects the pane; usually a provider or quota problem. |
 | `idle_no_delivery` | The worker has been idle for 180 s (`IDLE_GRACE_SECONDS`) and nothing was reported in that time, for example because the session file could not be read. | Keeps watching | Inspects the worker. The event is `MISSING=turn-end`: no result or turn end was reported. |

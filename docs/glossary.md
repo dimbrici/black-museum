@@ -20,7 +20,7 @@ Advisory contract writer for settled requirements, not a designer, controller, o
 
 ### Executor
 
-The only code writer; it follows its brief within owned paths in an isolated branch and worktree.
+The only worker that writes code; it follows its brief within owned paths in an isolated branch and worktree.
 
 ### Independent Reviewer
 
@@ -121,7 +121,7 @@ Narrow ledger and Architect bookkeeping permission plus exactly approved batch i
 
 ### Revision cycle
 
-Fresh implementation then independent review for recorded blocking findings; maximum three cycles per package.
+Fresh implementation then independent review for recorded blocking findings; at most one cycle at medium risk and three at high, none at low risk.
 
 ### Finding and case
 
@@ -154,7 +154,7 @@ Related models form a family; fresh context means a separate agent context. Sess
 
 ### Provider and fallback
 
-Providers supply models; fallback substitutes assignments. Dispatch stops rather than silently substituting.
+Providers supply models; fallback substitutes assignments. Dispatch stops rather than silently substituting. The reviewer may use its optional assigned and ready `reviewer_backup` instead.
 
 ### Dispatch
 

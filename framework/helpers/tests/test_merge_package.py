@@ -121,7 +121,7 @@ def test_no_ledger_file(env):
 
 
 def test_wrong_state(env):
-    for state in ("REVIEWING", "READY_FOR_REVIEW", "BLOCKED"):
+    for state in ("IMPLEMENTING", "REVIEWING", "BLOCKED"):
         env.ledger(f"## {state}\n\nx\n\n" + AUTH)
         env.assert_refused(3, "not authorized")
 
@@ -141,6 +141,21 @@ def test_scope_mismatch(env):
     env.assert_refused(3, "not authorized")
     env.ledger("## ACCEPTED\n\nx\n\n## Merge authorized\n\nscope: pkg/T2 -> main\n")
     env.assert_refused(3, "not authorized")
+
+
+def test_an_approval_for_a_commit_does_not_cover_later_code(env):
+    approved = git(env.repo, "rev-parse", "pkg/T1").stdout.strip()
+    env.ledger("## ACCEPTED\n\nx\n\n" + AUTH + f"commit: {approved}\n")
+    assert (status_of(env)["authorized"], status_of(env)["lapsed"]) == (True, False)
+    git(env.repo, "checkout", "-q", "pkg/T1")
+    write(os.path.join(env.repo, "src", "a.py"), "changed = 1\n")
+    commit_all(env.repo)
+    git(env.repo, "checkout", "-q", "main")
+    env.record("handoff")
+    assert (status_of(env)["authorized"], status_of(env)["lapsed"]) == (False, True)
+    env.assert_refused(3, f"approved at {approved[:7]}")
+    env.ledger("## ACCEPTED\n\nx\n\n" + AUTH + f"commit: {approved}\n\n" + AUTH)
+    assert env.run_merge().returncode == 0
 
 
 def test_authorization_text_in_non_heading_does_not_count(env):
@@ -488,6 +503,7 @@ def test_status_reports_what_the_merge_would_check_and_changes_nothing(env):
     assert got == {
         "state": "ACCEPTED",
         "authorized": True,
+        "lapsed": False,
         "scope": "pkg/T1 -> main",
         "head": checks_record.branch_head(env.repo, "pkg/T1"),
         "missing": None,
