@@ -80,8 +80,8 @@ The route decides what else you read. **Medium or high risk:** `routes/review-an
 
 The human authorizes it in one of two modes, recorded in the ledger as a `## Merge authorized` section with `scope: <branch> -> <base>`:
 
-- **`pending`**, the default: the human approves each merge after reviewing the acceptance. Pass their own words as `mergeApproval` to `orch_run`, which records them. Until then the package rests at `AWAITING_INTEGRATION`.
-- **`auto`**: the human approved the merge in advance, for one package or a standing batch, and it follows acceptance at once. It counts only when it is recorded, and only for the exact scope it names. When in doubt, the mode is `pending`.
+- **`pending`**, the default: the human approves each merge after reviewing the acceptance. Pass their own words as `mergeApproval` to `orch_run`, which records them. Until then the package rests at `AWAITING_INTEGRATION`. The approval covers the accepted commit: when the code changes afterwards, for example to resolve a merge conflict, `orch_run` asks again.
+- **`auto`**: the human approved the merge in advance, for one package or a standing batch, and it follows acceptance at once. It counts only when it is recorded, and only for the exact scope it names. Given before the package is accepted, it also covers later changes, as long as they pass the checks. When in doubt, the mode is `pending`.
 
 `orch_run` does the merge. It refuses without the authorization or without the checks' own pass at the branch head (which a later commit makes stale), and undoes a merge that conflicts or breaks a check. After either, it merges the base into the package's worktree and hands that back to whoever did the work, or to a new executor when that one is gone. A conflict is never resolved by discarding a side.
 
