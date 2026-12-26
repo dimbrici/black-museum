@@ -1,0 +1,166 @@
+/**
+ * Why a worker stands still, as a model: one worker, one long command of its own, and the two
+ * watchers. herdr only says "idle", so the reason has to come from what bm knows.
+ *
+ * Real: judgeStop, which judges a worker's stop, and decide, which the command's watcher follows.
+ * By hand: awaitsCommand (run-store.mjs), the settle hook around judgeStop (orch-report.ts), the
+ * worker's watcher (relay-script.mjs with session-turn.mjs), and everything people and models do.
+ */
+
+import { OPEN_OUTCOMES, judgeStop } from "../lib/orch-report.mjs";
+import { decide } from "../lib/run-relay.mjs";
+import { KNOCK_GRACE_SECONDS, OVERLONG_DEFAULT, STALL_DEFAULT } from "../lib/run-store.mjs";
+import type { Model, Move } from "./search.ts";
+
+interface State {
+  worker: "working" | "idle" | "gone";
+  /** How its last turn ended. */
+  ended: "stop" | "error" | "aborted" | null;
+  finished: boolean;
+  reminded: boolean;
+  result: string | null;
+  /** Its long command. "quiet": no output for longer than the stall limit. "overlong": output, but past its time limit. */
+  command: "none" | "running" | "quiet" | "overlong" | "exited" | "stopped";
+  commandWatched: boolean;
+  /** The last knock about the command: what it said, and what became of it. */
+  knock: { key: string; is: "new" | "overdue" | "answered" | "answered long ago" } | null;
+  /** The command's watcher told the Orchestrator that a knock went unanswered. */
+  escalated: boolean;
+  /** The command ended so long ago that nobody waits for its knock any more. */
+  knockGivenUp: boolean;
+  /** The Orchestrator heard that this worker stands still, and why. */
+  orchestratorKnows: boolean;
+}
+
+export interface Design {
+  /** awaitsCommand: a stop while the worker's own command runs is no hand-in */
+  waitsForCommand: boolean;
+  /** run-relay.mjs, started with every command */
+  commandHasWatcher: boolean;
+  /** relay-script.mjs, turn_ended and idle_no_delivery */
+  everyOtherStopIsReported: boolean;
+}
+
+export const AS_BUILT: Design = { waitsForCommand: true, commandHasWatcher: true, everyOtherStopIsReported: true };
+
+const START: State = {
+  worker: "working", ended: null, finished: false, reminded: false, result: null, command: "none", commandWatched: false,
+  knock: null, escalated: false, knockGivenUp: false, orchestratorKnows: false,
+};
+
+const runs = (s: State) => ["running", "quiet", "overlong"].includes(s.command);
+const answered = (s: State) => s.knock?.is.startsWith("answered") ?? false;
+
+/** run-store.mjs awaitsCommand: will the command still wake the worker? */
+function awaitsCommand(s: State, design: Design): boolean {
+  if (!design.waitsForCommand) return false;
+  return runs(s) || (s.command === "exited" && s.knock?.key !== "DONE" && !s.knockGivenUp);
+}
+
+/** A look at the command starts its quiet time again, but not its time limit. */
+const afterLook = (s: State): Partial<State> =>
+  s.command === "quiet" ? { command: "running", knock: null } : { knock: s.knock && { ...s.knock, is: "answered" } };
+
+/** What the command's watcher does now, by its own rules. */
+function watcher(s: State) {
+  const now = 1_000_000;
+  const ago = { new: 1, overdue: KNOCK_GRACE_SECONDS + 1, answered: KNOCK_GRACE_SECONDS + 1, "answered long ago": OVERLONG_DEFAULT + 1 };
+  const at = now - (s.knock ? ago[s.knock.is] : 0);
+  const quietSince = now - (s.command === "quiet" ? STALL_DEFAULT + 1 : 0);
+  const startedAt = s.command === "overlong" ? now - 3 * OVERLONG_DEFAULT : quietSince;
+  const snapshot = {
+    state: s.command === "exited" ? "DONE" : s.command === "stopped" ? "STOPPED" : "RUNNING", escalated: s.escalated,
+    started_at: startedAt, log_mtime: quietSince, ack: answered(s) ? at : 0, stall: STALL_DEFAULT, overlong: OVERLONG_DEFAULT,
+    extensions_used: 0, deadline: startedAt + OVERLONG_DEFAULT, extension_requested: false, exit_code: 0,
+  };
+  const window = s.knock?.key === "OVERLONG" ? snapshot.deadline : quietSince;
+  return decide(snapshot, now, { grace_seconds: KNOCK_GRACE_SECONDS }, s.knock ? [{ key: s.knock.key, at, window }] : []);
+}
+
+/** orch-report.ts agent_before_settle */
+function stop(s: State, finished: boolean, design: Design): State {
+  const idle: State = { ...s, worker: "idle", ended: "stop", finished };
+  if (s.result || awaitsCommand(s, design)) return idle;
+  const facts = { report: "report.md", reportExists: finished, head: "abc", dirty: [], changed: finished, finalText: "" };
+  const verdict = judgeStop("implementation", facts, s.reminded);
+  if ("remind" in verdict) return { ...s, finished, reminded: true };
+  return { ...idle, result: (verdict.result as { outcome: string }).outcome };
+}
+
+function workerMoves(s: State, design: Design): Move<State>[] {
+  const go = (does: string, to: Partial<State>): Move<State> => ({ does, to: { ...s, ...to }, maybe: true });
+  if (s.worker !== "working") return [];
+  const out = [
+    { ...go("the worker stops with its work finished", stop(s, true, design)) },
+    { ...go("the worker stops with something missing", stop(s, false, design)) },
+    go("the worker asks a question", { worker: "idle", ended: "stop", result: "question" }),
+    go("the worker says it is blocked", { worker: "idle", ended: "stop", result: "blocked" }),
+    go("the model's provider fails", { worker: "idle", ended: "error" }),
+    go("someone interrupts the worker", { worker: "idle", ended: "aborted" }),
+    go("the worker's session closes", { worker: "gone" }),
+  ];
+  if (runs(s)) {
+    out.push(go("the worker looks at its command and lets it run", afterLook(s)));
+    out.push(go("the worker stops its command", { command: "stopped" }));
+  } else {
+    if (s.command === "exited" && s.knock) out.push(go("the worker looks at its command", { knock: { ...s.knock, is: "answered" } }));
+    out.push(go("the worker starts a long command", { command: "running", commandWatched: design.commandHasWatcher, knock: null, escalated: false, knockGivenUp: false }));
+  }
+  return out;
+}
+
+/** The command itself. Nobody can count on it ending; it may hang for ever. */
+function commandMoves(s: State): Move<State>[] {
+  if (!runs(s)) return [];
+  const out: Move<State>[] = [{ does: "the command ends", to: { ...s, command: "exited" }, maybe: true }];
+  if (s.command === "running") {
+    out.push({ does: "the command says nothing for 5 minutes", to: { ...s, command: "quiet" } });
+    out.push({ does: "the command keeps talking past its time limit", to: { ...s, command: "overlong" } });
+  }
+  return out;
+}
+
+/** The two watchers, and the time they wait for. */
+function bmMoves(s: State, design: Design): Move<State>[] {
+  const out: Move<State>[] = [];
+  const go = (does: string, to: Partial<State>) => out.push({ does, to: { ...s, ...to } });
+  if (s.commandWatched && s.worker === "gone") go("the command's watcher leaves, because the worker is gone", { commandWatched: false });
+  if (s.commandWatched && s.worker !== "gone") {
+    let to: State = s;
+    for (const act of watcher(s)) {
+      if (act.action === "knock") {
+        const wakes = s.worker === "idle" ? { worker: "working" as const, orchestratorKnows: s.orchestratorKnows && s.result !== null } : {};
+        to = { ...to, ...wakes, knock: { key: act.state!, is: "new" } };
+      }
+      if (act.action === "escalate") to = { ...to, escalated: true, orchestratorKnows: true, ...afterLook(s) };
+      if (act.action === "exit") to = { ...to, commandWatched: false };
+    }
+    if (to !== s) go(to.knock !== s.knock ? "the command's watcher knocks" : to.escalated && !s.escalated ? "the command's watcher tells the Orchestrator that nobody answered" : "the command's watcher leaves", to);
+  }
+  if (s.knock?.is === "new") go("the knock goes unanswered for 10 minutes", { knock: { ...s.knock, is: "overdue" } });
+  if (s.command === "overlong" && s.knock?.is === "answered") go("as much time as the limit passes again", { knock: { ...s.knock, is: "answered long ago" } });
+  if (!s.commandWatched && s.command === "exited" && s.knock?.key !== "DONE" && !s.knockGivenUp) go("10 minutes pass after the command without a knock", { knockGivenUp: true });
+
+  const quiet = s.worker === "idle" && s.ended === "stop" && !s.result && awaitsCommand(s, design);
+  if (s.worker !== "working" && !s.orchestratorKnows && !quiet) {
+    const reported = s.worker === "gone" || (s.result && !OPEN_OUTCOMES.includes(s.result));
+    if (reported || design.everyOtherStopIsReported) go("the worker's watcher tells the Orchestrator", { orchestratorKnows: true });
+  }
+  return out;
+}
+
+function orchestratorMoves(s: State): Move<State>[] {
+  if (s.worker !== "idle" || !s.orchestratorKnows || s.result === "ready") return [];
+  const to: State = { ...s, worker: "working", finished: false, reminded: false, result: null, orchestratorKnows: false };
+  return [{ does: "the Orchestrator writes to the worker", to, maybe: true }];
+}
+
+export const NO_HAND_IN_WHILE_RUNNING = "R16 work is not handed in while the worker's own command runs";
+export const SOMEONE_ACTS = "R17 when a worker stands still, someone else will act";
+
+export const workerIdle = (design: Design): Model<State> => ({
+  starts: [{ does: "a worker gets a package", to: START }],
+  moves: (s) => [...workerMoves(s, design), ...commandMoves(s), ...bmMoves(s, design), ...orchestratorMoves(s)],
+  rules: { [NO_HAND_IN_WHILE_RUNNING]: (s) => s.result !== "ready" || !runs(s) },
+  always: { rule: SOMEONE_ACTS, reaches: (s) => s.worker === "working" || s.orchestratorKnows },
+});
