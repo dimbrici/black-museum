@@ -44,6 +44,7 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 // convention and for how to pin a repo to a legacy directory.
 import { inboxDir, orchHome, relayDir, runsDir } from "./lib/orch-home.mjs";
 import { isOrchestratorName, sessionIdentity } from "./lib/run-identity.mjs";
+import { awaitsCommand } from "./lib/run-store.mjs";
 import { openPackage } from "./lib/open-package.ts";
 import { saveRequest, wordsOf } from "./lib/request.ts";
 import { runPackage, type HelperStep, type RunDeps } from "./lib/run-package.ts";
