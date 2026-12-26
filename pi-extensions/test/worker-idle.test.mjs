@@ -15,7 +15,8 @@ test("no order of steps breaks a rule", () => {
 describe("a design with one decision missing breaks the rule it is there for", () => {
   const missing = {
     waitsForCommand: NO_HAND_IN_WHILE_RUNNING,
-    commandHasWatcher: SOMEONE_ACTS,
+    verdictWaitsForCommand: NO_HAND_IN_WHILE_RUNNING,
+    waitingNeedsWatcher: SOMEONE_ACTS,
     everyOtherStopIsReported: SOMEONE_ACTS,
   };
   for (const [decision, rule] of Object.entries(missing)) {

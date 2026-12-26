@@ -328,6 +328,7 @@ describe("orch-report.ts entry", () => {
     mkdirSync(run, { recursive: true });
     writeFileSync(join(run, "owner.json"), JSON.stringify({ name: "t1_executor", pane_id: "p1", session_file: session }));
     writeFileSync(join(run, "pid"), `${process.pid}\n`);
+    writeFileSync(join(run, "relay_pid"), `${process.pid}\n`);
     writeFileSync(join(run, "log"), "");
     process.env.RUN_COMMAND_RUNS_DIR = runs;
     t.after(() => delete process.env.RUN_COMMAND_RUNS_DIR);
@@ -343,6 +344,9 @@ describe("orch-report.ts entry", () => {
     writeFileSync(report, "# report", "utf8");
     assert.equal(await stops(), undefined, "it is not told to go on: it waits for its command");
     assert.equal(existsSync(result), false, "nothing is handed in while the tests run");
+    writeFileSync(join(run, "relay_pid"), "2147483647\n");
+    assert.equal(await stops(), undefined);
+    assert.equal(existsSync(result), false, "nor when the watcher is gone");
 
     // The command ends and its relay knocks. Nothing changes in the tree after that.
     writeFileSync(join(run, "exit"), "0\n");
@@ -350,6 +354,35 @@ describe("orch-report.ts entry", () => {
     await pi.handlers.before_agent_start?.({ messageType: "user", prompt: "RUN_EVENT: RUN=r1 STATE=DONE EXIT=0" }, ctx);
     assert.equal(await stops(), undefined);
     assert.equal(readResult(result).outcome, "ready", "the work done before the knock still counts");
+  });
+
+  test("a review verdict is refused while the reviewer's own command runs; a question is not", async (t) => {
+    const register = await load();
+    if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
+    const dir = makeTemp();
+    const session = join(dir, "session.jsonl");
+    const run = join(dir, "runs", "t1_reviewer", "r1");
+    mkdirSync(run, { recursive: true });
+    writeFileSync(join(run, "owner.json"), JSON.stringify({ session_file: session }));
+    writeFileSync(join(run, "pid"), `${process.pid}\n`);
+    process.env.RUN_COMMAND_RUNS_DIR = join(dir, "runs");
+    t.after(() => delete process.env.RUN_COMMAND_RUNS_DIR);
+
+    const result = join(dir, "r.md.result.json");
+    writeFileSync(join(dir, "r.md"), "# review", "utf8");
+    const ctx = { cwd: dir, sessionManager: { getSessionFile: () => session } };
+    for (const [kind, outcome] of [["review", "pass"], ["readback", "match"]]) {
+      const pi = fakePi({ "orch-result": result, "orch-kind": kind });
+      register(pi);
+      await pi.handlers.session_start?.({}, ctx);
+      const tool = pi.tools.find((x) => x.name === "orch_report");
+      const call = (params) => tool.execute("id", { summary: "", ...params }, undefined, undefined, ctx);
+      await assert.rejects(call({ outcome }), /your own command still runs/);
+      assert.equal(existsSync(result), false);
+      await call({ outcome: "question", reason: "Which schema?" });
+      assert.equal(readResult(result).outcome, "question");
+      rmSync(result);
+    }
   });
 
   test("a knock does not answer the question a worker asked", async (t) => {
