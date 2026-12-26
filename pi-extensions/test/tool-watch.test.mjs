@@ -371,6 +371,22 @@ describe("the entry file (R2.2)", () => {
     }
   });
 
+  test("a session that became the Orchestrator after its start is inert too", async () => {
+    const loaded = await loadWatchdog();
+    if (!loaded.loaded) return console.log(`  [entry smoke] UNVERIFIED: ${loaded.reason}`);
+    try {
+      await box.fire("session_start", {});
+      box.setName("orchestrator");
+      await box.fire("tool_execution_start", { toolCallId: "c1", toolName: "orch_wait", args: {} });
+      box.clock = T0 + SILENT_HUNG_SECONDS;
+      await box.tick();
+      assert.deepEqual(box.inboxEvents(), [], "the Orchestrator's own wait was called hung");
+      assert.deepEqual(box.promptsRead(), []);
+    } finally {
+      box.restore();
+    }
+  });
+
   test("a worker session reports a silent call into the inbox", async () => {
     const loaded = await loadWatchdog();
     if (!loaded.loaded) return console.log(`  [entry smoke] UNVERIFIED: ${loaded.reason}`);
