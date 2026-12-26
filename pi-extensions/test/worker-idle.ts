@@ -7,7 +7,7 @@
  * worker's watcher (relay-script.mjs with session-turn.mjs), and everything people and models do.
  */
 
-import { OPEN_OUTCOMES, judgeStop } from "../lib/orch-report.mjs";
+import { judgeStop } from "../lib/orch-report.mjs";
 import { decide } from "../lib/run-relay.mjs";
 import { KNOCK_GRACE_SECONDS, OVERLONG_DEFAULT, STALL_DEFAULT } from "../lib/run-store.mjs";
 import type { Model, Move } from "./search.ts";
@@ -19,8 +19,8 @@ interface State {
   finished: boolean;
   reminded: boolean;
   result: string | null;
-  /** Its long command. "quiet": no output for longer than the stall limit. "overlong": output, but past its time limit. */
-  command: "none" | "running" | "quiet" | "overlong" | "exited" | "stopped";
+  /** Its long command. "quiet": no output for longer than the stall limit. "overlong": output, but past its time limit. "crashed": gone without an exit code. */
+  command: "none" | "running" | "quiet" | "overlong" | "exited" | "crashed" | "stopped";
   commandWatched: boolean;
   /** The last knock about the command: what it said, and what became of it. */
   knock: { key: string; is: "new" | "overdue" | "answered" | "answered long ago" } | null;
@@ -47,12 +47,14 @@ const START: State = {
 };
 
 const runs = (s: State) => ["running", "quiet", "overlong"].includes(s.command);
+const over = (s: State) => s.command === "exited" || s.command === "crashed";
+const knockedAtEnd = (s: State) => s.knock?.key === "DONE" || s.knock?.key === "CRASHED";
 const answered = (s: State) => s.knock?.is.startsWith("answered") ?? false;
 
 /** run-store.mjs awaitsCommand: will the command still wake the worker? */
 function awaitsCommand(s: State, design: Design): boolean {
   if (!design.waitsForCommand) return false;
-  return runs(s) || (s.command === "exited" && s.knock?.key !== "DONE" && !s.knockGivenUp);
+  return runs(s) || (over(s) && !knockedAtEnd(s) && !s.knockGivenUp);
 }
 
 /** A look at the command starts its quiet time again, but not its time limit. */
@@ -67,7 +69,7 @@ function watcher(s: State) {
   const quietSince = now - (s.command === "quiet" ? STALL_DEFAULT + 1 : 0);
   const startedAt = s.command === "overlong" ? now - 3 * OVERLONG_DEFAULT : quietSince;
   const snapshot = {
-    state: s.command === "exited" ? "DONE" : s.command === "stopped" ? "STOPPED" : "RUNNING", escalated: 0,
+    state: s.command === "exited" ? "DONE" : s.command === "crashed" ? "CRASHED" : s.command === "stopped" ? "STOPPED" : "RUNNING", escalated: 0,
     started_at: startedAt, log_mtime: quietSince, ack: answered(s) ? at : 0, stall: STALL_DEFAULT, overlong: OVERLONG_DEFAULT,
     extensions_used: 0, deadline: startedAt + OVERLONG_DEFAULT, extension_requested: false, exit_code: 0,
   };
@@ -86,7 +88,11 @@ function stop(s: State, finished: boolean, design: Design): State {
 }
 
 function workerMoves(s: State, design: Design): Move<State>[] {
-  const go = (does: string, to: Partial<State>): Move<State> => ({ does, to: { ...s, ...to }, maybe: true });
+  const go = (does: string, change: Partial<State>): Move<State> => {
+    const to = { ...s, ...change };
+    // What the Orchestrator heard while the worker was still working says nothing about this stop.
+    return { does, to: to.worker === "working" ? to : { ...to, orchestratorKnows: false }, maybe: true };
+  };
   if (s.worker !== "working") return [];
   const out = [
     go("the worker stops with its work finished", stop(s, true, design)),
@@ -101,7 +107,7 @@ function workerMoves(s: State, design: Design): Move<State>[] {
     out.push(go("the worker looks at its command and lets it run", afterLook(s)));
     out.push(go("the worker stops its command", { command: "stopped" }));
   } else {
-    if (s.command === "exited" && s.knock) out.push(go("the worker looks at its command", { knock: { ...s.knock, is: "answered" } }));
+    if (over(s) && s.knock) out.push(go("the worker looks at its command", { knock: { ...s.knock, is: "answered" } }));
     out.push(go("the worker starts a long command", { command: "running", commandWatched: design.commandHasWatcher, knock: null, knockGivenUp: false }));
   }
   return out;
@@ -110,7 +116,10 @@ function workerMoves(s: State, design: Design): Move<State>[] {
 /** The command itself. Nobody can count on it ending; it may hang for ever. */
 function commandMoves(s: State): Move<State>[] {
   if (!runs(s)) return [];
-  const out: Move<State>[] = [{ does: "the command ends", to: { ...s, command: "exited" }, maybe: true }];
+  const out: Move<State>[] = [
+    { does: "the command ends", to: { ...s, command: "exited" }, maybe: true },
+    { does: "the command is killed", to: { ...s, command: "crashed" }, maybe: true },
+  ];
   if (s.command === "running") {
     out.push({ does: "the command says nothing for 5 minutes", to: { ...s, command: "quiet" } });
     out.push({ does: "the command keeps talking past its time limit", to: { ...s, command: "overlong" } });
@@ -136,11 +145,11 @@ function bmMoves(s: State, design: Design): Move<State>[] {
   }
   if (s.knock?.is === "new") go("the knock goes unanswered for 10 minutes", { knock: { ...s.knock, is: "overdue" } });
   if (s.command === "overlong" && s.knock?.is === "answered") go("as much time as the limit passes again", { knock: { ...s.knock, is: "answered long ago" } });
-  if (!s.commandWatched && s.command === "exited" && s.knock?.key !== "DONE" && !s.knockGivenUp) go("10 minutes pass after the command without a knock", { knockGivenUp: true });
+  if (!s.commandWatched && over(s) && !knockedAtEnd(s) && !s.knockGivenUp) go("10 minutes pass after the command without a knock", { knockGivenUp: true });
 
   const quiet = s.worker === "idle" && s.ended === "stop" && !s.result && awaitsCommand(s, design);
   if (s.worker !== "working" && !s.orchestratorKnows && !quiet) {
-    const reported = s.worker === "gone" || (s.result && !OPEN_OUTCOMES.includes(s.result));
+    const reported = s.worker === "gone" || (s.result && s.result !== "no_report");
     if (reported || design.everyOtherStopIsReported) go("the worker's watcher tells the Orchestrator", { orchestratorKnows: true });
   }
   return out;
