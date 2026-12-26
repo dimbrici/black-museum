@@ -34,6 +34,8 @@ const SIMPLE = {
 const SHOWN = { C1: 'test_calc.py adds 1, 2 and 3' };
 const GOOD = 'def add(a, b, c=0):\n    return a + b + c\n';
 const WRONG = 'def add(a, b, c=0):\n    return a + b\n';
+/** A case that the wrong code passes too. */
+const EASY = { claim: 'C1', quote: 'handle three numbers', run: 'python3 test_calc.py' };
 const CASE = { claim: 'C1', quote: 'handle three numbers', run: 'python3 -c "from calc import add; assert add(1, 2, 3) == 6"' };
 
 let root: string;
@@ -118,10 +120,11 @@ describe('a client agent without an orchestrator', { skip }, () => {
     assert.notEqual(refused.code, 0);
     assert.match(refused.out, /case 1/);
     assert.equal(verdict({ outcome: 'fail', cases: [CASE] }).code, 0);
-    assert.match(next(), /the review is FAIL[^]*bm next T1/);
+    assert.match(verdict({ outcome: 'pass', cases: [EASY] }).out, /already in/);
 
     const fix = next();
     assert.match(fix, /fix cycle 1/);
+    assert.ok(fix.includes(readDispatches(repo, 'T1').review!.report), 'it names the findings');
     assert.ok(fix.includes(readDispatches(repo, 'T1').implementation!.own!));
     code(GOOD);
     assert.match(handIn(), /Addressed findings/, 'a fix says what it did about each finding');
@@ -136,6 +139,54 @@ describe('a client agent without an orchestrator', { skip }, () => {
     assert.equal(states().at(-1), 'INTEGRATED');
     assert.match(ledger(), /human: yes, merge it/);
     for (const name of [/orch_/, /Orchestrator itself/]) assert.doesNotMatch(ledger(), name);
+  });
+
+  test('a failed review counts, also when the client changes the code and hands it in at once', () => {
+    open();
+    next();
+    code(WRONG);
+    handIn();
+    writeReview('add(1, 2, 3) gives 3\n');
+    verdict({ outcome: 'fail', cases: [CASE] });
+    code(`${WRONG}# reworded\n`);
+    assert.match(handIn(), /not handed in[^]*fix cycle 1/i);
+    assert.match(handIn({ ...SHOWN, fixed: 'reworded' }), /start a fresh agent/i);
+    writeReview();
+    const weaker = verdict({ outcome: 'pass', cases: [EASY] });
+    assert.notEqual(weaker.code, 0, 'the case that failed before still has to pass');
+    assert.equal(verdict({ outcome: 'fail', cases: [CASE] }).code, 0);
+
+    code(GOOD);
+    for (const answer of [handIn({ ...SHOWN, fixed: 'now it adds' }), next()]) assert.match(answer, /still fails after 1 fix cycle/);
+    assert.equal(git('log', '--format=%s', 'main'), 'init');
+  });
+
+  test('when the code changed during the review, a pass does not count, but a fail does', () => {
+    open();
+    next();
+    code(GOOD);
+    handIn();
+    writeReview();
+    code(WRONG);
+    assert.match(verdict({ outcome: 'pass', cases: [CASE] }).out, /does not count[^]*changed: \S*calc\.py/);
+    assert.match(handIn(), /start a fresh agent/i);
+    writeReview('add(1, 2, 3) gives 3\n');
+    code(GOOD);
+    assert.match(verdict({ outcome: 'fail', cases: [CASE] }).out, /is in: fail/);
+    assert.match(handIn(), /not handed in[^]*fix cycle 1/i);
+  });
+
+  test('a package is corrected after its review started', () => {
+    open();
+    next();
+    code(WRONG);
+    handIn();
+    writeReview('add(1, 2, 3) gives 3\n');
+    verdict({ outcome: 'fail', cases: [CASE] });
+    const claim = { claim: 'add takes up to three numbers', evidence: 'test_calc.py' };
+    const corrected = open({ replaces: 'T1', contract: [claim] });
+    assert.equal(corrected.code, 0, corrected.out);
+    assert.match(corrected.out, /It replaces T1/);
   });
 
   test('low risk: no reviewer, and every answer names bm commands only', () => {

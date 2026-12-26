@@ -62,7 +62,7 @@ When a check refuses the work, it says why: put it right in the folder and hand 
 
 At medium risk the answer names a brief. Start a fresh agent that did not write the code, with that brief as its whole task. It writes its own tests and hands in its verdict with `bm verdict`. Never write the verdict yourself. When it is done, run `bm next T1`.
 
-After a fail, read the findings and run `bm next T1` again. It opens the one fix round that medium risk allows. Fix only the findings, and hand in with one more entry, `"fixed"`, that says what you did about each. A new reviewer looks at the result.
+After a fail, `bm next T1` opens the one fix round that medium risk allows and names the findings. Read them first: when they ask for something the human did not, tell the human. Otherwise fix only the findings, and hand in with one more entry, `"fixed"`, that says what you did about each. A new reviewer looks at the result.
 
 ## 4. Ask, then merge
 

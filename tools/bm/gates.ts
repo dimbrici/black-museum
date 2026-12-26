@@ -13,7 +13,7 @@ import { briefOf, CLIENT } from '../../pi-extensions/lib/caller.ts';
 import { readDispatches, type Assignment, type Dispatch } from '../../pi-extensions/lib/lanes.ts';
 import { repoRoot } from '../../pi-extensions/lib/orch-home.mjs';
 import { checkReport, freshResult, isVerdict, resultPathFor, writeResult } from '../../pi-extensions/lib/orch-report.mjs';
-import { CHECKS_MS, continuePackage, openWork, prepareReview, type Hands, type Helper } from '../../pi-extensions/lib/package-commands.ts';
+import { CHECKS_MS, continuePackage, openWork, prepareReview, recordVerdict, type Hands, type Helper } from '../../pi-extensions/lib/package-commands.ts';
 import { BmError } from './util.ts';
 
 export const GATE_USAGE = [
@@ -104,16 +104,22 @@ async function next(cwd: string, id: string, mergeApproval?: string, shown?: Rec
 async function verdict(cwd: string, id: string, given: Record<string, unknown>): Promise<string> {
   const review = readDispatches(cwd, id).review;
   if (!review || review.void) throw new Error(`no review of ${id} is open; \`bm next ${id}\` opens one when it is due`);
+  const resultPath = resultPathFor(path.resolve(cwd, review.report));
+  const before = freshResult(resultPath, review.armedAt)?.result.outcome;
+  if (before && isVerdict('review', before)) throw new Error(`the verdict of this review is already in: ${before}`);
   if (given.outcome === 'question') throw new Error('a verdict is pass, fail or insufficient. For a question, ask the agent that started you');
   if (!fs.existsSync(path.resolve(cwd, review.report))) throw new Error(`write the review file first: ${review.report}`);
   const checked = checkReport('review', given as { outcome: string }, { reportExists: true });
   if (!checked.ok) throw new Error(checked.problem);
   const result = { ...checked.result, by: 'bm verdict' };
-  if (isVerdict('review', given.outcome)) {
+  const judges = isVerdict('review', given.outcome);
+  if (judges) {
     const cases = await helperIn(cwd)('review_cases.py', [id, review.report, JSON.stringify(result)], CHECKS_MS);
     if (cases.code !== 0) throw new Error(`your cases do not bear out this verdict.\n${(cases.stdout + cases.stderr).trim()}`);
   }
-  writeResult(resultPathFor(path.resolve(cwd, review.report)), result);
+  writeResult(resultPath, result);
+  const uncounted = judges ? await recordVerdict(cwd, id, review, String(given.outcome), helperIn(cwd)) : null;
+  if (uncounted) return `Your verdict does not count, because ${uncounted}\nYou are done; \`bm next ${id}\` opens a new review.`;
   return `The verdict on ${id} is in: ${String(given.outcome)}. You are done.`;
 }
 

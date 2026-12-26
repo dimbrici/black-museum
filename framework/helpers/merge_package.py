@@ -123,7 +123,7 @@ def missing_check(repo, pkg, head):
     """The first check the merge still lacks at `head`, as (kind, why), else (None, None)."""
     if not checks_record.current(repo, pkg["id"], "handoff", head):
         return "handoff", (f"no handoff check recorded at {pkg['branch']} head {head[:7]}: "
-                           "run orch_run, which runs it (a later commit makes the record stale)")
+                           "the next step of the package runs it (a later commit makes the record stale)")
     try:
         route, reason = choose_route.current(repo, pkg)
     except choose_route.RouteError as exc:
@@ -132,7 +132,7 @@ def missing_check(repo, pkg, head):
         review = checks_record.current(repo, pkg["id"], "review", head)
         if not review or review.get("result") != "PASS":
             return "review", (f"route is {route} ({reason}) and no PASS review is recorded at head {head[:7]}: "
-                              "run orch_run, which starts the review")
+                              "the next step of the package starts it")
     return None, None
 
 

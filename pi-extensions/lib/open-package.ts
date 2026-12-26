@@ -94,8 +94,10 @@ function refuseInventedQuotes(cwd: string, words: string[], { risk_answers = {},
 /** Two packages must not write the same work. */
 async function refuseLiveWorkers(cwd: string, id: string, deps: OpenDeps): Promise<void> {
   const workers = Object.entries(readDispatches(cwd, id)) as [LaneName, Dispatch][];
-  for (const [, worker] of workers) {
+  for (const [work, worker] of workers) {
     if (worker.own || worker.void) continue;
+    // It started this reviewer itself, and a reviewer writes no code.
+    if (deps.caller.writesCode && work === "review") continue;
     if ((await deps.see(worker)).agent !== "gone") {
       throw new Error(`${worker.agent} is still there for ${id}. Stop it with orch_stop first, then open the package that replaces ${id}.`);
     }

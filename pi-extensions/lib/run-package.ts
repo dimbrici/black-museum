@@ -140,7 +140,8 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     world = await look();
   }
   if (request.self && !ownWork(world.workers)) return takeOn();
-  if (request.shown) {
+  const unanswered = request.shown && failedReview();
+  if (request.shown && !unanswered) {
     const problem = await handIn(request.shown);
     if (problem) return problem;
     world = await look();
@@ -154,8 +155,14 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     }
     done.add(step.do);
     const result = await carryOut(step);
-    if (result) return result;
+    if (result) return unanswered ? { ...result, text: `Not handed in: the review of this code failed, and that comes first.\n${result.text}` } : result;
     world = await look();
+  }
+
+  /** The review failed and its fix round is not open yet. A new commit now would hide that failure. */
+  function failedReview(): boolean {
+    const step = nextStep(world.facts);
+    return world.status.review === "FAIL" && ((step.do === "start" && step.work === "fix") || (step.do === "decide" && !step.work));
   }
 
   async function look(): Promise<World> {

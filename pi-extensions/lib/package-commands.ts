@@ -44,9 +44,8 @@ export function openWork(cwd: string, words: string[], judgments: Record<string,
   );
 }
 
-export function continuePackage(request: RunRequest, { caller, helper, see, start, tell }: Hands): Promise<RunResult> {
-  const { cwd, id } = request;
-  const steps: Record<HelperStep, (args: string[]) => Promise<HelperResult>> = {
+function helperSteps(cwd: string, id: string, helper: Helper): Record<HelperStep, (args: string[]) => Promise<HelperResult>> {
+  return {
     status: () => helper("merge_package.py", [id, "--status"]),
     handoff: (args) => helper("check_report.py", [id, ...args], CHECKS_MS),
     compareReview: ([task]) => helper("review_snapshot.py", [id, "compare", snapshotPath(cwd, task)]),
@@ -55,7 +54,29 @@ export function continuePackage(request: RunRequest, { caller, helper, see, star
     prepareFolder: () => helper("prepare_worktree.py", [id]),
     ownWork: (args) => helper("own_work.py", [id, ...args]),
   };
+}
+
+export function continuePackage(request: RunRequest, { caller, helper, see, start, tell }: Hands): Promise<RunResult> {
+  const { cwd, id } = request;
+  const steps = helperSteps(cwd, id, helper);
   return runPackage(request, { caller, see, tell, run: (step, args = []) => steps[step](args), start: (assignment) => start(id, assignment) });
+}
+
+/**
+ * Record a verdict the moment it is given. A client writes the code itself, so when it goes on
+ * first, a failure would be lost. A pass needs the tree the reviewer started from; a fail does not,
+ * because its cases failed on the commit itself. Returns why the verdict does not count, or null.
+ */
+export async function recordVerdict(cwd: string, id: string, { task, report }: Dispatch, outcome: string, helper: Helper): Promise<string | null> {
+  const steps = helperSteps(cwd, id, helper);
+  if (outcome === "pass") {
+    const compared = await steps.compareReview([task]);
+    if (compared.code === 1) return `the code changed since the review started:\n${compared.stdout.trim()}`;
+    if (compared.code !== 0) throw new Error(compared.stderr.trim());
+  }
+  const recorded = await steps.recordReview([report]);
+  if (recorded.code !== 0) throw new Error((recorded.stdout + recorded.stderr).trim());
+  return null;
 }
 
 /**

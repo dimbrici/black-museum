@@ -9,7 +9,8 @@ Reads `<review-file>.result.json` written by `orch_report`: kind must be "review
 must be "pass" or "fail". "insufficient", "question", "no_report", another kind, or a missing
 result file records nothing, and neither does a verdict its own cases do not bear out
 (review_cases.py, which runs them). The verdict is tied to the package branch's head now;
-orch_run runs this only after it proved the tree unchanged.
+orch_run runs this only after it proved the tree unchanged; `bm verdict` proves that for a pass
+only, because the cases of a fail ran on that head.
 """
 
 import os
