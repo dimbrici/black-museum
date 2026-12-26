@@ -154,7 +154,7 @@ Related models form a family; fresh context means a separate agent context. Sess
 
 ### Provider and fallback
 
-Providers supply models; fallback substitutes assignments. Dispatch stops rather than silently substituting.
+Providers supply models; fallback substitutes assignments. Dispatch stops rather than silently substituting. The reviewer may use its optional assigned and ready `reviewer_backup` instead.
 
 ### Dispatch
 

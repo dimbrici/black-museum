@@ -48,8 +48,11 @@ same model family as the executor it was judging.
 
 So the tool reads the routing file, verifies the provider is actually authenticated,
 pins `--model` explicitly, and then **reads the chosen model back out of the live pi
-session** to confirm what really happened. There is no default role and no fallback
-provider: an unassigned role is an error.
+session** to confirm what really happened. There is no default role: an unassigned
+role is an error. The one backup is the reviewer's optional `reviewer_backup` in
+models.yaml: when the reviewer model is not ready and the backup is assigned and
+ready, dispatch starts the reviewer on the backup and says so in a line of its
+reply. No other role has a backup.
 
 It also collapses the rest of the hand-run dance: create the tab, refuse to clobber a
 live agent, pass `--orch-result` and `--orch-kind` so the worker gets the `orch_report` tool,
@@ -149,7 +152,7 @@ flowchart TD
   R --> RQ{"routing + lookup<br/>files exist?"}
   RQ -- no --> GR2["THROW<br/>routing file not found"]
   RQ -- yes --> P{"assertProviderReady<br/>pi auth check --provider"}
-  P -- not ready --> GR3["THROW<br/>no fallback, no substitution"]
+  P -- not ready --> GR3["THROW<br/>no substitution<br/><i>except reviewer_backup if assigned and ready</i>"]
   P -- ready --> B["resolve briefPath<br/>exists? ≤ 100000 bytes?"]
   B --> C{"briefMismatch()<br/>brief literally contains<br/>reportPath?"}
   C -- no --> GR4["REFUSE<br/><i>fix the brief or the arg</i><br/>P1 single-sourcing"]
@@ -200,7 +203,10 @@ brief .../T179.brief.md (4210 bytes); relay /tmp/orch/alpha/relay/T179-COMPILE-w
 When the worker stops, its session checks the report file (and git, for an implementation) and writes `<reportPath>.result.json`; a verdict, a block or a question comes from its `orch_report` call. If the worker asks a `question`, the relay emits `STATUS=question` and keeps watching. If something is missing, `orch-report.ts` tells it once what and then writes `no_report`; the relay emits `turn_ended` with the saved final message, `OUTCOME=no_report` (or `none`), and an excerpt, and keeps watching. `orch_status` reads the real state and result either way.
 
 Two lines when all is well, so the orchestrator's context does not grow with every dispatch; the
-skills, thinking level and the rest are in `details`. Warnings are appended only when something is off:
+skills, thinking level and the rest are in `details`. When the reviewer runs on
+`reviewer_backup`, one extra `note:` line names the primary model and why it was
+refused; the dispatch line and details name the backup model that really runs.
+Warnings are appended only when something is off:
 
 - `WARNING: prompt rejected: ...`, `WARNING: the worker did not reach idle before the prompt.`, and a note when the prompt was resubmitted once.
 
@@ -231,7 +237,7 @@ the point of reading the model back at all. Never a prefix, never a substring.
 | `agent name '...' must follow <task>_<role>` | `agent` does not follow `<task>_<role>` |
 | `tabLabel ... must follow '<task> - <description>'` | `tabLabel` does not follow `<task> - <description>` |
 | `routing file not found` / `routing lookup not found` / `skill resolver not found` | `.planning/orch/roles/` incomplete |
-| `provider '<p>' is not ready` | `pi auth check` did not say `ready`. **No substitution is made.** |
+| `provider '<p>' is not ready` | The model did not answer as ready. **No substitution is made**, except the reviewer's assigned and ready `reviewer_backup`. Without a ready backup, nothing starts and the error names the model(s) and reason(s). |
 | `role ... needs briefPath` | a role with a hand-written brief must name `briefPath` |
 | `brief not found` | bad `briefPath` |
 | `brief is N bytes (limit 100000)` | prompt the agent with the path instead |
