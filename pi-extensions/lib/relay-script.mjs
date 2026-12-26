@@ -87,6 +87,7 @@ ARMED_AT=${shellQuote(o.armedAt ?? 0)}
 FINAL_DIR=${shellQuote(o.finalDir ?? "")}
 RUNS_DIR=${shellQuote(o.runsDir ?? "")}
 ORCH_EVENTS_DIR=${shellQuote(o.inbox)}
+TOLD=${shellQuote(o.told ?? "/dev/null")}
 source ${shellQuote(o.relayLib)}
 STAMP=${shellQuote(o.stamp)}
 WAIT_MS="\${RELAY_WAIT_MS:-20000}"
@@ -124,7 +125,7 @@ emit() {  # $1=STATUS $2=WAIT_GET $3=REPORT [$4=extra]
   if relay_emit_event "$TASK" "$AGENT" "$1" "$2" "$3" "\${4:-}"; then
     relay_log "$1 event written to the relay inbox"
   elif [ "$1" = settled ]; then
-    relay_settle "$TASK" "$AGENT" "$3"
+    relay_fire "$TASK" "$AGENT" "$3"  # not relay_settle, which hides a failed delivery
   else
     relay_fire_status "$TASK" "$AGENT" "$1" "$2" "$3" "\${4:-}"
   fi
@@ -193,7 +194,11 @@ turn_end_check() {
     extra="STOP=$stop OUTCOME=$outcome RESULT=$(sq "$RESULT") EXCERPT=$(sq "$excerpt")"
   fi
   emit "$status" "$st" "$final" "$extra"
-  [ "$status" = settled ] && exit 0
+  local sent=$?
+  if [ "$status" = settled ]; then
+    [ "$sent" -eq 0 ] && : >"$TOLD"
+    exit 0
+  fi
   return 0
 }
 
@@ -214,7 +219,7 @@ while true; do
     fi
     relay_log "state=gone confirmed_reads=$gone_reads"
     if [ "$gone_reads" -ge 3 ]; then
-      emit gone unknown "$REPORT" "GONE_READS=$gone_reads"
+      emit gone unknown "$REPORT" "GONE_READS=$gone_reads" && : >"$TOLD"
       exit 0
     fi
   else

@@ -194,7 +194,7 @@ Control-plane tools for reading live worker evidence (`orch_status`), retiring w
 
 ### orch_wait
 
-Control-plane tool that ends as soon as a worker event arrives or the human writes, and after 10 minutes otherwise. It replaces guessed sleeps, during which no event can reach the Orchestrator.
+Control-plane tool that ends as soon as a worker event arrives or the human writes. Every 10 minutes its code checks the workers, and it ends only when it finds something new, such as a worker that is stuck or needs the Orchestrator, or when none is at work. It replaces guessed sleeps, during which no event can reach the Orchestrator.
 
 ### orchdoc
 
