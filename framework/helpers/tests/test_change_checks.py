@@ -207,6 +207,18 @@ def test_whether_work_on_the_owned_paths_may_touch_a_path(path, owned, may):
     assert change_checks.may_touch([path], ["other/", owned]) is may
 
 
+def test_literal_owned_folder_overlaps_wildcard_paths_into_it():
+    assert change_checks.may_touch(["src/*/login.py"], ["src/auth"])
+    assert change_checks.may_touch(["*/auth/login.py"], ["src/auth"])
+    assert change_checks.may_touch(["src/a?th/x"], ["src/auth"])
+    assert change_checks.may_touch(["src/auth/login.py"], ["src/auth"])
+    assert change_checks.may_touch(["src/**/x.py"], ["src/auth"])
+    assert not change_checks.may_touch(["*.lock"], ["m.py"])
+    assert not change_checks.may_touch(["docs/*/x"], ["src"])
+    assert not change_checks.may_touch(["src/*/login.py"], ["lib/auth"])
+    assert not change_checks.may_touch(["src/authz/x.py"], ["src/auth"])
+
+
 def test_the_branch_cannot_loosen_the_list(kept):
     kept.on_branch(files=[("other.txt", "x\n")])
     git(kept.repo, "checkout", "-q", "pkg/T1")
