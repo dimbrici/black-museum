@@ -463,7 +463,9 @@ def test_the_highest_route_wins_in_any_order(kept):
     [
         ([], False),
         (["tests/test_b.py", "docs/a.md", "NOTES.txt"], False),
+        (["agent_tests/__init__.py", "agent_tests/helpers.py", "conftest.py"], False),
         (["src/b.py"], True),
+        (["src/latests/b.py"], True),
         (["config.yaml"], True),
     ],
 )

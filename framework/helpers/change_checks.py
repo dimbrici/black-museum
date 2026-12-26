@@ -31,8 +31,8 @@ nothing was refused, because a refused change comes back.
             heading text, or the path when there is none
   tests-kept
             the branch diff does not delete test files (test_*.py, *_test.py,
-            *_test.go, *.test.*, *.spec.*, or any tests/, test/, __tests__/
-            path), add skip/xfail/only markers on any added line, or remove
+            *_test.go, *.test.*, *.spec.*, conftest.py, or any path in a folder
+            named tests, test, __tests__, *_tests or *-tests), add skip/xfail/only markers on any added line, or remove
             more assertion lines than it adds in a test file. Paths matching
             the package's tests_may_change globs are exempt.
   regression
@@ -175,8 +175,8 @@ def delta_files(pkg, repo):
     return None if rows is None else [path for _, path in rows]
 
 
-TEST_NAME_RE = re.compile(r"(^test_.*\.py|_test\.py|_test\.go|\.test\.[^/]*|\.spec\.[^/]*)\Z")
-TEST_DIRS = ("tests", "test", "__tests__")
+TEST_NAME_RE = re.compile(r"(^test_.*\.py|^conftest\.py|_test\.py|_test\.go|\.test\.[^/]*|\.spec\.[^/]*)\Z")
+TEST_DIR_RE = re.compile(r"(tests?|__tests__|.+[_-]tests)\Z")
 SKIP_RE = re.compile(
     r"@pytest\.mark\.skip|@pytest\.mark\.xfail|pytest\.skip\(|@unittest\.skip|self\.skipTest\("
     r"|(?<![\w.])(?:it|test|describe|t)\.skip\(|(?<![\w.])x(?:it|describe)\("
@@ -187,7 +187,7 @@ ASSERT_TOKENS = ("assert", "expect(", "self.assert", "t.equal", "t.ok")
 
 def is_test_path(path):
     parts = path.split("/")
-    return bool(TEST_NAME_RE.search(parts[-1])) or any(d in TEST_DIRS for d in parts[:-1])
+    return bool(TEST_NAME_RE.search(parts[-1])) or any(TEST_DIR_RE.match(d) for d in parts[:-1])
 
 
 def _header_path(line):
