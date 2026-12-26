@@ -48,6 +48,7 @@ interface State {
   /** Only the rules read the rest; bm has no such record. */
   highestRoute: number;
   failedTestStillFails: boolean;
+  approvedInAdvance: boolean;
   approvedThisCode: boolean;
 }
 
@@ -62,6 +63,8 @@ export interface Design {
   conflictGetsExecutor: boolean;
   /** merge_package.py covered */
   approvalIsForTheCode: boolean;
+  /** run-package.ts `outdated`: words about accepted code that has changed since are no approval in advance */
+  lateWordsDoNotCount: boolean;
 }
 
 export const AS_BUILT: Design = {
@@ -70,6 +73,7 @@ export const AS_BUILT: Design = {
   fixReportHasSection: true,
   conflictGetsExecutor: true,
   approvalIsForTheCode: true,
+  lateWordsDoNotCount: true,
 };
 
 type Move = SearchMove<State>;
@@ -78,7 +82,7 @@ const opened = (risk: number): State => ({
   package: 1, risk, route: risk, hasWork: false, planChecked: false, readback: "absent", executor: "absent", reviewer: "absent",
   executorHere: false, hasFindingsSection: false, checked: false, verdict: null, failedTestKept: false, fixes: 0, fixingThis: false,
   loopOpen: false, ledger: "READY", approval: "none", conflict: false, merged: false,
-  highestRoute: risk, failedTestStillFails: false, approvedThisCode: false,
+  highestRoute: risk, failedTestStillFails: false, approvedInAdvance: false, approvedThisCode: false,
 });
 
 function lane(is: string): Lane {
@@ -154,7 +158,10 @@ function people(s: State, step: Step, design: Design): Move[] {
   const go = (does: string, change: Partial<State>, maybe = false) => out.push({ does, to: { ...s, ...change }, maybe });
   const finished = s.ledger === "ACCEPTED" && s.checked;
   if (finished && !s.approvedThisCode) go("the human approves this code", { approval: "for this code", approvedThisCode: true });
-  if (!finished && s.approval === "none") go("the human approves in advance", { approval: "in advance" });
+  if (s.approval === "none" && s.ledger !== "ACCEPTED") go("the human approves in advance", { approval: "in advance", approvedInAdvance: true });
+  if (s.approval === "none" && s.ledger === "ACCEPTED" && !s.checked && !design.lateWordsDoNotCount) {
+    go("the human's approval of the accepted code arrives after it changed", { approval: "in advance" });
+  }
 
   // run-package.ts reader(): the steps at which a message reaches the executor
   const reads = ["check_handoff", "ask_approval", "merge"].includes(step.do) || (step.do === "decide" && step.work === "implementation");
@@ -181,7 +188,7 @@ function moves(s: State, design: Design): Move[] {
 
 /** The rules about single states. The numbers are those of the harness spec; the one without is not in it. */
 const RULES: Record<string, (s: State) => boolean> = {
-  "R1 merged code is approved": (s) => !s.merged || s.approval === "in advance" || s.approvedThisCode,
+  "R1 merged code is approved": (s) => !s.merged || s.approvedInAdvance || s.approvedThisCode,
   "R2 merged code passed the hand-in check": (s) => !s.merged || s.checked,
   "R3 above low risk, merged code passed a review": (s) => !s.merged || s.highestRoute === 0 || s.verdict === "PASS",
   "a test that failed a review passes before the merge": (s) => !s.merged || !s.failedTestStillFails,
