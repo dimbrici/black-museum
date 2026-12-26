@@ -62,6 +62,7 @@ per line of output, and anything else means it could not run. The command's own 
 .planning/checks/: the copy gets the main tree's version of that folder, never the branch's.
 """
 
+import fnmatch
 import json
 import os
 import re
@@ -418,6 +419,26 @@ def may_touch(paths, owned):
     return any(_overlap(path, own) for path in paths for own in owned)
 
 
+def _covers_prefix(pattern, folder):
+    """True when a path matching `pattern` can be inside the literal `folder`."""
+    pattern_segments = pattern.split("/")
+    folder_segments = folder.split("/")
+    seen = set()
+
+    def walk(i, j):
+        if j == len(folder_segments):
+            return True
+        if i == len(pattern_segments) or (i, j) in seen:
+            return False
+        seen.add((i, j))
+        segment = pattern_segments[i]
+        if segment == "**":
+            return walk(i + 1, j) or walk(i, j + 1)
+        return fnmatch.fnmatchcase(folder_segments[j], segment) and walk(i + 1, j + 1)
+
+    return walk(0, 0)
+
+
 def _overlap(path, own):
     if own.startswith(_folders([path])) or package_file.owns([path], own):
         return True
@@ -426,9 +447,7 @@ def _overlap(path, own):
     start = start if start != path else _folders([path])[0]
     if fixed == own and not own.endswith("/"):
         # A literal entry names a file or a folder: a path overlaps it when it is inside it.
-        if start.startswith(fixed + "/"):
-            return True
-        return "**" in path and (fixed + "/").startswith(start)
+        return _covers_prefix(path, own)
     return start.startswith(fixed) or fixed.startswith(start)
 
 
