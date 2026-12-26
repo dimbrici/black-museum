@@ -42,10 +42,10 @@ jobs:
         uses: $/.github/actions/run-hooks
 
   # Says whether a pull request touches what the bm suite tests: the CLI's own
-  # folder, the package manifest and lockfile, the LICENSE and notices the package ships, the
-  # actions its job calls, and this file, whose node matrix a bm test reads. Pushes
-  # to main always run the suite, and the release workflow runs it again before
-  # every release.
+  # folder, the engine and helpers its commands run, the package manifest and lockfile,
+  # the LICENSE and notices the package ships, the actions its job calls, and this file,
+  # whose node matrix a bm test reads. Pushes to main always run the suite, and the
+  # release workflow runs it again before every release.
   changes:
     name: what the change touches
     runs-on: ubuntu-latest
@@ -63,6 +63,9 @@ jobs:
           filters: |
             bm:
               - 'tools/bm/**'
+              - 'pi-extensions/lib/**'
+              - 'framework/helpers/**'
+              - 'framework/skills/deliver-task/fragments/**'
               - 'package.json'
               - 'package-lock.json'
               - 'LICENSE'

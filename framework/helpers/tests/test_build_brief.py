@@ -573,6 +573,13 @@ def test_reviewer_medium(real):
     assert "## Mode: diff" in real.brief("reviewer", risk="MEDIUM")
 
 
+def test_a_client_s_reviewer_is_told_the_command_it_has(real):
+    text = real.brief("reviewer", "--client", risk="MEDIUM")
+    assert "bm verdict T1 " in text
+    assert real.repo in text
+    assert "bm verdict" not in real.brief("reviewer", risk="MEDIUM")
+
+
 def test_implementation_high(real):
     assert "Route: high-risk" in real.brief("implementation", risk="HIGH")
 

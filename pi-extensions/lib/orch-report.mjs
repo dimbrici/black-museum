@@ -10,7 +10,7 @@
 //
 // Node built-ins only, so the rules can be tested without loading the pi runtime.
 
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export const RESULT_SUFFIX = ".result.json";
@@ -150,6 +150,22 @@ export function readResult(path) {
     if (!allowed) return null;
     if (parsed.outcome !== "no_report" && !allowed.includes(parsed.outcome)) return null;
     return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The worker's result at `resultPath` if it was written after the relay was armed, as
+ * `{ result, mtimeMs }`, else null. The result comes from the worker's session
+ * (lib/orch-report.mjs); this is the only thing that settles a lane. Never throws.
+ */
+export function freshResult(resultPath, armedAtMs) {
+  try {
+    const mtimeMs = statSync(resultPath).mtimeMs;
+    if (!(mtimeMs > armedAtMs)) return null;
+    const result = readResult(resultPath);
+    return result ? { result, mtimeMs } : null;
   } catch {
     return null;
   }

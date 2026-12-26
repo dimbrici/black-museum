@@ -1,0 +1,58 @@
+/**
+ * Who asks the engines to open a package and to take it further.
+ *
+ * The steps and the checks are the same for both. What differs is who writes the code, how a
+ * worker is reached, and so which command an answer has to name.
+ */
+
+import type { Route } from "./next-step.ts";
+
+export interface Caller {
+  /** How the ledger names it when it does the work. */
+  name: string;
+  /** It always writes the code itself and starts its own reviewer, so it has no workers to steer. */
+  writesCode: boolean;
+  /** The last line after a package was opened. */
+  opened(id: string, route: Route): string;
+  /** The rest are what to do next, written to follow "NEXT:" or "then". */
+  goOn(id: string): string;
+  handIn(id: string): string;
+  approve(id: string): string;
+  afterStart(id: string, agent: string): string;
+  /** A reviewer that has not judged yet; `report` is where its review goes. */
+  sameReviewer(id: string, report: string): string;
+  giveUp: string;
+  noHighRisk: string;
+}
+
+/** The Orchestrator in its Pi session, with the orch_ tools. */
+export const ORCHESTRATOR: Caller = {
+  name: "the Orchestrator",
+  writesCode: false,
+  opened: (id, route) => `NEXT: call orch_run for ${id} to start a worker${route === "low-risk" ? ", or with self: true to do the work yourself" : ""}.`,
+  goOn: (id) => `call orch_run for ${id}`,
+  handIn: (id) => `call orch_run for ${id} with shown saying how each claim was shown`,
+  approve: () => "call orch_run with mergeApproval set to their words",
+  afterStart: (id, agent) => `go on with other work or call orch_wait. When ${agent} reports, read its report, then call orch_run for ${id} again`,
+  sameReviewer: () => "call orch_wait",
+  giveUp: "record ESCALATED with ledger_update",
+  noHighRisk: "",
+};
+
+/** The brief of a reviewer sits beside its review file (built-brief.mjs). */
+export const briefOf = (report: string) => report.replace(/\.md$/, ".brief.md");
+const HIGH_RISK = "This package needs the orchestrator: high risk asks for a plan read-back and a reviewer of another model family. Tell the human.";
+
+/** Any other agent, such as Claude Code, with the `bm` command. */
+export const CLIENT: Caller = {
+  name: "the client agent",
+  writesCode: true,
+  opened: (id, route) => (route === "high-risk" ? HIGH_RISK : `NEXT: run \`bm next ${id}\`.`),
+  goOn: (id) => `run \`bm next ${id}\``,
+  handIn: (id) => `run \`bm next ${id} --done shown.json\`, a file that says for each contract id and spec reference how it was shown, such as {"C1": "test_x.py covers it"}`,
+  approve: (id) => `run \`bm next ${id} --approved "their words"\``,
+  afterStart: (id) => `start a fresh agent that did not write the code, and give it that brief as its task. When it has handed in its verdict, run \`bm next ${id}\``,
+  sameReviewer: (id, report) => `let the reviewer finish, or start a fresh agent with the same brief, ${briefOf(report)}. It hands in with \`bm verdict ${id} <file>\`; then run \`bm next ${id}\``,
+  giveUp: "tell the human what is in the way",
+  noHighRisk: HIGH_RISK,
+};

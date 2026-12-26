@@ -30,7 +30,9 @@ import {
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { readResult } from "./orch-report.mjs";
+import { freshResult } from "./orch-report.mjs";
+
+export { freshResult };
 
 /** How much of the session file's end is read. A final message larger than this is not seen. */
 export const TAIL_BYTES = 1_048_576;
@@ -71,22 +73,6 @@ export function lastTurnEnd(text, armedAtMs) {
     };
   }
   return null;
-}
-
-/**
- * The worker's result at `resultPath` if it was written after the relay was armed, as
- * `{ result, mtimeMs }`, else null. The result comes from the worker's session
- * (lib/orch-report.mjs); this is the only thing that settles a lane. Never throws.
- */
-export function freshResult(resultPath, armedAtMs) {
-  try {
-    const mtimeMs = statSync(resultPath).mtimeMs;
-    if (!(mtimeMs > armedAtMs)) return null;
-    const result = readResult(resultPath);
-    return result ? { result, mtimeMs } : null;
-  } catch {
-    return null;
-  }
 }
 
 /**
