@@ -48,7 +48,7 @@ import {
   startInboxWatch,
 } from "./lib/orch-events.mjs";
 import { checkWorkers } from "./lib/live-workers.ts";
-import { isOrchestrator } from "./lib/run-identity.mjs";
+import { whenOrchestrator } from "./lib/run-identity.mjs";
 
 /** How often a wait without an event looks at the workers. */
 const CHECK_MS = 10 * 60_000;
@@ -65,11 +65,11 @@ export default function (pi: ExtensionAPI) {
   /** What the last check found about each worker, so that no wait ends twice for the same thing. */
   let known = new Map<string, string>();
 
-  pi.on("session_start", async (_event, ctx: ExtensionContext) => {
-    // Unresolved or a worker: stay inert. An event that is not delivered here is still
+  whenOrchestrator(pi, (ctx: ExtensionContext) => {
+    // Anywhere else, and while the name is unknown, this stays inert. An event that is not delivered here is still
     // durable in `pending/`, so being wrong costs a delay, never an event -- but a
     // second session claiming events is a delivery we cannot see, so we do not guess.
-    if (!isOrchestrator(pi)) return;
+    registerWait();
 
     isIdle = () => ctx.isIdle();
 
@@ -106,7 +106,7 @@ export default function (pi: ExtensionAPI) {
     sendHeld(!event.aborted);
   });
 
-  pi.registerTool({
+  const registerWait = () => pi.registerTool({
     name: "orch_wait",
     label: "Wait for a worker",
     description:

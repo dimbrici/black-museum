@@ -9,8 +9,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { ledgerUpdate } from "./lib/ledger-update.ts";
+import { whenOrchestrator } from "./lib/run-identity.mjs";
 
 export default function (pi: ExtensionAPI) {
+  whenOrchestrator(pi, () => registerTool(pi));
+}
+
+function registerTool(pi: ExtensionAPI) {
   pi.registerTool({
     name: "ledger_update",
     label: "Ledger update",

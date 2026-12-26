@@ -8,7 +8,7 @@ The linked framework sources below own the rules, including qualifications that 
 
 The [Orchestrator](../framework/roles/orchestrator.md) is the control plane: it classifies work, resolves dependencies, assigns workers, gathers evidence, and reports. The rules every role shares are in the [house-rules skill](../framework/skills/house-rules/SKILL.md).
 It may do low-risk work itself, only in the folder that `orch_run` gives it. It does not do delegated work, change Git, or act on live systems.
-It owns the ledger and local `tsk` board, rather than delegating their state changes to relays. That is an instruction: `ledger_update` works in every session and does not check who calls it.
+It owns the ledger and local `tsk` board, rather than delegating their state changes to relays. Only its session has the `ledger_update` tool.
 
 The [Planner](../framework/roles/planner.md) writes contracts for settled work; it does not design new behavior, judge results, or control workers.
 The [Executor](../framework/roles/executor.md), named `implementation` in routing, is the only worker that edits code, within its contracted files and assignment.

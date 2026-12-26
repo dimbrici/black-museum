@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
-import { isOrchestrator, isOrchestratorName, sessionIdentity } from "../lib/run-identity.mjs";
+import { isOrchestrator, isOrchestratorName, sessionIdentity, whenOrchestrator } from "../lib/run-identity.mjs";
 
 let dir;
 let env;
@@ -47,5 +47,34 @@ describe("sessionIdentity", () => {
       assert.deepEqual(sessionIdentity(session(undefined), unknown), { name: null, source: "unresolved" });
       assert.equal(isOrchestrator(session(undefined), unknown), false);
     }
+  });
+});
+
+describe("whenOrchestrator", () => {
+  function fakeSession(name) {
+    const handlers = {};
+    const made = { name, started: 0 };
+    made.pi = { getSessionName: () => made.name, on: (event, handler) => (handlers[event] = handler) };
+    made.fire = (event) => handlers[event]?.({}, {});
+    whenOrchestrator(made.pi, () => (made.started += 1), env);
+    return made;
+  }
+
+  test("starts once in the Orchestrator's session, and again after the session was replaced", async () => {
+    const made = fakeSession("orchestrator");
+    for (const event of ["session_start", "before_agent_start", "before_agent_start"]) await made.fire(event);
+    assert.equal(made.started, 1);
+    await made.fire("session_shutdown");
+    await made.fire("session_start");
+    assert.equal(made.started, 2);
+  });
+
+  test("never in a worker's session, but in one that becomes the Orchestrator later", async () => {
+    const made = fakeSession("t1_executor");
+    for (const event of ["session_start", "before_agent_start"]) await made.fire(event);
+    assert.equal(made.started, 0);
+    made.name = "orchestrator";
+    await made.fire("before_agent_start");
+    assert.equal(made.started, 1);
   });
 });

@@ -63,9 +63,11 @@ and confirm the agent actually started a turn.
 
 ## Guard: Orchestrator-only
 
-All these tools are **registered in every session but refuse to run outside the
-Orchestrator**, because the Orchestrator is the sole control plane and a worker must
-not dispatch workers.
+All these tools, and `orch_wait` and `ledger_update` with them, are **registered only in the
+Orchestrator's session**, because the Orchestrator is the sole control plane and a worker must
+not dispatch workers. Other sessions do not see them, so they do not pay for their descriptions
+with every model call. A session that gets the name later has the tools from its next prompt on.
+A session that loses the name keeps them, but every call is then refused.
 
 Identity is resolved in two steps, first hit wins:
 
@@ -82,8 +84,7 @@ That name must match:
 One orchestrator per space, so `orchestrator`, `orchestrator-alpha` and
 `orchestrator-beta` all pass, while `extensibility-orchestrator` does **not** (the
 pattern is anchored: a substring test would match a worker named
-`orch-something`). Anything else is refused with instructions to run `/name
-orchestrator`.
+`orch-something`). Anything else gets no tools; run `/name orchestrator` to get them.
 
 Both the lookup and the pattern live in `lib/run-identity.mjs`, which every extension uses. The
 shell side mirrors the pattern in `.planning/orch/relay-lib.sh`.
