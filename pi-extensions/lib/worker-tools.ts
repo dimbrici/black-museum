@@ -24,6 +24,34 @@ const DISPATCH_ROLES = [
   "research",
 ] as const;
 
+/** One worker as orch_status reports it. */
+interface StatusRow {
+  agent: string;
+  exists: boolean | "unknown";
+  state: string;
+  lookupError?: string;
+  pane: string | null;
+  cwd: string | null;
+  model: string | null;
+  relay: { script: string; task?: string; alive: boolean } | null;
+  result?: { outcome?: string } | null;
+  lastTurn?: { savedAt: string } | null;
+}
+
+/** What orch_stop did with one worker. */
+interface StopRow {
+  agent: string;
+  found: boolean;
+  pane: string | null;
+  outcome?: string;
+  paneClosed?: boolean;
+  paneProtected?: boolean;
+  paneCloseError?: string;
+  tabClosed?: boolean;
+  tabId?: string;
+  tabCloseError?: string;
+}
+
 export function registerWorkerTools(pi: ExtensionAPI) {
   pi.registerTool({
     name: "orch_consult",
@@ -90,7 +118,7 @@ export function registerWorkerTools(pi: ExtensionAPI) {
       if (refusal) throw new Error(refusal);
 
       const relays = relayIndex(ctx.cwd);
-      const details: any[] = [];
+      const details: StatusRow[] = [];
       const lines: string[] = [];
 
       for (const name of params.agents) {
@@ -98,7 +126,7 @@ export function registerWorkerTools(pi: ExtensionAPI) {
         const info = found.state === "found" ? found.agent : undefined;
         const relay = relays[name];
         const model = modelFromSession(info?.agent_session?.value);
-        const row: any = {
+        const row: StatusRow = {
           agent: name,
           // "unknown" when herdr did not answer: that is not the same as gone.
           exists: found.state === "found" ? true : found.state === "absent" ? false : "unknown",
@@ -158,13 +186,13 @@ export function registerWorkerTools(pi: ExtensionAPI) {
       const closeTab = params.closeTab !== false;
       const timeout = params.timeoutMs ?? DEFAULT_STOP_MS;
       const lines: string[] = [];
-      const details: any[] = [];
+      const details: StopRow[] = [];
 
       for (const name of params.agents) {
         const lookup = await agentLookup(pi, name);
         const before = lookup.state === "found" ? lookup.agent : undefined;
         const pane = before?.pane_id;
-        const row: any = { agent: name, found: Boolean(before), pane: pane ?? null };
+        const row: StopRow = { agent: name, found: Boolean(before), pane: pane ?? null };
 
         if (lookup.state === "absent") {
           row.outcome = "already gone";
@@ -211,7 +239,7 @@ export function registerWorkerTools(pi: ExtensionAPI) {
               // Close the tab only when herdr says it holds no pane: an unanswered or
               // pane-less listing is "unknown", not "empty".
               const paneList = (await herdrResult(pi, ["pane", "list"]))?.panes;
-              if (Array.isArray(paneList) && !paneList.some((p: any) => p?.tab_id === tabId)) {
+              if (Array.isArray(paneList) && !paneList.some((p) => p?.tab_id === tabId)) {
                 const tabClosed = await sh(pi, "herdr", ["tab", "close", tabId]);
                 row.tabClosed = tabClosed.code === 0;
                 row.tabId = tabId;

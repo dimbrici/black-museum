@@ -58,7 +58,7 @@ const WAIT_POLL_MS = 1_000;
 export default function (pi: ExtensionAPI) {
   let inbox: { stop: () => void; drainNow: () => Promise<unknown> } | null = null;
   /** Events that arrived while the session was busy and that the model has not seen yet. */
-  let held: any[] = [];
+  let held: unknown[] = [];
   /** Ends the running `orch_wait`, when there is one. */
   let wake: (() => void) | null = null;
   let isIdle = () => true;
@@ -96,13 +96,13 @@ export default function (pi: ExtensionAPI) {
   // matters in print mode, where the process exits after it.
   // Only when the run really ends: after a retried error or a queued human message it goes on,
   // and a later orch_wait must still find the event here.
-  pi.on("turn_end", async (event: any, ctx: ExtensionContext) => {
-    const goesOn = event.toolResults.length > 0 || ["error", "aborted"].includes(event.message.stopReason) || ctx.hasPendingMessages();
+  pi.on("turn_end", async (event, ctx: ExtensionContext) => {
+    const goesOn = event.toolResults.length > 0 || ("stopReason" in event.message && ["error", "aborted"].includes(event.message.stopReason)) || ctx.hasPendingMessages();
     if (!goesOn) sendHeld();
   });
 
   // What came in after that. When the human aborted, the events are shown but start nothing.
-  pi.on("agent_settled", async (event: any) => {
+  pi.on("agent_settled", async (event) => {
     sendHeld(!event.aborted);
   });
 
@@ -131,7 +131,7 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  const answer = (text: string, events: any[] = []) => ({ content: [{ type: "text" as const, text }], details: { events } });
+  const answer = (text: string, events: unknown[] = []) => ({ content: [{ type: "text" as const, text }], details: { events } });
 
   /** One line for every worker with something new, or for all of them when no other worker is at work. */
   async function news(cwd: string, isOver: () => boolean): Promise<string[]> {
@@ -176,7 +176,7 @@ export default function (pi: ExtensionAPI) {
     });
   }
 
-  function deliver(event: any) {
+  function deliver(event: unknown) {
     if (isIdle()) send(event);
     else {
       held.push(event);
@@ -197,7 +197,7 @@ export default function (pi: ExtensionAPI) {
    * `followUp` means a busy Orchestrator takes it after its current turn finishes
    * rather than being steered out of work in progress.
    */
-  function send(event: any, triggerTurn = true) {
+  function send(event: unknown, triggerTurn = true) {
     pi.sendMessage(
       {
         customType: "relay-event",

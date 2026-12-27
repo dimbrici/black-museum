@@ -86,9 +86,18 @@ function dirtyPaths(cwd: string): string[] | null {
   return status === null ? null : status.split("\n").filter(Boolean).map((line) => line.trim().replace(/^\S+\s+/, ""));
 }
 
+type RunMessage = { role?: string; content?: unknown };
+type ContentPart = { type?: string; text?: string };
+
+/** Where a settling run may carry its messages. */
+interface SettledRun {
+  context?: { contextMessages?: RunMessage[]; llmMessages?: RunMessage[]; messages?: RunMessage[] };
+  messages?: RunMessage[];
+}
+
 /** The text of the newest assistant message in the run, for the result's summary. */
-function lastAssistantText(event: any): string {
-  const messages: any[] =
+function lastAssistantText(event: SettledRun): string {
+  const messages: RunMessage[] =
     event?.context?.contextMessages ??
     event?.context?.llmMessages ??
     event?.context?.messages ??
@@ -97,8 +106,8 @@ function lastAssistantText(event: any): string {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const m = messages[i];
     if (m?.role !== "assistant") continue;
-    const parts = Array.isArray(m.content) ? m.content : [];
-    return parts.filter((p: any) => p?.type === "text").map((p: any) => p.text).join("").slice(0, 2000);
+    const parts: ContentPart[] = Array.isArray(m.content) ? m.content : [];
+    return parts.filter((p) => p?.type === "text").map((p) => p.text).join("").slice(0, 2000);
   }
   return "";
 }
@@ -168,8 +177,8 @@ export default function (pi: ExtensionAPI) {
         summary: Type.String({ description: "Two or three sentences for the Orchestrator" }),
         ...(kind === "review" ? { cases: Type.Optional(CASES) } : {}),
       }),
-      async execute(_id: string, params: any, _signal: any, _onUpdate: any, ctx: any) {
-        const checked = checkReport(kind, params, { reportExists: reportWrittenAt(resultPath) !== null });
+      async execute(_id, params, _signal, _onUpdate, ctx) {
+        const checked = checkReport(kind, params as typeof params & { cases?: object[] }, { reportExists: reportWrittenAt(resultPath) !== null });
         if (!checked.ok) throw new Error(`orch_report refused: ${checked.problem}`);
         if (["pass", "fail", "match", "mismatch"].includes(params.outcome) && commandRuns(ctx?.sessionManager?.getSessionFile?.())) {
           throw new Error("orch_report refused: your own command still runs. End your turn and report when it wakes you, or stop it with run_command stop.");
@@ -183,7 +192,7 @@ export default function (pi: ExtensionAPI) {
           terminate: true,
         };
       },
-    } as any);
+    });
   });
 
   // A new top-level prompt (the Orchestrator prompted again) must report again. Use
@@ -191,8 +200,8 @@ export default function (pi: ExtensionAPI) {
   // fires on `agent.continue()` after a reminder, which would wipe `reminded` and loop forever).
   // Clear any prior open result (question or no_report) so it cannot shadow this run's turn end.
   // A knock from the worker's own command is not a new prompt: the same work goes on.
-  pi.on("before_agent_start", async (event: any, ctx: any) => {
-    if (event?.prompt?.startsWith(KNOCK_PREFIX)) return;
+  pi.on("before_agent_start", async (event, ctx) => {
+    if (event && "prompt" in event && event.prompt?.startsWith(KNOCK_PREFIX)) return;
     reported = false;
     reminded = false;
     if (resultPath) {
@@ -208,7 +217,7 @@ export default function (pi: ExtensionAPI) {
     }
   });
 
-  pi.on("agent_before_settle", async (event: any, ctx: any) => {
+  pi.on("agent_before_settle", async (event, ctx) => {
     if (!resultPath || reported) return undefined;
     // Never judge or remind after a provider error or abort; let the relay report STOP=error/aborted.
     if (event?.outcome === "error" || event?.outcome === "aborted") return undefined;

@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { sh } from "./live-workers.ts";
+import { sh, type HerdrAgent } from "./live-workers.ts";
 import type { Helper } from "./package-commands.ts";
 
 export const ROLES_RELATIVE = ".planning/orch/roles";
@@ -13,7 +13,7 @@ export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms))
 /** How often a wait asks herdr again. */
 export const POLL_MS = 1_500;
 
-export function asJson(text: string): any {
+export function asJson<T = unknown>(text: string): T | undefined {
   try {
     return JSON.parse(text);
   } catch {
@@ -36,10 +36,23 @@ export async function shOk(pi: ExtensionAPI, cmd: string, args: string[], timeou
   return result.stdout;
 }
 
+type HerdrTab = { tab_id?: string };
+export type HerdrPane = { pane_id?: string; tab_id?: string; label?: string };
+
+/** The fields the tools read from a herdr `.result` payload; each command fills only its own. */
+export interface HerdrResult extends HerdrPane {
+  agents?: HerdrAgent[];
+  tab?: HerdrTab;
+  tabs?: HerdrTab[];
+  pane?: HerdrPane;
+  panes?: HerdrPane[];
+  root_pane?: HerdrPane;
+}
+
 /** Run a read-only herdr command and unwrap its `.result` JSON payload, or undefined. */
-export async function herdrResult(pi: ExtensionAPI, args: string[]): Promise<any> {
+export async function herdrResult(pi: ExtensionAPI, args: string[]): Promise<HerdrResult | undefined> {
   const result = await sh(pi, "herdr", args);
-  return result.code === 0 ? asJson(result.stdout)?.result : undefined;
+  return result.code === 0 ? asJson<{ result?: HerdrResult }>(result.stdout)?.result : undefined;
 }
 
 /**
