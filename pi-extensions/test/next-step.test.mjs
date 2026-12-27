@@ -195,6 +195,38 @@ describe("nextStep: for every record", () => {
       assert.ok(step.cycle >= 1 && step.cycle + f.earlierFixCycles <= limit, `cycle ${step.cycle} after ${f.earlierFixCycles}`);
     });
   });
+
+  test("R11 on the high-risk route never starts implementation while the plan is unchecked, unless there was code before", () => {
+    forAll(anyFacts, (f) => {
+      if (f.route !== "high-risk" || f.planChecked) return;
+      const codeBefore = f.implementation.state === "reported" || f.handoffReady || f.fixCycles > 0;
+      const step = nextStep(f);
+      assert.ok(
+        codeBefore || !(step.do === "start" && step.work === "implementation"),
+        `started implementation without a checked plan: ${JSON.stringify(f)}`
+      );
+    });
+
+    const uncheckedNoCode = (rand) => {
+      const f = anyFacts(rand);
+      return {
+        ...f,
+        route: "high-risk",
+        planChecked: false,
+        handoffReady: false,
+        fixCycles: 0,
+        verdict: gen.pick([null, "PASS"])(rand),
+        implementation: gen.pick([absent, running, { state: "lost" }])(rand),
+      };
+    };
+    forAll(uncheckedNoCode, (f) => {
+      const step = nextStep(f);
+      assert.ok(
+        !(step.do === "start" && step.work === "implementation"),
+        `started implementation with no code before and an unchecked plan: ${JSON.stringify(f)}`
+      );
+    });
+  });
 });
 
 /** What the harness and a worker do for each step, so a delivery can be played to its end. */
