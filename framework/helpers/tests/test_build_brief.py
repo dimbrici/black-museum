@@ -723,3 +723,90 @@ def test_a_fix_after_a_raise_to_high_risk_needs_no_plan_check(env):
 def test_a_list_that_cannot_work_stops_before_coding(env, listed, why):
     write(os.path.join(env.repo, ".planning", "orch", "roles", "checks.yaml"), listed)
     env.refused("implementation", expect=why)
+
+
+RULE_SPEC = (
+    "## R3: Merges need a review\n"
+    "A change needs a review.\n\n"
+    "### More detail\n"
+    "Keep this detail.\n\n"
+    "## R4: Output stays clean\n"
+    "Output has no noise.\n"
+)
+
+
+def _write_rules(repo):
+    write(
+        os.path.join(repo, ".planning", "spec", "SPEC.md"),
+        RULE_SPEC,
+    )
+
+
+def _rules_block_checks(text):
+    assert "## Rules that must keep holding" in text
+    assert (
+        "These rules come from .planning/spec/SPEC.md and hold for this change, "
+        "whatever it is about." in text
+    )
+    assert "### R3: Merges need a review" in text
+    assert "A change needs a review.\n\n### More detail\nKeep this detail." in text
+    assert "### R4: Output stays clean\nOutput has no noise." in text
+    assert "\n## R3: Merges need a review\n" not in text
+    spec_at = text.index("## Spec sections")
+    rules_at = text.index("## Rules that must keep holding")
+    assert rules_at > spec_at
+    between = text[spec_at:rules_at]
+    assert "\n## " not in between
+    tests_at = text.find("## Tests that may change")
+    if tests_at != -1:
+        assert rules_at < tests_at
+
+
+def test_rules_block_comes_right_after_spec_sections_in_implementation_brief(env):
+    _write_rules(env.repo)
+    env.pkg(
+        env.report,
+        **{'checks: ["true"]': 'checks: ["true"]\ntests_may_change: ["tests/test_a.py"]'},
+    )
+    text, _ = env.ok("implementation")
+    _rules_block_checks(text)
+    assert text.index("## Rules that must keep holding") < text.index(
+        "## Tests that may change"
+    )
+
+
+def test_rules_block_is_in_review_brief(env):
+    _write_rules(env.repo)
+    env.pkg(env.report, **MEDIUM)
+    text, _ = env.ok("reviewer", report=os.path.join(env.tmp, "T1-review.md"))
+    _rules_block_checks(text)
+
+
+def test_rules_block_is_in_readback_brief(env):
+    _write_rules(env.repo)
+    env.pkg(env.report, **HIGH)
+    text, _ = env.ok(
+        "reviewer", "--readback", report=os.path.join(env.tmp, "T1-readback.md")
+    )
+    _rules_block_checks(text)
+
+
+def test_without_the_spec_file_the_brief_has_no_rules_block(env):
+    text, _ = env.ok("implementation")
+    assert "Rules that must keep holding" not in text
+
+
+def test_bad_rules_file_refuses_the_brief_with_spec_path_and_exit_2(env):
+    write(
+        os.path.join(env.repo, ".planning", "spec", "SPEC.md"),
+        "# Notes\n\nNo rules here.\n",
+    )
+    env.refused("implementation", expect=".planning/spec/SPEC.md")
+
+
+def test_double_rule_id_refuses_the_brief_and_names_the_id(env):
+    write(
+        os.path.join(env.repo, ".planning", "spec", "SPEC.md"),
+        "## R2: One\nA.\n## R2: Two\nB.\n",
+    )
+    env.refused("implementation", expect="R2")

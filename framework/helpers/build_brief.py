@@ -28,6 +28,9 @@ A package with a `refactor` block adds a Refactor block to the header (metric, d
 measure and golden commands), implementation-refactor.md after implementation.md, and
 review-refactor.md after the review fragments (not for --readback).
 
+When .planning/spec/SPEC.md has rules (spec_rules.py), the header has a Rules that
+must keep holding block right after Spec sections, in every kind of brief.
+
 Prints {"brief", "bytes", "skills", "route"} as JSON; the skills are the SKILL.md files to
 attach whole. Relative --report, --findings and --out paths are
 resolved against <repo>. Any problem: `build_brief: ...` on stderr, exit 2, nothing written.
@@ -47,6 +50,7 @@ import choose_route
 import merge_package
 import package_file
 import resolve_skills
+import spec_rules
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROLES = ("implementation", "reviewer")
@@ -216,7 +220,13 @@ def request_block(repo, pkg_id):
     return [("What the human asked for, in their own words", "\n\n".join(parts))]
 
 
-def header(pkg, role, route, request, readback=False):
+def rule_section(section):
+    heading, sep, body = section.partition("\n")
+    heading = re.sub(r"^#{1,6}\s+", "### ", heading, count=1)
+    return heading + (sep + body if sep else "")
+
+
+def header(pkg, role, route, request, readback=False, rules=None):
     kind = "implementation" if role == "implementation" else "read-back" if readback else "review"
     lines = [f"# Package {pkg['id']}: {kind} brief", ""]
     lines += [f"Objective: {pkg['objective']}", f"Risk: {pkg['risk']}", f"Route: {route}", f"Base: {pkg['base']}", f"Branch: {pkg['branch']}"]
@@ -238,6 +248,11 @@ def header(pkg, role, route, request, readback=False):
         ("Checks", bullets([f"`{c}`" for c in pkg["checks"]] or ["none"])),
         ("Spec sections", specs),
     ]
+    if rules:
+        intro = ("These rules come from .planning/spec/SPEC.md and hold for this change, "
+                 "whatever it is about.")
+        blocks.append(("Rules that must keep holding",
+                       intro + "\n\n" + "\n\n".join(rule_section(s) for s in rules.values())))
     if pkg.get("tests_may_change"):
         blocks.append(("Tests that may change", bullets(pkg["tests_may_change"])))
     if "refactor" in pkg:
@@ -306,9 +321,14 @@ def build(args):
     card_path, allowed = cards[args.role]
     skills = pick_skills(args.role, pkg, allowed, args.skills_dir)
 
+    try:
+        rules = spec_rules.load(args.repo, pkg)
+    except spec_rules.SpecError as exc:
+        raise Refuse(str(exc))
+
     values = {"id": pkg["id"], "base": pkg["base"], "report": args.report, "findings": args.findings,
               "fix_cycle": None if args.fix is None else str(args.fix)}
-    parts = [header(pkg, args.role, f"{route} ({reason})", request, args.readback)]
+    parts = [header(pkg, args.role, f"{route} ({reason})", request, args.readback, rules)]
     if args.role == "reviewer" and not args.readback:
         noted = checks_record.load(args.repo, pkg["id"]).get("handoff", {}).get("notes")
         if noted:
