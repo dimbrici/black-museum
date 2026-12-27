@@ -184,3 +184,157 @@ def test_usage_and_package_errors(repo):
     assert run_script("review_cases.py", repo).returncode == 2
     assert run_script("review_cases.py", repo, "T9", "rev.md", "{}").returncode == 2
     assert run_script("review_cases.py", repo, "T1", "rev.md", "{").returncode == 2
+
+
+RULE_SPEC = (
+    "## R1: The output stays clean\n"
+    "The printed value is exactly two point oh.\n\n"
+    "### Notes\n"
+    "Keep the text tidy.\n\n"
+    "## R2: Names say what they mean\n"
+    "Every name reads as plain English.\n"
+)
+
+RULE_QUOTE = "The printed value is exactly two point oh"
+RULE_AT = "src/a.py:4"
+RULE_PASS = {
+    "claim": "R1",
+    "quote": RULE_QUOTE,
+    "run": "python3 review_cases/adds.py",
+    "at": "src/a.py:2",
+}
+RULE_FAIL = {
+    "claim": "R1",
+    "quote": RULE_QUOTE,
+    "run": "python3 review_cases/prints.py",
+    "at": RULE_AT,
+}
+
+
+def write_spec(repo, text=RULE_SPEC):
+    write(os.path.join(repo, ".planning", "spec", "SPEC.md"), text)
+
+
+def test_a_rule_case_passes_with_run_or_not_tested_and_names_a_line(repo):
+    write_spec(repo)
+    assert check(repo, "pass", ADD_WORKS, RULE_PASS).returncode == 0
+    not_tested = {
+        "claim": "R1",
+        "quote": "Keep the text tidy",
+        "not_tested": "needs a printer",
+        "at": RULE_AT,
+    }
+    assert check(repo, "pass", ADD_WORKS, not_tested).returncode == 0
+
+
+def test_a_rule_case_quote_must_be_in_that_rules_section(repo):
+    write_spec(repo)
+    refused(
+        check(repo, "pass", ADD_WORKS, {**RULE_PASS, "quote": "a works"}),
+        "quote",
+        "R1",
+    )
+    refused(
+        check(repo, "pass", ADD_WORKS, {**RULE_PASS, "quote": "Every name reads as plain English"}),
+        "quote",
+        "R1",
+    )
+
+
+def test_a_rule_case_needs_the_path_line_that_breaks_it_with_run_and_not_tested(repo):
+    write_spec(repo)
+    for at in (None, "src/a.py:99", "src/none.py:1", "src/a.py"):
+        missing = {k: v for k, v in RULE_PASS.items() if k != "at"}
+        if at is not None:
+            missing["at"] = at
+        refused(check(repo, "pass", ADD_WORKS, missing), "path:line", "breaks it")
+        not_tested = {
+            "claim": "R1",
+            "quote": RULE_QUOTE,
+            "not_tested": "needs a printer",
+        }
+        if at is not None:
+            not_tested["at"] = at
+        refused(check(repo, "pass", ADD_WORKS, not_tested), "path:line", "breaks it")
+    assert check(repo, "pass", ADD_WORKS, RULE_PASS).returncode == 0
+
+
+def test_a_contract_case_cannot_quote_a_rule_and_is_told_which_rule_id_to_use(repo):
+    write_spec(repo)
+    refused(
+        check(repo, "pass", ADD_WORKS, {"claim": "C1", "quote": RULE_QUOTE, "run": "python3 review_cases/adds.py"}),
+        "quote",
+        "use R1 as the claim",
+    )
+
+
+def test_a_contract_row_with_a_rule_id_is_meant_as_the_contract_row(repo):
+    write_spec(repo)
+    text = BASE_PKG.format(id="T1", report="r.md").replace("risk: LOW", "risk: MEDIUM")
+    write_package(repo, "T1", text=text.replace("C1", "R1"))
+    assert check(repo, "pass", {"claim": "R1", "quote": "a works", "run": "python3 review_cases/adds.py"}).returncode == 0
+
+
+def test_a_failing_rule_case_is_recorded_and_bears_out_a_fail(repo):
+    write_spec(repo)
+    assert record(repo, "fail", RULE_FAIL).returncode == 0
+    assert checks_record.load(repo, "T1")["review"]["failed"][0]["claim"] == "R1"
+    failed = checks_record.load(repo, "T1")["review"]["failed"][0]
+    assert failed["quote"] == RULE_QUOTE
+    assert failed["at"] == RULE_AT
+    refused(check(repo, "pass", ADD_WORKS), "earlier review", "R1", "prints.py")
+    assert check(repo, "fail", ADD_WORKS).returncode == 0
+
+
+def test_an_earlier_rule_case_runs_again_in_a_replacement_while_the_rule_holds_the_words(repo):
+    write_spec(repo)
+    assert record(repo, "fail", RULE_FAIL).returncode == 0
+    replace(repo, "T1", "T2")
+    t2 = {"review": "T2-rev.md", "pkg_id": "T2"}
+    refused(record(repo, "pass", ADD_WORKS, **t2), "earlier review", "R1", RULE_AT)
+
+
+def test_a_replacement_drops_a_rule_case_when_the_rule_no_longer_holds_the_words(repo):
+    write_spec(repo)
+    assert record(repo, "fail", RULE_FAIL).returncode == 0
+    replace(repo, "T1", "T2")
+    write_spec(
+        repo,
+        "## R1: The output stays clean\n"
+        "The output is quiet now.\n",
+    )
+    assert check(repo, "pass", ADD_WORKS, review="T2-rev.md", pkg_id="T2").returncode == 0
+
+
+def test_a_package_cannot_drop_a_failed_rule_case_by_changing_the_rule_itself(repo):
+    write_spec(repo)
+    text = BASE_PKG.format(id="T1", report="r.md").replace("risk: LOW", "risk: MEDIUM")
+    write_package(repo, "T1", text=text.replace("[src/a.py", "[.planning/spec/SPEC.md, src/a.py"))
+    assert record(repo, "fail", RULE_FAIL).returncode == 0
+    git(repo, "checkout", "-q", "pkg/T1")
+    write_spec(repo, "## R1: The output stays clean\nThe output is quiet now.\n")
+    git(repo, "add", ".planning/spec/SPEC.md")
+    git(repo, "commit", "-qm", "change the rule")
+    git(repo, "checkout", "-q", "main")
+    write(os.path.join(repo, "rev2.md"), "fine\n")
+    cases(repo, "rev2.md")
+    refused(check(repo, "pass", ADD_WORKS, review="rev2.md"), "earlier review", "R1")
+
+
+def test_a_pass_needs_no_case_for_any_rule(repo):
+    write_spec(repo)
+    assert check(repo, "pass", ADD_WORKS).returncode == 0
+
+
+def test_a_failing_cases_line_names_its_at_when_it_has_one(repo):
+    write_spec(repo)
+    refused(
+        check(repo, "pass", ADD_WORKS, RULE_FAIL),
+        "case 2 (R1, at src/a.py:4)",
+        "prints.py",
+    )
+    refused(
+        check(repo, "pass", ADD_WORKS, {**PRINTS, "at": "src/a.py:4"}),
+        "case 2 (C1, at src/a.py:4)",
+        "prints.py",
+    )

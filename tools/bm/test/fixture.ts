@@ -47,6 +47,7 @@ export const FIXTURE_TREE: Record<string, FixtureFile> = {
   'framework/helpers/checks_record.py': { content: 'print("record")\n' },
   'framework/helpers/record_review.py': { content: 'print("review")\n' },
   'framework/helpers/review_cases.py': { content: 'print("cases")\n' },
+  'framework/helpers/spec_rules.py': { content: 'print("rules")\n' },
   'framework/helpers/open_package.py': { content: 'print("open")\n' },
   'framework/helpers/own_work.py': { content: 'print("own")\n' },
   'framework/helpers/prepare_worktree.py': { content: 'print("worktree")\n' },
@@ -75,10 +76,11 @@ export const SEED_SOURCE = 'framework/roles/models.yaml';
 // instead of retyping it (R7 judges this document structurally).
 export const SEED_CONTENT = FIXTURE_TREE[SEED_SOURCE].content;
 
-// Produced markdown in the six protected record paths, written into a consumer
+// Produced markdown in the seven protected record paths, written into a consumer
 // space before an install so survival can be hashed.
 export const PRODUCED_FILES: Record<string, string> = {
   '.planning/ledger/LEDGER.md': '# ledger\nproduced line\n',
+  '.planning/spec/SPEC.md': '# rules\nproduced line\n',
   '.planning/specs/SPEC.md': '# spec\nproduced line\n',
   '.planning/decisions/DECISION.md': '# decision\nproduced line\n',
   '.planning/docs/DOC.md': '# doc\nproduced line\n',
@@ -393,6 +395,7 @@ export const EXPECTED_INSTALLED = [
   '.planning/orch/roles/orchestrator.md',
   '.planning/orch/roles/record_review.py',
   '.planning/orch/roles/review_cases.py',
+  '.planning/orch/roles/spec_rules.py',
   '.planning/orch/roles/package_file.py',
   '.planning/orch/roles/prepare_worktree.py',
   '.planning/orch/roles/resolve_skills.py',

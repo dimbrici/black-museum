@@ -197,12 +197,12 @@ test('inspect: the seed is required present but is never compared for content', 
   }
 });
 
-test('inspect: produced markdown in the six protected paths is never part of any check', () => {
+test('inspect: produced markdown in the seven protected paths is never part of any check', () => {
   const root = tempDir('inspect-protected');
   try {
     const env = prepare(root);
     const produced = seedProduced(path.join(env.home, '.pi/agent/orch/framework'));
-    assert.equal(produced.length, 6);
+    assert.equal(produced.length, 7);
     const before = new Map(produced.map((abs) => [abs, fs.readFileSync(abs, 'utf8')]));
 
     const report = inspect(env);
