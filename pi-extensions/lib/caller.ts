@@ -25,7 +25,7 @@ export interface Caller {
   noHighRisk: string;
 }
 
-/** The Orchestrator in its Pi session, with the orch_ tools. */
+/** The Orchestrator in its Pi session, with its own tools. */
 export const ORCHESTRATOR: Caller = {
   name: "the Orchestrator",
   writesCode: false,

@@ -261,7 +261,7 @@ the point of reading the model back at all. Never a prefix, never a substring.
 | `an agent named 'x' already exists` | stop it first, or pick another name |
 | `could not confirm that no agent named 'x' exists` | herdr did not answer `agent get` (timeout or error); check herdr, then dispatch again |
 | `give either pane ... or tabLabel` | neither supplied |
-| `the loaded orch_consult predates the brief cross-check` | session predates the change: run `/reload` |
+| `the loaded extension predates the brief cross-check` | session predates the change: run `/reload` |
 
 ---
 
