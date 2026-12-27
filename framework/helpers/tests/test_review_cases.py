@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import sys
 
 import pytest
@@ -52,9 +53,18 @@ def fix(repo):
     git(repo, "checkout", "-q", "main")
 
 
-def check(repo, outcome, *given, review="rev.md", pkg_id="T1"):
+def run_with_timeout(name, *args, env=None, timeout=60):
+    full = dict(os.environ)
+    full.update(env or {})
+    return subprocess.run(
+        [sys.executable, os.path.join(HELPERS_DIR, name), *args],
+        capture_output=True, text=True, check=False, env=full, timeout=timeout,
+    )
+
+
+def check(repo, outcome, *given, review="rev.md", pkg_id="T1", env=None, timeout=60):
     result = {"kind": "review", "outcome": outcome, "cases": list(given)}
-    return run_script("review_cases.py", repo, pkg_id, review, json.dumps(result))
+    return run_with_timeout("review_cases.py", repo, pkg_id, review, json.dumps(result), env=env, timeout=timeout)
 
 
 def replace(repo, old, new, contract="a works", request=("add numbers,\nand print `2.0s`",)):
@@ -67,9 +77,9 @@ def replace(repo, old, new, contract="a works", request=("add numbers,\nand prin
     cases(repo, f"{new}-rev.md")
 
 
-def record(repo, outcome, *given, review="rev.md", pkg_id="T1"):
+def record(repo, outcome, *given, review="rev.md", pkg_id="T1", env=None, timeout=60):
     write(os.path.join(repo, f"{review}.result.json"), json.dumps({"kind": "review", "outcome": outcome, "cases": list(given)}))
-    return run_script("record_review.py", repo, pkg_id, review)
+    return run_with_timeout("record_review.py", repo, pkg_id, review, env=env, timeout=timeout)
 
 
 def refused(res, *words):
@@ -132,6 +142,65 @@ def test_cases_run_in_a_clean_copy_of_the_branch(repo):
     res = check(repo, "pass", {**ADD_WORKS, "run": "test ! -e left-over && test -f src/a.py && touch residue"})
     assert res.returncode == 0, res.stdout
     assert not os.path.exists(os.path.join(repo, "residue"))
+
+
+RECURSES = """import os
+import subprocess
+import sys
+
+
+def test_root_pytest_collects_this():
+    depth = int(os.environ.get("REVIEW_DEPTH", "0")) + 1
+    if depth >= 3:
+        raise AssertionError(f"review_cases recursed to depth {depth}")
+    env = dict(os.environ, REVIEW_DEPTH=str(depth))
+    res = subprocess.run([sys.executable, "-m", "pytest", "-q"], env=env, check=False)
+    assert res.returncode == 0, f"nested pytest failed at depth {depth}"
+"""
+
+
+def test_a_case_that_runs_pytest_with_no_path_ends_and_collects_nothing_from_review_cases(repo):
+    write(os.path.join(repo, "rev.md.cases", "test_recurses.py"), RECURSES)
+    res = check(repo, "pass", {**ADD_WORKS, "run": "python3 -m pytest -q"}, env={"PYTEST_ADDOPTS": ""}, timeout=30)
+    assert res.returncode == 1
+    assert "no tests ran" in res.stdout
+    assert "recursed to depth" not in res.stdout
+
+
+def test_a_case_of_an_earlier_review_that_runs_pytest_with_no_path_also_ends(repo):
+    write(os.path.join(repo, "rev.md.cases", "test_recurses.py"), RECURSES)
+    recursive = {**ADD_WORKS, "run": "python3 -m pytest -q"}
+    assert record(repo, "fail", recursive, env={"PYTEST_ADDOPTS": ""}, timeout=30).returncode == 0
+    write(os.path.join(repo, "rev2.md"), "fine\n")
+    cases(repo, "rev2.md")
+    res = check(repo, "pass", ADD_WORKS, review="rev2.md", env={"PYTEST_ADDOPTS": ""}, timeout=30)
+    assert res.returncode == 1
+    assert "earlier review" in res.stdout
+    assert "no tests ran" in res.stdout
+    assert "recursed to depth" not in res.stdout
+
+
+@pytest.mark.parametrize("target", [
+    "review_cases/test_target.py",
+    "review_cases/test_target.py::test_one",
+    "review_cases",
+    "review_cases/",
+])
+def test_a_path_named_on_the_pytest_command_line_still_runs(repo, target):
+    write(os.path.join(repo, "rev.md.cases", "test_target.py"), "def test_one():\n    pass\n")
+    case = {**ADD_WORKS, "run": f"python3 -m pytest -q {target}"}
+    res = check(repo, "pass", case, env={"PYTEST_ADDOPTS": ""}, timeout=30)
+    assert res.returncode == 0, res.stdout
+
+
+def test_options_already_in_pytest_addopts_still_apply(repo):
+    write(
+        os.path.join(repo, "rev.md.cases", "test_two.py"),
+        "def test_green():\n    pass\n\n\ndef test_red():\n    assert False\n",
+    )
+    case = {**ADD_WORKS, "run": "python3 -m pytest -q review_cases/test_two.py"}
+    res = check(repo, "pass", case, env={"PYTEST_ADDOPTS": "-k green"}, timeout=30)
+    assert res.returncode == 0, res.stdout
 
 
 def test_the_record_is_made_only_when_the_cases_agree_with_the_verdict(repo):

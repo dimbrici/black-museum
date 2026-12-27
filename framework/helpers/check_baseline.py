@@ -45,10 +45,10 @@ def export_tree(repo, rev, dest):
     return tar.returncode == 0
 
 
-def run_full(cmd, cwd):
-    """Run cmd with bash in cwd: (exit code, stdout bytes, stderr bytes); the code is None on timeout."""
+def run_full(cmd, cwd, env=None):
+    """Run cmd with bash in cwd: (exit code, stdout bytes, stderr bytes); the code is None on timeout. env replaces the environment when given."""
     try:
-        res = subprocess.run(["bash", "-c", cmd], cwd=cwd, capture_output=True, check=False, timeout=RUN_TIMEOUT)
+        res = subprocess.run(["bash", "-c", cmd], cwd=cwd, capture_output=True, check=False, timeout=RUN_TIMEOUT, env=env)
     except subprocess.TimeoutExpired:
         return None, b"", b""
     return res.returncode, res.stdout, res.stderr

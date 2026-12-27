@@ -456,6 +456,45 @@ describe("orch-report.ts entry", () => {
     assert.equal(saved.summary, "looks good to me");
   });
 
+  test("a review worker's session adds --ignore=review_cases to PYTEST_ADDOPTS; other kinds and other sessions do not", async (t) => {
+    const register = await load();
+    if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
+    const dir = makeTemp();
+    const report = join(dir, "review.md");
+    writeFileSync(report, "OK", "utf8");
+    const resultPath = resultPathFor(report);
+    const saved = process.env.PYTEST_ADDOPTS;
+    t.after(() => {
+      if (saved === undefined) delete process.env.PYTEST_ADDOPTS;
+      else process.env.PYTEST_ADDOPTS = saved;
+    });
+    const start = async (flags) => {
+      const pi = fakePi(flags);
+      register(pi);
+      await pi.handlers.session_start?.({}, { cwd: dir });
+    };
+
+    process.env.PYTEST_ADDOPTS = "-q -p no:cacheprovider";
+    await start({ "orch-result": resultPath, "orch-kind": "review" });
+    assert.equal(process.env.PYTEST_ADDOPTS, "-q -p no:cacheprovider --ignore=review_cases");
+
+    delete process.env.PYTEST_ADDOPTS;
+    await start({ "orch-result": resultPath, "orch-kind": "review" });
+    assert.equal(process.env.PYTEST_ADDOPTS, "--ignore=review_cases");
+
+    for (const flags of [
+      { "orch-result": resultPath, "orch-kind": "implementation" },
+      { "orch-result": resultPath, "orch-kind": "readback" },
+      { "orch-result": resultPath },
+      { "orch-kind": "review" },
+      {},
+    ]) {
+      process.env.PYTEST_ADDOPTS = "-q";
+      await start(flags);
+      assert.equal(process.env.PYTEST_ADDOPTS, "-q", JSON.stringify(flags));
+    }
+  });
+
   test("agent_before_settle does not nudge on error or aborted outcomes", async (t) => {
     const register = await load();
     if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");

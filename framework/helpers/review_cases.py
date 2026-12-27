@@ -13,7 +13,8 @@ A case is one small test and the sentence it comes from. The result (orch_report
 
 The reviewer's test files are in the folder `<review-file>.cases`. The commands run at the root
 of an export of the branch head, with that folder copied in as `review_cases`; exit 0 means the
-sentence holds. So a case sees committed work only, and leaves nothing behind.
+sentence holds. So a case sees committed work only, and leaves nothing behind. `PYTEST_ADDOPTS`
+ignores `review_cases`, so a plain `pytest` does not collect that folder and start itself again.
 
   every case   names a contract row, or a rule id in docs/SPEC.md. A contract row case
                quotes the human's request, the package's objective or contract, or a cited spec
@@ -35,6 +36,7 @@ judge(repo, pkg, review, result) returns ([problem], [case that fails]) for reco
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 import tempfile
@@ -116,6 +118,18 @@ def last_lines(*streams):
     return "\n".join(f"    {l}" for l in lines[-OUTPUT_LINES:])
 
 
+def case_env(tree):
+    """The case environment: PYTEST_ADDOPTS keeps what it had and ignores the copied folder."""
+    env = dict(os.environ)
+    extra = " ".join(
+        shlex.quote(arg)
+        for arg in (f"--ignore={COPIED_AS}", f"--ignore={os.path.join(os.path.abspath(tree), COPIED_AS)}")
+    )
+    existing = env.get("PYTEST_ADDOPTS", "")
+    env["PYTEST_ADDOPTS"] = f"{existing} {extra}" if existing else extra
+    return env
+
+
 def run_cases(repo, head, folder, cases):
     """[(case, exit code or None on timeout, output)] for each case with a command."""
     tree = tempfile.mkdtemp(prefix="review-cases-")
@@ -124,9 +138,10 @@ def run_cases(repo, head, folder, cases):
             raise OSError(f"cannot export {head}")
         if os.path.isdir(folder):
             shutil.copytree(folder, os.path.join(tree, COPIED_AS), dirs_exist_ok=True)
+        env = case_env(tree)
         rows = []
         for case in cases:
-            code, out, err = check_baseline.run_full(case["run"], tree)
+            code, out, err = check_baseline.run_full(case["run"], tree, env)
             rows.append((case, code, last_lines(out, err)))
         return rows
     finally:

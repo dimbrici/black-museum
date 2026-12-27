@@ -14,7 +14,7 @@ A package merges only with a recorded approval for its branch and its target, an
 
 Kept in: `framework/helpers/merge_package.py`, `pi-extensions/lib/run-package.ts`
 
-Test: `pi-extensions/test/package-life.test.mjs`, `pi-extensions/test/run-package.test.mjs`
+Test: `pi-extensions/test/package-life.test.mjs`, `pi-extensions/test/run-package.test.mjs`, `framework/helpers/tests/test_spec_properties.py`
 
 ## R2: Merges need the hand-in check
 
@@ -22,7 +22,7 @@ A package merges only when the hand-in check passed on the exact commit that is 
 
 Kept in: `framework/helpers/merge_package.py`
 
-Test: `pi-extensions/test/package-life.test.mjs`
+Test: `pi-extensions/test/package-life.test.mjs`, `framework/helpers/tests/test_spec_properties.py`
 
 ## R3: Merges above low risk need a review
 
@@ -30,7 +30,7 @@ On the medium-risk and high-risk routes a package merges only when a review pass
 
 Kept in: `framework/helpers/merge_package.py`
 
-Test: `pi-extensions/test/package-life.test.mjs`
+Test: `pi-extensions/test/package-life.test.mjs`, `framework/helpers/tests/test_spec_properties.py`
 
 ## R4: A verdict needs cases that bear it out
 
@@ -38,7 +38,7 @@ A review is recorded as a pass only when every contract row has a case and no ca
 
 Kept in: `framework/helpers/review_cases.py`, `framework/helpers/record_review.py`
 
-Test: none yet, only single examples.
+Test: `framework/helpers/tests/test_spec_properties.py`
 
 ## R5: Only the promised files change
 
@@ -46,7 +46,7 @@ A package merges only when every file it changed is among its owned paths and no
 
 Kept in: `framework/helpers/merge_package.py`, `framework/helpers/package_file.py`
 
-Test: none yet, only single examples.
+Test: `framework/helpers/tests/test_spec_properties.py`
 
 ## R6: A failed merge leaves the target as it was
 
@@ -54,7 +54,7 @@ When a merge conflicts, is stopped, or makes a passing check fail, the target br
 
 Kept in: `framework/helpers/merge_package.py`
 
-Test: none yet, only single examples.
+Test: `framework/helpers/tests/test_spec_properties.py`
 
 ## R7: Every check passes at the hand-in
 
@@ -64,7 +64,7 @@ Known gap: a repository that takes `battery` out of its list of checks switches 
 
 Kept in: `framework/helpers/check_report.py`, `framework/helpers/change_checks.py`
 
-Test: none yet, only single examples.
+Test: `framework/helpers/tests/test_spec_properties.py`
 
 ## R8: The route never goes down
 
@@ -72,7 +72,7 @@ The route of a package, and of a package that replaces it, is never lower than o
 
 Kept in: `framework/helpers/choose_route.py`, `framework/helpers/open_package.py`
 
-Test: `pi-extensions/test/package-life.test.mjs`
+Test: `pi-extensions/test/package-life.test.mjs`, `framework/helpers/tests/test_spec_properties.py`
 
 ## R9: Fix cycles are limited
 
@@ -100,7 +100,7 @@ On the high-risk route no worker starts the implementation before the plan was r
 
 Kept in: `pi-extensions/lib/next-step.ts`, `framework/helpers/build_brief.py`
 
-Test: none yet, only single examples.
+Test: `pi-extensions/test/next-step.test.mjs`
 
 ## R12: High risk gets another model family
 
@@ -108,7 +108,7 @@ When the risk is HIGH, or a path or a check raised the route to high-risk, the r
 
 Kept in: `framework/helpers/check_family.py`
 
-Test: none yet, only single examples.
+Test: `framework/helpers/tests/test_spec_properties.py`
 
 ## R13: A package file is written once
 
@@ -116,7 +116,7 @@ Opening a package never changes the file of another one: a correction is a new p
 
 Kept in: `framework/helpers/open_package.py`
 
-Test: none yet, only single examples.
+Test: `framework/helpers/tests/test_spec_properties.py`
 
 ## R14: The Orchestrator edits only its own package
 
@@ -126,7 +126,7 @@ Known gap: a shell command can write a file. The guard stops mistakes, not inten
 
 Kept in: `pi-extensions/lib/guard.mjs`, `pi-extensions/guard.ts`
 
-Test: none yet, only single examples.
+Test: `pi-extensions/test/guard.test.mjs`
 
 ## R15: Only the human changes the checks
 
@@ -136,7 +136,7 @@ Known gap: a shell command such as `sed -i` is let through.
 
 Kept in: `pi-extensions/lib/guard.mjs`
 
-Test: none yet, only single examples.
+Test: `pi-extensions/test/guard.test.mjs`
 
 ## R16: No hand-in while a command runs
 
