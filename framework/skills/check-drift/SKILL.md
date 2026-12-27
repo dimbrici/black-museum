@@ -11,7 +11,7 @@ The specs in `.planning/specs` are the product's living truth, but packages chan
 
 ## Inputs
 
-Your brief names a drift id (`DRIFT-<YYYY-MM-DD>`), the report path to write, the spec files or sections to cover (all of `.planning/specs` when it names none), and the reference check result: a file listing every cited path and symbol that no longer exists. Those rows are already found. Copy them into your report as they are, and do not spend time re-proving them.
+Your brief names a drift id (`DRIFT-<YYYY-MM-DD>`), the report path to write, the spec files or sections to cover (all of `.planning/specs` and `docs/SPEC.md` when it names none), and the reference check result: a file listing every cited path and symbol that no longer exists. Those rows are already found. Copy them into your report as they are, and do not spend time re-proving them.
 
 ## How you check
 

@@ -577,7 +577,7 @@ The rules stay in the helpers installed in `.planning/orch/roles/`:
 ## Tool 7 — `bm_check_specs`
 
 `bm_check_specs` takes no package id. It runs `check_spec_refs.py` over `.planning/specs` and
-lists every cited file path and symbol that no longer exists, then writes the same result as a
+`docs/SPEC.md`, lists every cited file path and symbol that no longer exists, then writes the same result as a
 Markdown file. It is the first, code-only layer of the drift check; run it when a batch of packages
 reaches `INTEGRATED` or when the human asks, before dispatching the researcher with `check-drift`.
 

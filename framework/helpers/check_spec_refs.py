@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Drift check, code-only layer: do the files and symbols the specs cite still exist?
 
-    check_spec_refs.py <repo> [--specs DIR] [--out PATH]
+    check_spec_refs.py <repo> [--specs PATH] [--out PATH]
 
-Scans every *.md under DIR (default .planning/specs, relative to the repo),
-skipping fenced code blocks. References are inline code spans and Markdown link
+Scans PATH, a file or every *.md under a folder (with no --specs, .planning/specs and
+docs/SPEC.md, relative to the repo), skipping fenced code blocks. References
+are inline code spans and Markdown link
 targets. A path (no whitespace, a "/" or a file extension, optional :N, :N-M,
 #LN or #LN-LM suffix) must exist next to the spec, from the repo root, or as the end
 of some repo path (a bare file name or a partial path), and with a line suffix the file
@@ -132,6 +133,8 @@ def is_git_repo(repo):
 
 
 def spec_files(root):
+    if os.path.isfile(root):
+        return [root]
     found = []
     for base, _dirs, names in os.walk(root):
         found += [os.path.join(base, n) for n in names if n.endswith(".md")]
@@ -141,21 +144,24 @@ def spec_files(root):
 def main(argv):
     parser = argparse.ArgumentParser(prog="check_spec_refs.py")
     parser.add_argument("repo")
-    parser.add_argument("--specs", default=".planning/specs")
+    parser.add_argument("--specs")
     parser.add_argument("--out")
     args = parser.parse_args(argv)
     repo = os.path.realpath(args.repo)
     if not os.path.isdir(repo):
         sys.stderr.write(f"check_spec_refs: no such repo: {args.repo}\n")
         return 2
-    specs_root = os.path.join(repo, args.specs)
-    if not os.path.isdir(specs_root):
-        print(f"check_spec_refs: no specs in {args.specs}")
+    roots = [args.specs] if args.specs else [".planning/specs", "docs/SPEC.md"]
+    existing = [root for root in roots if os.path.exists(os.path.join(repo, root))]
+    if not existing:
+        print(f"check_spec_refs: no specs in {' or '.join(roots)}")
         return 0
     git_ok = is_git_repo(repo)
     if not git_ok:
         print("check_spec_refs: not a git repo, symbols not checked")
-    files = spec_files(specs_root)
+    files = []
+    for root in existing:
+        files += spec_files(os.path.join(repo, root))
     rows, total, index = [], 0, None
     for spec in files:
         with open(spec, encoding="utf-8", errors="replace") as fh:

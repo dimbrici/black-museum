@@ -15,15 +15,19 @@ The reviewer's test files are in the folder `<review-file>.cases`. The commands 
 of an export of the branch head, with that folder copied in as `review_cases`; exit 0 means the
 sentence holds. So a case sees committed work only, and leaves nothing behind.
 
-  every case   names a contract row, and quotes the human's request, the package's objective or
-               contract, or a cited spec section word for word (line breaks aside)
-  not_tested   needs the reason and the path:line that was read instead
-  pass         every contract row has a case, and every case passes
+  every case   names a contract row, or a rule id in docs/SPEC.md. A contract row case
+               quotes the human's request, the package's objective or contract, or a cited spec
+               section word for word (line breaks aside). A rule id case quotes that rule's
+               section, and its at names the path:line on the branch that breaks the rule
+  not_tested   needs the reason and the path:line that was read instead; a rule case still needs
+               at: the path:line that breaks the rule
+  pass         every contract row has a case (no rule needs one), and every case passes
   fail         at least one case fails
 
 A case that failed a review (checks_record, `failed`) is run again in every later review of the
 package, whether or not the next reviewer lists it. A package that replaces this one takes them
-over, except those that quote words it no longer holds, such as a contract row it corrects.
+over, except those that quote words it no longer holds, such as a contract row it corrects or a
+rule whose quoted words changed.
 
 judge(repo, pkg, review, result) returns ([problem], [case that fails]) for record_review.
 """
@@ -40,6 +44,7 @@ import build_brief
 import check_baseline
 import checks_record
 import package_file
+import spec_rules
 from change_checks import git
 
 USAGE = "usage: review_cases.py <repo> <ID> <review-file> <result json>"
@@ -74,20 +79,35 @@ def line_exists(repo, head, at):
     return shown is not None and shown.returncode == 0 and 1 <= int(line) <= len(shown.stdout.splitlines())
 
 
-def case_problem(repo, pkg, head, texts, case):
+def quote_problem(texts, rules, claim, quote, is_rule):
+    wanted = flat(quote) if _text(quote) else None
+    if is_rule:
+        if wanted and wanted in flat(rules[claim]):
+            return None
+        return f"quote {quote!r} is not in rule {claim}; copy the sentence exactly"
+    if wanted and any(wanted in text for text in texts):
+        return None
+    problem = f"quote {quote!r} is not in the request, the contract or a cited spec section; copy the sentence exactly"
+    rule = next((id_ for id_, section in rules.items() if wanted and wanted in flat(section)), None)
+    return f"{problem}; it is in rule {rule}, so use {rule} as the claim" if rule else problem
+
+
+def case_problem(repo, pkg, head, texts, rules, case):
     """What is wrong with the case as written, or None."""
     if not isinstance(case, dict):
         return "must be an object with claim, quote and run"
-    ids = [row["id"] for row in pkg["contract"]]
-    if case.get("claim") not in ids:
-        return f"claim {case.get('claim')!r} is not one of {', '.join(ids)}"
-    quote = case.get("quote")
-    if not _text(quote) or not any(flat(quote) in text for text in texts):
-        return f"quote {quote!r} is not in the request, the contract or a cited spec section; copy the sentence exactly"
+    ids, claim = [row["id"] for row in pkg["contract"]], case.get("claim")
+    is_rule = claim not in ids and claim in rules
+    if claim not in ids and not is_rule:
+        return f"claim {claim!r} is not one of {', '.join([*ids, *rules])}"
+    problem = quote_problem(texts, rules, claim, case.get("quote"), is_rule)
+    if problem:
+        return problem
     if _text(case.get("run")) == _text(case.get("not_tested")):
         return "give either run or not_tested with the reason"
-    if case.get("not_tested") and not line_exists(repo, head, case.get("at")):
-        return f"not_tested needs at: the path:line you read instead, on the branch; got {case.get('at')!r}"
+    if (is_rule or case.get("not_tested")) and not line_exists(repo, head, case.get("at")):
+        needs = "a broken rule needs at: the path:line that breaks it" if is_rule else "not_tested needs at: the path:line you read instead"
+        return f"{needs}, on the branch; got {case.get('at')!r}"
     return None
 
 
@@ -120,9 +140,15 @@ def earlier_failures(repo, pkg):
         return review.get("failed") or []
     if not pkg.get("replaces"):
         return []
-    texts = quotable(repo, pkg)
+    texts = quotable(repo, pkg) + [flat(section) for section in spec_rules.load(repo, pkg).values()]
     old = package_file.load(package_file.find(repo, pkg["replaces"]))
     return [case for case in earlier_failures(repo, old) if any(flat(case["quote"]) in text for text in texts)]
+
+
+def called(what, case, *more):
+    """How the output names a case: `case 2 (R3, at src/a.py:4)`."""
+    at = [f"at {case['at']}"] if _text(case.get("at")) else []
+    return f"{what} ({', '.join([case['claim'], *more, *at])})"
 
 
 def judge(repo, pkg, review, result):
@@ -133,9 +159,10 @@ def judge(repo, pkg, review, result):
     cases, passing = result.get("cases") or [], result["outcome"] == "pass"
     try:
         texts = quotable(repo, pkg)
-    except build_brief.Refuse as exc:
+        rules = spec_rules.load(repo, pkg)
+    except (build_brief.Refuse, spec_rules.SpecError) as exc:
         return [str(exc)], []
-    found = [(n, case_problem(repo, pkg, head, texts, case)) for n, case in enumerate(cases, 1)]
+    found = [(n, case_problem(repo, pkg, head, texts, rules, case)) for n, case in enumerate(cases, 1)]
     problems = [f"case {n}: {why}" for n, why in found if why]
     if problems:
         return problems, []
@@ -144,10 +171,10 @@ def judge(repo, pkg, review, result):
         problems = [f"{row['id']} has no case" for row in pkg["contract"] if row["id"] not in covered]
 
     folder = review + CASES_SUFFIX
-    names = {id(case): f"case {n} ({case['claim']})" for n, case in enumerate(cases, 1)}
+    names = {id(case): called(f"case {n}", case) for n, case in enumerate(cases, 1)}
     rows = run_cases(repo, head, folder, [case for case in cases if case.get("run")])
     for case in earlier_failures(repo, pkg):
-        names[id(case)] = f"a case of an earlier review ({case['claim']}, \"{case['quote']}\")"
+        names[id(case)] = called("a case of an earlier review", case, f'"{case["quote"]}"')
         rows += run_cases(repo, head, case["folder"], [case])
 
     failing = []
@@ -172,7 +199,7 @@ def main(argv):
     try:
         pkg = package_file.load(package_file.find(repo, pkg_id))
         problems, _ = judge(repo, pkg, os.path.join(repo, review), json.loads(argv[3]))
-    except (package_file.PackageError, OSError, ValueError) as exc:
+    except (package_file.PackageError, spec_rules.SpecError, OSError, ValueError) as exc:
         sys.stderr.write(f"review_cases: {exc}\n")
         return 2
     for problem in problems:

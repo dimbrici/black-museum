@@ -141,7 +141,7 @@ export function registerPackageTools(pi: ExtensionAPI) {
     name: "bm_check_specs",
     label: "Check spec references",
     description:
-      "Check that every file path and symbol cited in .planning/specs still exists in the repo. " +
+      "Check that every file path and symbol cited in .planning/specs and docs/SPEC.md still exists in the repo. " +
       "First layer of the drift check; writes the result as a Markdown file and lists each missing reference.",
     promptSnippet: "Find spec references to files and symbols that no longer exist",
     promptGuidelines: [

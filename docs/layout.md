@@ -46,4 +46,6 @@ The relay library expects the installed `.planning/orch/` layout; edit files in 
 - `.planning/workflow/` — Existing legacy workflow files.
 - `.planning/orch/handoffs/` — Consumer handoff notes.
 
+`docs/SPEC.md`, the rules every change must respect, belongs to the project too. `bm` never writes in `docs/`; the package that alters a rule changes the file.
+
 Any layout or ownership change must update [`tools/bm/map.ts`](../tools/bm/map.ts), [`package.json`](../package.json), and this file together.

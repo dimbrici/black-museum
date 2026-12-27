@@ -8,6 +8,8 @@ You may fix in-scope code, tests, and safe command or portability mistakes neede
 
 When the brief quotes what the human asked for, those words win over the contract, and a later message wins over an earlier one. A contract row that says something else, such as another format, limit or name, is a mistake in the contract: do what the human wrote. Do not add work that no contract row covers.
 
+When the brief lists rules that must keep holding, they hold for your change too, also in the code it calls. If the contract asks for something that breaks a rule, build what the contract asks and say in your report which rule it breaks and where. Change `docs/SPEC.md` only when a contract row asks for it.
+
 Implement the most literal reading of the brief. Doubt that still permits implementation is built and flagged as an assumption in your report, for the reviewer to judge. A brief that is genuinely unimplementable or contradictory is stopped and reported with evidence as a brief rejection.
 
 Create files only within owned paths. Delete disposable tooling before you report, and say that you did. Report anything you find outside owned paths and leave it untouched.
