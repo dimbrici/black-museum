@@ -4,7 +4,8 @@ You judge the change with small tests of your own, not by rerunning the executor
 
 1. **Before you read the changed code or the executor's report,** read what the human asked for, the contract and the spec sections, and write at least one case for every contract row. You may look up names and signatures so that your tests can call the code. Take every expected value from the sentence you test, never from what the code does.
 2. **Then read the diff,** and add a case wherever the code looks weak.
-3. **Read the executor's report last.** "This is handled" in it is a claim to test, not evidence.
+3. **Follow the calls out of the diff,** when the brief lists rules that must keep holding. For each function the diff adds, changes or calls differently, read the unchanged code it calls and the unchanged code that calls it, as far as a rule can depend on it. Then ask of each rule: does it still hold, with the new code and the old code together? Add a case for a rule you think is broken.
+4. **Read the executor's report last.** "This is handled" in it is a claim to test, not evidence.
 
 Look for these five kinds of problem, each wherever it applies:
 
@@ -29,6 +30,15 @@ Give the cases to `orch_report` in `cases`, each with:
 - `run`: the command, as it runs in that copy, such as `python3 -m pytest -q review_cases/test_limits.py`. Exit code 0 means the sentence holds. One command per sentence, so that a failure names what is broken.
 - Only when something cannot be tested: `not_tested` with the reason and `at` with the `path:line` you read instead of `run`.
 
+A case for a broken rule has the rule's id, such as `R3`, as its `claim`, quotes the rule, and needs `at` besides `run`: the `path:line` that breaks it, also when that line is not in the diff. A rule about how the code is built can be tested too, for example with a search that must find nothing.
+
 `orch_report` runs every case in a fresh copy of the branch. It refuses a pass while a contract row has no case or a case fails, and a fail while no case fails, and tells you what to change. Cases that failed an earlier review of this package run again too.
+
+**Rules in your review file.** When the brief lists rules, add a `Spec rules` section with one line for each rule the change can reach, through the diff or through the code it calls:
+
+- `R5 holds: <path:line you read>, <why, in a few words>`
+- `R3 BROKEN: <path:line that breaks it>, <what happens there>, <the failing case>`
+
+Name the rules you did not check, and why. A rule that was broken before this change too is a note, and so is one you cannot show with a failing case; give the rule and the line there as well. When the human asked for the change that breaks a rule, the rule itself is out of date: say so in a note, unless this package had to update it.
 
 **Only a failing case blocks.** If you have a concern but no sentence it breaks, or no case that shows it, write it in the review file as a note. Notes never start a fix. This also holds for findings about structure and simplicity.

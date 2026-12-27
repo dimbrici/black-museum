@@ -140,7 +140,52 @@ def test_no_specs_dir(tmp_path):
     repo = plain_repo(tmp_path)
     res = run(repo)
     assert res.returncode == 0
-    assert res.stdout.strip() == "check_spec_refs: no specs in .planning/specs"
+    assert res.stdout.strip() == "check_spec_refs: no specs in .planning/specs or docs/SPEC.md"
+
+
+def test_default_scan_reads_the_specs_folder_and_the_rules(tmp_path):
+    repo = plain_repo(tmp_path)
+    spec(repo, "`src/a.py`\n")
+    write(os.path.join(repo, "docs", "SPEC.md"), "`gone.py`\n")
+    res = run(repo)
+    assert res.returncode == 1
+    assert missing(res) == [
+        "MISSING path docs/SPEC.md:1 gone.py: no such file or directory"
+    ]
+    assert "check_spec_refs: 1 missing of 2 references in 2 spec file(s)" in res.stdout
+
+
+def test_default_scan_reads_the_rules_without_a_specs_folder(tmp_path):
+    repo = plain_repo(tmp_path)
+    write(os.path.join(repo, "docs", "SPEC.md"), "`gone.py`\n")
+    res = run(repo)
+    assert res.returncode == 1
+    assert missing(res) == [
+        "MISSING path docs/SPEC.md:1 gone.py: no such file or directory"
+    ]
+    assert "1 missing of 1 references in 1 spec file(s)" in res.stdout
+
+
+def test_default_scan_leaves_other_documents_alone(tmp_path):
+    repo = plain_repo(tmp_path)
+    write(os.path.join(repo, "docs", "SPEC.md"), "`src/a.py`\n")
+    write(os.path.join(repo, "docs", "guide.md"), "`gone.py`\n")
+    res = run(repo)
+    assert res.returncode == 0
+    assert "0 missing of 1 references in 1 spec file(s)" in res.stdout
+
+
+def test_specs_flag_scans_only_the_given_file(tmp_path):
+    repo = plain_repo(tmp_path)
+    spec(repo, "`old_gone.py`\n")
+    write(os.path.join(repo, "docs", "SPEC.md"), "`new_gone.py`\n")
+    res = run(repo, "--specs", "docs/SPEC.md")
+    assert res.returncode == 1
+    assert missing(res) == [
+        "MISSING path docs/SPEC.md:1 new_gone.py: no such file or directory"
+    ]
+    assert "1 missing of 1 references in 1 spec file(s)" in res.stdout
+    assert "old_gone.py" not in res.stdout
 
 
 def test_custom_specs_dir_and_recursion(tmp_path):
