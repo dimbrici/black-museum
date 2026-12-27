@@ -31,16 +31,6 @@ def test_summary_stable_over_reruns(tmp_path):
         "payments": 1, "paid_cents": 5, "receipts": 1, "failed": [], "conflicts": []}
 
 
-def test_lookup_outage_is_pending(tmp_path):
-    g, r = world(tmp_path)
-
-    def down(*a):
-        raise GatewayUnavailable
-    g.find_payments = down
-    assert r.run(Batch("m", [Item("s", "A", 5, "e")])) == {"s": "pending"}
-    assert g.payments == []
-
-
 def test_reverting_a_correction_after_timeout(tmp_path):
     g, r = world(tmp_path)
     g.declined_accounts.add("A")

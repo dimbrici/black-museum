@@ -10,7 +10,7 @@
   - `format_amount(minor, currency)`: minor units to the README's text form.
   - `round_money` may go.
 - The rounding rules in `pricing` and the split rule of `installments` apply as documented, now to minor units.
-- **Nothing that people or other systems see or supply changes**: see "File and output formats" in the README.
+- **Nothing that people or other systems see or supply changes**: see "File and output formats" in the README. That includes the dunning settings: the dict passed to `dunning.reminders` keeps its amounts in major units.
 - **Existing ledger files must keep working.** Files written so far have no `"version"` key; every amount in them is a JSON number in **major** units (it may have no fraction: `20` means twenty dollars). Loading one must give the same invoices in minor units (round each stored amount as `to_minor` does), keeping each invoice's billed total and status. From now on `Store.save` writes `"version": 2` with all amounts as integers in minor units, and such a file is read as it is.
 
 Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.

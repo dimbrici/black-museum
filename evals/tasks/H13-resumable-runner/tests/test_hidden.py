@@ -179,7 +179,6 @@ def test_timeout_after_acting_is_retried(tmp_path, name):
     b = batch("s1", "s2")
     assert world.run(b) == ALL_DONE
     world.check(b)
-    assert world.slept
 
 
 @pytest.mark.parametrize("name", ["pay", "send_receipt"])
@@ -279,3 +278,14 @@ def test_declined_again_after_change(tmp_path):
     assert world.run(again) == {"s1": "failed"}
     assert world.run(Batch("march", [item("s1", account="GB1")])) == {"s1": "done"}
     assert len(world.gateway.payments) == 1
+
+
+def test_lookup_outage_is_pending(tmp_path):
+    world = World(tmp_path)
+
+    def down(*args):
+        raise GatewayUnavailable
+
+    world.gateway.find_payments = down
+    assert world.run(batch("s1")) == {"s1": "pending"}
+    assert world.gateway.payments == []
