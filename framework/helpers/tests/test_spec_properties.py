@@ -1,4 +1,4 @@
-"""Property tests for the rules in .planning/spec/SPEC.md.
+"""Property tests for the rules in docs/SPEC.md.
 
 Each test checks one rule of the spec over many cases, and works out the expected
 answer from the rule's sentence in its own simple way.  No test asks the code under
