@@ -117,7 +117,7 @@ function hasAccepted(text: string): boolean {
 }
 
 const approvalNotRecorded = (id: string) =>
-  `The approval was not recorded for ${id}: the code changed after the package was accepted, or is being changed now. Ask the human again once it is accepted.`;
+  `The approval was not recorded for ${id}: the code changed (or is being changed) since the package was accepted. Tell the human what changed, and ask them again about the finished code.`;
 
 export async function runPackage(request: RunRequest, deps: RunDeps): Promise<RunResult> {
   const { cwd, id } = request;

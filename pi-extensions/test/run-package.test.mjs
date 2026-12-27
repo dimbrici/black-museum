@@ -415,7 +415,11 @@ describe("the human's approval", () => {
     w.head = "commit2";
     const asked = await call(APPROVED);
     assert.equal(asked.outcome, "needs_approval");
-    assert.match(asked.text, /changed after/);
+    assert.match(asked.text, /not recorded/);
+    assert.match(asked.text, /changed .*since the package was accepted/i);
+    assert.match(asked.text, /tell (?:the human|them) what changed/i);
+    assert.match(asked.text, /ask (?:the human|them) again about the finished code/i);
+    assert.doesNotMatch(asked.text, /once it is accepted/i);
     assert.deepEqual(approvals(), []);
     assert.equal((await call({ mergeApproval: "yes, that too" })).outcome, "integrated");
     assert.deepEqual(approvals(), ["commit2"]);
@@ -430,8 +434,9 @@ describe("the human's approval", () => {
     const early = await call(APPROVED);
     assert.equal(early.outcome, "started");
     assert.match(early.text, /not recorded/);
-    assert.match(early.text, /changed after/);
-    assert.match(early.text, /ask the human again once it is accepted/i);
+    assert.match(early.text, /changed .*since the package was accepted/i);
+    assert.match(early.text, /tell (?:the human|them) what changed/i);
+    assert.match(early.text, /ask (?:the human|them) again about the finished code/i);
     assert.deepEqual(approvals(), [], "no approval without a commit");
 
     reports("pass");
@@ -447,10 +452,42 @@ describe("the human's approval", () => {
     const during = await call(APPROVED);
     assert.equal(during.outcome, "waiting");
     assert.match(during.text, /not recorded/);
-    assert.match(during.text, /changed after|being changed/);
-    assert.match(during.text, /ask the human again once it is accepted/i);
+    assert.match(during.text, /changed .*since the package was accepted/i);
+    assert.match(during.text, /tell (?:the human|them) what changed/i);
+    assert.match(during.text, /ask (?:the human|them) again about the finished code/i);
+    assert.doesNotMatch(during.text, /once it is accepted/i);
     assert.equal((during.text.match(/not recorded/gi) ?? []).length, 1, "said once, not twice");
     assert.deepEqual(approvals(), []);
+  });
+
+  test("words rejected in a call that then accepts again: the needs_approval reply is true and said once", async () => {
+    w.route = "medium-risk";
+    await call();
+    reports("ready");
+    assert.equal((await call()).outcome, "started");
+    reports("pass");
+    assert.equal((await call()).outcome, "needs_approval");
+
+    w.answers.merge = no(3, "merge_package: main tree is not clean");
+    assert.equal((await call(APPROVED)).outcome, "merge_failed");
+    w.answers.merge = undefined;
+    assert.deepEqual(approvals(), ["commit1"]);
+
+    assert.equal((await call({ message: "use a shorter name" })).outcome, "waiting");
+    w.workers.t1_executor = { agent: "idle", result: { outcome: "ready", reason: null } };
+    Object.assign(w, { head: "commit2", review: null });
+    assert.equal((await call()).outcome, "started");
+    reports("pass");
+
+    const late = await call(APPROVED);
+    assert.equal(late.outcome, "needs_approval");
+    assert.match(late.text, /not recorded/);
+    assert.match(late.text, /changed .*since the package was accepted/i);
+    assert.match(late.text, /tell (?:the human|them) what changed/i);
+    assert.match(late.text, /ask (?:the human|them) again about the finished code/i);
+    assert.doesNotMatch(late.text, /once it is accepted/i);
+    assert.equal((late.text.match(/not recorded/gi) ?? []).length, 1, "said once, not twice");
+    assert.deepEqual(approvals(), ["commit1"]);
   });
 
   test("words before the first acceptance still cover a later fix round", async () => {
