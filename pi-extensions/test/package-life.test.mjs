@@ -17,6 +17,7 @@ describe("a design with one decision missing breaks the rule it is there for", (
   const missing = {
     replacementKeepsRoute: "R8 the route never goes down",
     replacementKeepsFailedTests: "a test that failed a review passes before the merge",
+    replacementKeepsFixCount: "R9 fix cycles stay within the route's limit",
     fixReportHasSection: CAN_END,
     conflictGetsExecutor: CAN_END,
     approvalIsForTheCode: "R1 merged code is approved",

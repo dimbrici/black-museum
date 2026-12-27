@@ -19,7 +19,7 @@ beforeEach(() => {
   const root = mkdtempSync(join(tmpdir(), "run-package-test-"));
   made.push(root);
   mkdirSync(join(root, ".planning", "ledger"), { recursive: true });
-  w = { root, route: "low-risk", head: null, handoff: null, review: null, merged: null, calls: [], started: [], told: [], workers: {}, answers: {} };
+  w = { root, route: "low-risk", head: null, handoff: null, review: null, merged: null, calls: [], started: [], told: [], workers: {}, answers: {}, replaces: [] };
 });
 after(() => {
   for (const dir of made) rmSync(dir, { recursive: true, force: true });
@@ -44,7 +44,7 @@ const helpers = {
         state: headings().filter((h) => /^[A-Z_]+$/.test(h)).at(-1) ?? null,
         authorized: approvals().some((c) => c === null || c === w.head),
         lapsed: approvals().length > 0 && approvals().every((c) => c !== null && c !== w.head),
-        scope: "pkg/T1 -> main", head: w.head, route: w.route, reason: "risk tier X", report: "r/T1.md", review: w.review, missing, merged: w.merged,
+        scope: "pkg/T1 -> main", head: w.head, route: w.route, reason: "risk tier X", report: "r/T1.md", review: w.review, missing, merged: w.merged, replaces: w.replaces,
       }),
     );
   },
@@ -629,6 +629,19 @@ describe("it stops for a decision", () => {
     assert.equal(stopped.outcome, "blocked");
     assert.match(stopped.text, /1 fix cycle/);
     assert.equal(w.started.length, 4);
+  });
+
+  test("when the packages it replaces used up the fix cycles, each counted from its own ledger", async () => {
+    const cycle = (n) => `## Fix cycle ${n}\n\ncommit: old\nfindings: f.md\n\n`;
+    writeFileSync(join(w.root, ".planning", "ledger", "T0.md"), `# T0\n\n${cycle(1)}${cycle(2)}`);
+    writeFileSync(join(w.root, ".planning", "ledger", "S9.md"), `# S9\n\n${cycle(1)}`);
+    w.replaces = ["T0", "S9"];
+    await reviewed("fail", "high-risk");
+    assert.equal((await call()).outcome, "review_failed");
+    const stopped = await call();
+    assert.equal(stopped.outcome, "blocked");
+    assert.match(stopped.text, /3 fix cycle/);
+    assert.deepEqual(agents(), ["t1_executor", "t1_review"]);
   });
 
   test("on a route nobody can tell", async () => {

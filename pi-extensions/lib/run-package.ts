@@ -90,6 +90,8 @@ interface Status {
   report: string;
   /** The package that corrects this one, which closes it. */
   replaced_by?: string | null;
+  /** All packages this one corrects, newest first. */
+  replaces: string[];
 }
 
 interface World {
@@ -171,10 +173,11 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const status: Status = JSON.parse(res.stdout);
     const text = ledger.read();
     const loop = fixLoop(text);
+    const earlierFixCycles = status.replaces.reduce((sum, old) => sum + fixLoop(packageLedger(cwd, old).read()).cycles, 0);
     const workers = readDispatches(cwd, id);
     const seen: World["seen"] = {};
     for (const work of Object.keys(workers) as LaneName[]) seen[work] = await deps.see(workers[work]!);
-    return { status, loop, workers, seen, facts: gather(status, loop, planChecked(text), workers, seen) };
+    return { status, loop, workers, seen, facts: gather(status, loop, earlierFixCycles, planChecked(text), workers, seen) };
   }
 
   /** Do one step. A result ends the call; null means the record moved on, so read it again. */
@@ -479,7 +482,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
   }
 }
 
-function gather(status: Status, loop: FixLoop, checked: boolean, workers: Dispatches, seen: World["seen"]): PackageFacts {
+function gather(status: Status, loop: FixLoop, earlierFixCycles: number, checked: boolean, workers: Dispatches, seen: World["seen"]): PackageFacts {
   const now = { head: status.head, cycle: loop.cycles };
   const lane = (work: LaneName) => laneState(work, workers[work], seen[work], now);
   const handoffReady = status.missing !== "handoff";
@@ -496,6 +499,7 @@ function gather(status: Status, loop: FixLoop, checked: boolean, workers: Dispat
     handoffReady,
     verdict: status.review,
     fixCycles: loop.cycles,
+    earlierFixCycles,
     fixingHead: loop.commit,
     merged: status.merged !== null,
     mergeAuthorized: status.authorized,
