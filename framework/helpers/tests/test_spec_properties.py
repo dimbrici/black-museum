@@ -85,21 +85,14 @@ def _branch_with_a(repo, pkg_id="T1", extra=None):
 # R1, R2, R3: the merge gate
 
 
-_GATE_ROWS = None
-
-
-def _gate_rows():
-    """Run every gate combination once and cache the decisions."""
-    global _GATE_ROWS
-    if _GATE_ROWS is not None:
-        return _GATE_ROWS
+def test_R1_R2_R3_merge_dry_run_over_all_gate_combinations():
+    """R1 approval scope/commit, R2 hand-off at head, R3 review at head on medium/high."""
     approvals = ["none", "in advance", "for this commit", "for another commit",
                  "for another scope", "superseded"]
     handins = ["none", "this commit", "older commit"]
     reviews = ["none", "PASS at this commit", "PASS at an older commit",
                "FAIL at this commit", "FAIL at an older commit"]
     risks = {"low-risk": "LOW", "medium-risk": "MEDIUM", "high-risk": "HIGH"}
-    rows = []
     tmp = tempfile.mkdtemp(prefix="spec-r123-")
     try:
         repo = make_repo(tmp)
@@ -137,32 +130,10 @@ def _gate_rows():
             handoff_ok = handin == "this commit"
             review_ok = route == "low-risk" or review == "PASS at this commit"
             expected = approved and handoff_ok and review_ok
-            rows.append((approval, handin, review, route, allowed, expected))
+            case = f"approval={approval!r}, handin={handin!r}, review={review!r}, route={route!r}"
+            assert allowed == expected, f"{case}: merge allowed={allowed}, rule allows={expected}"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    _GATE_ROWS = rows
-    return rows
-
-
-def test_R1_R2_R3_merge_dry_run_over_all_gate_combinations():
-    """R1 approval scope/commit, R2 hand-off at head, R3 review at head on medium/high."""
-    for approval, handin, review, route, allowed, expected in _gate_rows():
-        case = f"approval={approval!r}, handin={handin!r}, review={review!r}, route={route!r}"
-        assert allowed == expected, f"{case}: merge allowed={allowed}, rule allows={expected}"
-
-
-def test_R2_merge_requires_handoff_recorded_at_the_merged_commit():
-    for approval, handin, review, route, allowed, _ in _gate_rows():
-        if allowed:
-            case = f"approval={approval!r}, handin={handin!r}, review={review!r}, route={route!r}"
-            assert handin == "this commit", f"{case}: merge allowed without handoff at head"
-
-
-def test_R3_merge_requires_review_pass_at_the_merged_commit_on_medium_or_high():
-    for approval, handin, review, route, allowed, _ in _gate_rows():
-        if allowed and route != "low-risk":
-            case = f"approval={approval!r}, handin={handin!r}, review={review!r}, route={route!r}"
-            assert review == "PASS at this commit", f"{case}: merge allowed without PASS at head"
 
 
 # ---------------------------------------------------------------------------
@@ -379,7 +350,7 @@ def test_R7_battery_and_check_report_ready_over_three_commands():
     tmp = tempfile.mkdtemp(prefix="spec-r7-")
     try:
         repo = make_repo(tmp)
-        base, head = _branch_with_a(repo)
+        _, head = _branch_with_a(repo)
         report = os.path.join(tmp, "T1.md")
         write(report, "done\n")
         write(report + ".result.json", json.dumps({"kind": "implementation", "outcome": "ready", "head_sha": head}))
