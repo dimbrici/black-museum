@@ -249,8 +249,7 @@ def header(pkg, role, route, request, readback=False, rules=None):
         ("Spec sections", specs),
     ]
     if rules:
-        intro = ("These rules come from .planning/spec/SPEC.md and hold for this change, "
-                 "whatever it is about.")
+        intro = f"These rules come from {spec_rules.PATH} and hold for this change, whatever it is about."
         blocks.append(("Rules that must keep holding",
                        intro + "\n\n" + "\n\n".join(rule_section(s) for s in rules.values())))
     if pkg.get("tests_may_change"):

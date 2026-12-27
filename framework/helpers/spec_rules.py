@@ -63,7 +63,7 @@ def parse(text):
         if rule_id is None:
             continue
         if rule_id in rules:
-            raise SpecError("%s: rule id %s is used twice" % (PATH, rule_id))
+            raise SpecError(f"{PATH}: rule id {rule_id} is used twice")
         end = len(lines)
         for next_index, next_level, _ in headings[position + 1:]:
             if next_level <= level:
@@ -72,14 +72,14 @@ def parse(text):
         rules[rule_id] = _blank_trailing(lines[index:end])
 
     if not rules:
-        raise SpecError("%s: no rule headings (R<number>: <name>) found" % PATH)
+        raise SpecError(f"{PATH}: no rule headings (## R<number>: <name>) found")
     return rules
 
 
 def load(repo, pkg):
     """Return the rules in force for pkg, or {} when there is no file."""
-    if package_file.owns(pkg.get("owned_paths", []), PATH) and pkg.get("branch"):
-        shown = git(repo, "show", "%s:%s" % (pkg["branch"], PATH))
+    if package_file.owns(pkg["owned_paths"], PATH):
+        shown = git(repo, "show", f"{pkg['branch']}:{PATH}")
         if shown.returncode == 0:
             return parse(shown.stdout)
 

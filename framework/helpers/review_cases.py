@@ -79,46 +79,36 @@ def line_exists(repo, head, at):
     return shown is not None and shown.returncode == 0 and 1 <= int(line) <= len(shown.stdout.splitlines())
 
 
-def _rule_with_quote(rules, quote):
-    if not _text(quote):
+def quote_problem(texts, rules, claim, quote, is_rule):
+    wanted = flat(quote) if _text(quote) else None
+    if is_rule:
+        if wanted and wanted in flat(rules[claim]):
+            return None
+        return f"quote {quote!r} is not in rule {claim}; copy the sentence exactly"
+    if wanted and any(wanted in text for text in texts):
         return None
-    wanted = flat(quote)
-    for rule_id, section in rules.items():
-        if wanted in flat(section):
-            return rule_id
-    return None
+    problem = f"quote {quote!r} is not in the request, the contract or a cited spec section; copy the sentence exactly"
+    rule = next((id_ for id_, section in rules.items() if wanted and wanted in flat(section)), None)
+    return f"{problem}; it is in rule {rule}, so use {rule} as the claim" if rule else problem
 
 
-def case_problem(repo, pkg, head, texts, case, rules=None):
+def case_problem(repo, pkg, head, texts, rules, case):
     """What is wrong with the case as written, or None."""
-    rules = rules or {}
     if not isinstance(case, dict):
         return "must be an object with claim, quote and run"
-    ids = [row["id"] for row in pkg["contract"]]
-    claim = case.get("claim")
-    quote = case.get("quote")
-    if claim in ids:
-        if not _text(quote) or not any(flat(quote) in text for text in texts):
-            message = f"quote {quote!r} is not in the request, the contract or a cited spec section; copy the sentence exactly"
-            rule_id = _rule_with_quote(rules, quote)
-            if rule_id:
-                message += f"; it is in rule {rule_id}, so use {rule_id} as the claim"
-            return message
-        if _text(case.get("run")) == _text(case.get("not_tested")):
-            return "give either run or not_tested with the reason"
-        if case.get("not_tested") and not line_exists(repo, head, case.get("at")):
-            return f"not_tested needs at: the path:line you read instead, on the branch; got {case.get('at')!r}"
-        return None
-    if claim in rules:
-        if not _text(quote) or flat(quote) not in flat(rules[claim]):
-            return f"quote {quote!r} is not in rule {claim}'s section; copy the sentence exactly"
-        if _text(case.get("run")) == _text(case.get("not_tested")):
-            return "give either run or not_tested with the reason"
-        if not line_exists(repo, head, case.get("at")):
-            return f"a broken rule needs the path:line that breaks it, on the branch; got {case.get('at')!r}"
-        return None
-    choices = ids + [rule_id for rule_id in rules if rule_id not in ids]
-    return f"claim {claim!r} is not one of {', '.join(choices)}"
+    ids, claim = [row["id"] for row in pkg["contract"]], case.get("claim")
+    is_rule = claim not in ids and claim in rules
+    if claim not in ids and not is_rule:
+        return f"claim {claim!r} is not one of {', '.join([*ids, *rules])}"
+    problem = quote_problem(texts, rules, claim, case.get("quote"), is_rule)
+    if problem:
+        return problem
+    if _text(case.get("run")) == _text(case.get("not_tested")):
+        return "give either run or not_tested with the reason"
+    if (is_rule or case.get("not_tested")) and not line_exists(repo, head, case.get("at")):
+        needs = "a broken rule needs at: the path:line that breaks it" if is_rule else "not_tested needs at: the path:line you read instead"
+        return f"{needs}, on the branch; got {case.get('at')!r}"
+    return None
 
 
 def last_lines(*streams):
@@ -143,27 +133,22 @@ def run_cases(repo, head, folder, cases):
         shutil.rmtree(tree, ignore_errors=True)
 
 
-def _still_held(case, pkg, texts, rules):
-    """Whether the words this failed case quotes are still held for pkg."""
-    claim = case.get("claim")
-    contract_ids = [row["id"] for row in pkg["contract"]]
-    quote = case.get("quote") or ""
-    if claim not in contract_ids and claim in rules:
-        return bool(flat(quote)) and flat(quote) in flat(rules[claim])
-    return any(flat(quote) in text for text in texts)
-
-
 def earlier_failures(repo, pkg):
     """The cases that failed a review of this package, or before its first one those of the package it replaces."""
-    rules = spec_rules.load(repo, pkg)
-    texts = quotable(repo, pkg)
     review = checks_record.load(repo, pkg["id"]).get("review")
     if review:
-        return [case for case in review.get("failed") or [] if _still_held(case, pkg, texts, rules)]
+        return review.get("failed") or []
     if not pkg.get("replaces"):
         return []
+    texts = quotable(repo, pkg) + [flat(section) for section in spec_rules.load(repo, pkg).values()]
     old = package_file.load(package_file.find(repo, pkg["replaces"]))
-    return [case for case in earlier_failures(repo, old) if _still_held(case, pkg, texts, rules)]
+    return [case for case in earlier_failures(repo, old) if any(flat(case["quote"]) in text for text in texts)]
+
+
+def called(what, case, *more):
+    """How the output names a case: `case 2 (R3, at src/a.py:4)`."""
+    at = [f"at {case['at']}"] if _text(case.get("at")) else []
+    return f"{what} ({', '.join([case['claim'], *more, *at])})"
 
 
 def judge(repo, pkg, review, result):
@@ -177,7 +162,7 @@ def judge(repo, pkg, review, result):
         rules = spec_rules.load(repo, pkg)
     except (build_brief.Refuse, spec_rules.SpecError) as exc:
         return [str(exc)], []
-    found = [(n, case_problem(repo, pkg, head, texts, case, rules)) for n, case in enumerate(cases, 1)]
+    found = [(n, case_problem(repo, pkg, head, texts, rules, case)) for n, case in enumerate(cases, 1)]
     problems = [f"case {n}: {why}" for n, why in found if why]
     if problems:
         return problems, []
@@ -186,23 +171,10 @@ def judge(repo, pkg, review, result):
         problems = [f"{row['id']} has no case" for row in pkg["contract"] if row["id"] not in covered]
 
     folder = review + CASES_SUFFIX
-
-    def case_name(n, case):
-        label = f"case {n} ({case['claim']}"
-        if _text(case.get("at")):
-            label += f", at {case['at']}"
-        return label + ")"
-
-    def earlier_name(case):
-        label = f"a case of an earlier review ({case['claim']}, \"{case['quote']}\""
-        if _text(case.get("at")):
-            label += f", at {case['at']}"
-        return label + ")"
-
-    names = {id(case): case_name(n, case) for n, case in enumerate(cases, 1)}
+    names = {id(case): called(f"case {n}", case) for n, case in enumerate(cases, 1)}
     rows = run_cases(repo, head, folder, [case for case in cases if case.get("run")])
     for case in earlier_failures(repo, pkg):
-        names[id(case)] = earlier_name(case)
+        names[id(case)] = called("a case of an earlier review", case, f'"{case["quote"]}"')
         rows += run_cases(repo, head, case["folder"], [case])
 
     failing = []

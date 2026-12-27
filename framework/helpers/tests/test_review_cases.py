@@ -306,17 +306,19 @@ def test_a_replacement_drops_a_rule_case_when_the_rule_no_longer_holds_the_words
     assert check(repo, "pass", ADD_WORKS, review="T2-rev.md", pkg_id="T2").returncode == 0
 
 
-def test_a_later_review_drops_a_rule_case_when_the_rule_no_longer_holds_the_words(repo):
+def test_a_package_cannot_drop_a_failed_rule_case_by_changing_the_rule_itself(repo):
     write_spec(repo)
+    text = BASE_PKG.format(id="T1", report="r.md").replace("risk: LOW", "risk: MEDIUM")
+    write_package(repo, "T1", text=text.replace("[src/a.py", "[.planning/spec/SPEC.md, src/a.py"))
     assert record(repo, "fail", RULE_FAIL).returncode == 0
-    write_spec(
-        repo,
-        "## R1: The output stays clean\n"
-        "The output is quiet now.\n",
-    )
+    git(repo, "checkout", "-q", "pkg/T1")
+    write_spec(repo, "## R1: The output stays clean\nThe output is quiet now.\n")
+    git(repo, "add", ".planning/spec/SPEC.md")
+    git(repo, "commit", "-qm", "change the rule")
+    git(repo, "checkout", "-q", "main")
     write(os.path.join(repo, "rev2.md"), "fine\n")
     cases(repo, "rev2.md")
-    assert check(repo, "pass", ADD_WORKS, review="rev2.md").returncode == 0
+    refused(check(repo, "pass", ADD_WORKS, review="rev2.md"), "earlier review", "R1")
 
 
 def test_a_pass_needs_no_case_for_any_rule(repo):
