@@ -215,7 +215,7 @@ test('install: produced markdown in all seven protected paths survives in the ho
       if (!fs.existsSync(abs)) continue;
       before.set(abs, fs.readFileSync(abs, 'utf8'));
     }
-    assert.equal(before.size, 1 + 6 + 6);
+    assert.equal(before.size, 1 + 7 + 7);
 
     const run = runCli(installRun, env);
     assert.equal(run.code, 0, run.stdout);
