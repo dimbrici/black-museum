@@ -15,7 +15,7 @@ The reviewer's test files are in the folder `<review-file>.cases`. The commands 
 of an export of the branch head, with that folder copied in as `review_cases`; exit 0 means the
 sentence holds. So a case sees committed work only, and leaves nothing behind.
 
-  every case   names a contract row, or a rule id in .planning/spec/SPEC.md. A contract row case
+  every case   names a contract row, or a rule id in docs/SPEC.md. A contract row case
                quotes the human's request, the package's objective or contract, or a cited spec
                section word for word (line breaks aside). A rule id case quotes that rule's
                section, and its at names the path:line on the branch that breaks the rule

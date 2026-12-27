@@ -1,4 +1,4 @@
-"""Rules from .planning/spec/SPEC.md.
+"""Rules from docs/SPEC.md.
 
 PATH is the spec file.  parse(text) reads every rule heading, written
 ``R<number>: <name>`` at any Markdown heading level, and maps the rule id
@@ -14,7 +14,7 @@ import re
 import package_file
 from change_checks import git
 
-PATH = ".planning/spec/SPEC.md"
+PATH = "docs/SPEC.md"
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _RULE_RE = re.compile(r"^(R\d+):\s+\S")

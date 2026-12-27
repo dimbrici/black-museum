@@ -19,7 +19,6 @@ import {
 
 const PROTECTED = [
   '.planning/ledger/LEDGER.md',
-  '.planning/spec/SPEC.md',
   '.planning/specs/SPEC.md',
   '.planning/decisions/DECISION.md',
   '.planning/docs/DOC.md',

@@ -212,7 +212,7 @@ RULE_FAIL = {
 
 
 def write_spec(repo, text=RULE_SPEC):
-    write(os.path.join(repo, ".planning", "spec", "SPEC.md"), text)
+    write(os.path.join(repo, "docs", "SPEC.md"), text)
 
 
 def test_a_rule_case_passes_with_run_or_not_tested_and_names_a_line(repo):
@@ -309,11 +309,11 @@ def test_a_replacement_drops_a_rule_case_when_the_rule_no_longer_holds_the_words
 def test_a_package_cannot_drop_a_failed_rule_case_by_changing_the_rule_itself(repo):
     write_spec(repo)
     text = BASE_PKG.format(id="T1", report="r.md").replace("risk: LOW", "risk: MEDIUM")
-    write_package(repo, "T1", text=text.replace("[src/a.py", "[.planning/spec/SPEC.md, src/a.py"))
+    write_package(repo, "T1", text=text.replace("[src/a.py", "[docs/SPEC.md, src/a.py"))
     assert record(repo, "fail", RULE_FAIL).returncode == 0
     git(repo, "checkout", "-q", "pkg/T1")
     write_spec(repo, "## R1: The output stays clean\nThe output is quiet now.\n")
-    git(repo, "add", ".planning/spec/SPEC.md")
+    git(repo, "add", "docs/SPEC.md")
     git(repo, "commit", "-qm", "change the rule")
     git(repo, "checkout", "-q", "main")
     write(os.path.join(repo, "rev2.md"), "fine\n")

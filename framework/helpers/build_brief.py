@@ -28,7 +28,7 @@ A package with a `refactor` block adds a Refactor block to the header (metric, d
 measure and golden commands), implementation-refactor.md after implementation.md, and
 review-refactor.md after the review fragments (not for --readback).
 
-When .planning/spec/SPEC.md has rules (spec_rules.py), the header has a Rules that
+When docs/SPEC.md has rules (spec_rules.py), the header has a Rules that
 must keep holding block right after Spec sections, in every kind of brief.
 
 Prints {"brief", "bytes", "skills", "route"} as JSON; the skills are the SKILL.md files to

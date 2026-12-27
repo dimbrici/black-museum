@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Drift check, code-only layer: do the files and symbols the specs cite still exist?
 
-    check_spec_refs.py <repo> [--specs DIR] [--out PATH]
+    check_spec_refs.py <repo> [--specs PATH] [--out PATH]
 
-Scans every *.md under DIR (with no --specs, both .planning/specs and
-.planning/spec, relative to the repo), skipping fenced code blocks. References
+Scans PATH, a file or every *.md under a folder (with no --specs, .planning/specs and
+docs/SPEC.md, relative to the repo), skipping fenced code blocks. References
 are inline code spans and Markdown link
 targets. A path (no whitespace, a "/" or a file extension, optional :N, :N-M,
 #LN or #LN-LM suffix) must exist next to the spec, from the repo root, or as the end
@@ -133,6 +133,8 @@ def is_git_repo(repo):
 
 
 def spec_files(root):
+    if os.path.isfile(root):
+        return [root]
     found = []
     for base, _dirs, names in os.walk(root):
         found += [os.path.join(base, n) for n in names if n.endswith(".md")]
@@ -149,16 +151,10 @@ def main(argv):
     if not os.path.isdir(repo):
         sys.stderr.write(f"check_spec_refs: no such repo: {args.repo}\n")
         return 2
-    if args.specs:
-        roots = [args.specs]
-    else:
-        roots = [".planning/specs", ".planning/spec"]
-    existing = [root for root in roots if os.path.isdir(os.path.join(repo, root))]
+    roots = [args.specs] if args.specs else [".planning/specs", "docs/SPEC.md"]
+    existing = [root for root in roots if os.path.exists(os.path.join(repo, root))]
     if not existing:
-        if args.specs:
-            print(f"check_spec_refs: no specs in {args.specs}")
-        else:
-            print("check_spec_refs: no specs in .planning/specs or .planning/spec")
+        print(f"check_spec_refs: no specs in {' or '.join(roots)}")
         return 0
     git_ok = is_git_repo(repo)
     if not git_ok:
