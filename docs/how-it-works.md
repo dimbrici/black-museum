@@ -182,6 +182,7 @@ These mechanisms are in [command handling](../pi-extensions/run-command.ts) and 
 
 Consumer `.planning/specs/` holds living specifications; consumer `.planning/decisions/` holds append-only decisions and separately typed process records.
 The Architect alone writes both; supersession adds a linked decision entry and rewrites the affected specification section.
+Consumer `.planning/spec/SPEC.md` holds the few rules that every change must respect, each with an id. Code puts them in the briefs, and the reviewer checks them in the diff and in the unchanged code it calls. This repository's own rules are in [SPEC.md](../.planning/spec/SPEC.md).
 Consumer `.planning/ledger/` records package and decision-item state under the Orchestrator's ownership; it never amends specifications or decisions.
 Briefs define assignments, while reports collect evidence outside the decision log and consumer planning directory.
 The default runtime-state root is `/tmp/orch/<repo>/`, with relay scripts, inbox, command runs, and adjacent reports.

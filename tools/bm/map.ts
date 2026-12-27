@@ -106,6 +106,7 @@ export const EXCLUDED_SOURCES: ExcludedSource[] = [
 // apply.ts asserts this at runtime instead of trusting the layout.
 export const PROTECTED_PATHS: string[] = [
   '.planning/ledger',
+  '.planning/spec',
   '.planning/specs',
   '.planning/decisions',
   '.planning/docs',

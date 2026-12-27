@@ -35,10 +35,11 @@ The relay library expects the installed `.planning/orch/` layout; edit files in 
 
 ## Consumer-owned records (protected)
 
-`bm` guards six consumer-owned directories and refuses any write that resolves inside them:
+`bm` guards seven consumer-owned directories and refuses any write that resolves inside them:
 
 - `.planning/ledger/` — Orchestrator sole writer (task and decision-item state).
 - `.planning/specs/` — Architect sole writer (living specifications).
+- `.planning/spec/` — `SPEC.md`, the rules every change must respect; changed by the package that alters a rule.
 - `.planning/decisions/` — Architect sole writer (append-only decision log and process records).
 - `.planning/docs/` — Existing consumer documentation.
 - `.planning/workflow/` — Existing legacy workflow files.

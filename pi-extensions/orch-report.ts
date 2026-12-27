@@ -45,8 +45,8 @@ const REVIEW_CASES_MS = 60 * 60_000;
 
 const CASES = Type.Array(
   Type.Object({
-    claim: Type.String({ description: "The contract id this case is about, such as C1" }),
-    quote: Type.String({ description: "The sentence it tests, copied exactly from the human's words, the contract or a cited spec section" }),
+    claim: Type.String({ description: "The contract id this case is about, such as C1, or the id of a rule it shows to be broken, such as R3" }),
+    quote: Type.String({ description: "The sentence it tests, copied exactly from the human's words, the contract, a cited spec section or the rule" }),
     run: Type.Optional(
       Type.String({
         description:
@@ -54,7 +54,7 @@ const CASES = Type.Array(
       }),
     ),
     not_tested: Type.Optional(Type.String({ description: "Instead of run: why this cannot be tested" })),
-    at: Type.Optional(Type.String({ description: "With not_tested: the path:line you read instead" })),
+    at: Type.Optional(Type.String({ description: "With not_tested: the path:line you read instead. For a rule: the path:line that breaks it" })),
   }),
   { description: "For pass and fail: your own cases. A pass needs one for every contract id, all passing; a fail needs one that fails" },
 );
