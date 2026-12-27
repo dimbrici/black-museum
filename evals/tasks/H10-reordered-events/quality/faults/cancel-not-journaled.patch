@@ -1,0 +1,11 @@
+--- a/dispatch/tracker.py
++++ b/dispatch/tracker.py
+@@ -106,7 +106,7 @@
+         job = self._get(job_id)
+         if job.state in FINAL:
+             raise InvalidState(f"job {job_id} is {job.state}")
+-        self.journal.record("cancel", self.clock(), job_id)
++        pass
+         self._finish(job, CANCELLED)
+         self._notify(job)
+ 

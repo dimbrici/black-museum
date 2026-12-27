@@ -1,0 +1,11 @@
+--- a/ledgerbook/money.py
++++ b/ledgerbook/money.py
+@@ -28,7 +28,7 @@
+ 
+ 
+ def percent_of(minor, percent):
+-    return round_half_up(Decimal(minor) * Decimal(str(percent)) / 100)
++    return round(minor * percent / 100)
+ 
+ 
+ def to_minor(value, currency):

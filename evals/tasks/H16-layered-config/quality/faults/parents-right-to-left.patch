@@ -1,0 +1,10 @@
+--- a/layercfg/profiles.py
++++ b/layercfg/profiles.py
+@@ -51,6 +51,6 @@
+         if name not in self.bodies:
+             via = f" (extended by {trail[-1]!r})" if trail else ""
+             raise ProfileError(f"undefined profile {name!r}{via}")
+-        for parent in self.parents.get(name, []):
++        for parent in reversed(self.parents.get(name, [])):
+             self._visit(parent, trail + [name], order)
+         order.append(name)

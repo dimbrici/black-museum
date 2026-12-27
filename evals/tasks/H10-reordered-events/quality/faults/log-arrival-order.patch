@@ -1,0 +1,11 @@
+--- a/dispatch/tracker.py
++++ b/dispatch/tracker.py
+@@ -124,7 +124,7 @@
+         if event.type == LOG:
+             lines = self._lines.setdefault(job.id, {})
+             lines[event.attempt, event.seq] = event.data["line"]
+-            job.log = [lines[k] for k in sorted(lines)]
++            job.log = list(lines.values())
+         if job.state == RUNNING and event.attempt == job.attempt:
+             self._apply(job, event)
+         return True

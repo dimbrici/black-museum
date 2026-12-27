@@ -1,0 +1,11 @@
+--- a/minibuild/builder.py
++++ b/minibuild/builder.py
+@@ -126,8 +126,6 @@
+                     self.fs.delete(target.output)
+                 raise
+             # Own the file before writing it, so that it cannot be orphaned.
+-            state.records[target.output] = {"signature": None}
+-            state.save()
+             self.fs.write(target.output, text)
+             state.records[target.output] = {
+                 "signature": signature,

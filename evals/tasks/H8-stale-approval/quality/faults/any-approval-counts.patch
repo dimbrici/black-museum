@@ -1,0 +1,13 @@
+--- a/reviews/service.py
++++ b/reviews/service.py
+@@ -126,7 +126,9 @@
+ 
+     def status(self, cr_id):
+         cr = self.store.get(cr_id)
+-        latest = {r.user: r for r in cr.reviews}
++        latest = {}
++        for r in cr.reviews:
++            latest.setdefault(r.user, r)
+         current = digest(cr.files)
+         excluded = cr.contributors | {cr.author}
+         approvals = sorted(u for u, r in latest.items()

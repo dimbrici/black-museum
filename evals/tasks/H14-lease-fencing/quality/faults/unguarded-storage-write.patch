@@ -1,0 +1,11 @@
+--- a/leases/storage.py
++++ b/leases/storage.py
+@@ -68,7 +68,7 @@
+     def _commit(self, lease, ops):
+         """Apply `ops` only if `lease` is good at the moment they land."""
+         self.leases.require(lease)
+-        self.disk.commit(ops, guard=lambda: self.leases.require(lease))
++        self.disk.commit(ops)
+ 
+     def put(self, lease, name, value):
+         """Store `value` under `name`."""

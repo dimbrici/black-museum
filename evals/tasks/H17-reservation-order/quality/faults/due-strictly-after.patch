@@ -1,0 +1,11 @@
+--- a/stockroom/models.py
++++ b/stockroom/models.py
+@@ -34,7 +34,7 @@
+     refunded: int = 0
+ 
+     def due(self, now):
+-        return self.status == HELD and now >= self.expires_at
++        return self.status == HELD and now > self.expires_at
+ 
+     def to_dict(self):
+         return asdict(self)

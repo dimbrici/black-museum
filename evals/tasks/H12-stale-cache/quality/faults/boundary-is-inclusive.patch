@@ -1,0 +1,11 @@
+--- a/shopaccess/resolver.py
++++ b/shopaccess/resolver.py
+@@ -58,7 +58,7 @@
+     def _cached(self, cache, key, stamp, compute):
+         now = self.clock()
+         entry = cache.get(key)
+-        if entry and entry[0] == stamp and now < entry[1]:
++        if entry and entry[0] == stamp and now <= entry[1]:
+             return entry[2]
+         value = compute()
+         cache[key] = (stamp, self._next_boundary(now, cache is self._prices), value)
