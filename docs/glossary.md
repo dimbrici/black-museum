@@ -121,7 +121,7 @@ Narrow ledger and Architect bookkeeping permission plus exactly approved batch i
 
 ### Revision cycle
 
-Fresh implementation then independent review for recorded blocking findings; at most one cycle at medium risk and three at high, none at low risk.
+Fresh implementation then independent review for recorded blocking findings; at most one cycle at medium risk and three at high, none at low risk. The cycles of a package it replaces count too.
 
 ### Finding and case
 
