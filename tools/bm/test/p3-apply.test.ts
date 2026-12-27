@@ -188,7 +188,7 @@ test('install: a path the payload does not explain stops the run with exit 5 and
   }
 });
 
-test('install: produced markdown in all seven protected paths survives in the home and in the project', () => {
+test('install: produced markdown in all six protected paths survives in the home and in the project', () => {
   const root = tempDir('apply-protected');
   try {
     const fx = makeRemote(path.join(root, 'src'));
@@ -215,7 +215,7 @@ test('install: produced markdown in all seven protected paths survives in the ho
       if (!fs.existsSync(abs)) continue;
       before.set(abs, fs.readFileSync(abs, 'utf8'));
     }
-    assert.equal(before.size, 1 + 7 + 7);
+    assert.equal(before.size, 1 + 6 + 6);
 
     const run = runCli(installRun, env);
     assert.equal(run.code, 0, run.stdout);

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Hand in the work the Orchestrator did itself, the way a worker hands in its own; and bring the
-base into any package's worktree.
+"""Hand in the work that the caller did itself (the Orchestrator, or a client agent through
+`bm next`), the way a worker hands in its own; and bring the base into any package's worktree.
 
     own_work.py <repo> <ID> <shown>     commit, write the report and its result file
     own_work.py <repo> <ID> --take-base bring the base into the worktree, conflicts included
 
 <shown> is a JSON object that says how each claim was shown: one non-empty entry per contract id,
-and one per spec reference, named as in the package. A key "doubt" may hold an open doubt. A
-missing or unknown entry is refused before anything is committed. The rest of the report is
-facts read from Git.
+and one per spec reference, named as in the package. A key "doubt" may hold an open doubt, and
+after a failed review "fixed" says what was done about each finding. A missing or
+unknown entry is refused before anything is committed. The rest of the report is facts read from Git.
 
 The work becomes ONE commit on the package branch: when the checks send it back and it is handed
 in again, the commit is made anew from the base. So nothing that a check refused, such as a
@@ -34,6 +34,7 @@ from change_checks import git
 USAGE = "usage: own_work.py <repo> <ID> <shown json> | own_work.py <repo> <ID> --take-base"
 MARKER = re.compile(r"^(<{7}|>{7}) ", re.MULTILINE)
 DOUBT = "doubt"
+FIXED = "fixed"
 
 
 class Refuse(Exception):
@@ -67,6 +68,13 @@ def _refuse_markers(tree):
         raise Refuse("a conflict marker is left in " + ", ".join(left))
 
 
+def commit_message(pkg):
+    """In the Conventional Commits form, which a hook of the repository may ask for."""
+    fixes = any(row.get("regression_test") for row in pkg["contract"])
+    kind = "refactor" if "refactor" in pkg else "fix" if fixes else "feat"
+    return f"{kind}({pkg['id']}): {' '.join(pkg['objective'].split())}"
+
+
 def commit(repo, pkg, squash=True):
     """Commit what the worktree holds, by default as the package's one commit. Returns the branch head."""
     tree = folder(repo, pkg)
@@ -82,7 +90,7 @@ def commit(repo, pkg, squash=True):
             # Back to where the branch left the base, or last took it in; the files stay as they are.
             must(tree, "reset", "-q", "--soft", must(tree, "merge-base", pkg["base"], "HEAD"))
         if git(tree, "diff", "--cached", "--quiet").returncode != 0:
-            must(tree, "commit", "-q", "-m", f"{pkg['id']}: {' '.join(pkg['objective'].split())}")
+            must(tree, "commit", "-q", "-m", commit_message(pkg))
     return must(tree, "rev-parse", "HEAD")
 
 
@@ -95,7 +103,7 @@ def check_shown(pkg, shown):
         raise Refuse("shown must say, for each claim, how it was shown")
     want = wanted(pkg)
     missing = [k for k in want if not isinstance(shown.get(k), str) or not shown[k].strip()]
-    unknown = sorted(set(shown) - set(want) - {DOUBT})
+    unknown = sorted(set(shown) - set(want) - {DOUBT, FIXED})
     problems = []
     if missing:
         problems.append("shown does not say how these were shown: " + ", ".join(missing))
@@ -108,10 +116,12 @@ def check_shown(pkg, shown):
 def report_text(pkg, shown, head, files):
     claims = {row["id"]: row["claim"] for row in pkg["contract"]}
     lines = [f"# {pkg['id']}: {' '.join(pkg['objective'].split())}", "",
-             f"Done by the Orchestrator itself, commit {head} on {pkg['branch']}.", "", "## Claims", ""]
+             f"Done without a worker, commit {head} on {pkg['branch']}.", "", "## Claims", ""]
     lines += [f"- {cid} ({' '.join(claim.split())}): {shown[cid].strip()}" for cid, claim in claims.items()]
     lines += ["", "## Spec coverage", ""]
     lines += [f"- {ref}: {shown[ref].strip()}" for ref in pkg.get("specs") or []] or [f"None: {pkg['specs_none']}"]
+    if (shown.get(FIXED) or "").strip():
+        lines += ["", "## Addressed findings", "", shown[FIXED].strip()]
     lines += ["", "## Changed files", "", *(f"- {f}" for f in files), "", "## Open doubt", ""]
     lines.append((shown.get(DOUBT) or "").strip() or "None.")
     return "\n".join(lines) + "\n"

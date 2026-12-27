@@ -96,10 +96,10 @@ test('destinations: every root, file and seed resolves under the home framework 
   assert.equal(projectExtensionRoot(PROJECT), path.join(path.resolve(PROJECT), '.pi/extensions'));
 });
 
-test('guard: the seven protected record paths are guarded in both the home and the project', () => {
-  assert.equal(PROTECTED_PATHS.length, 7);
+test('guard: the six protected record paths are guarded in both the home and the project', () => {
+  assert.equal(PROTECTED_PATHS.length, 6);
   const roots = protectedRoots(HOME, PROJECT);
-  assert.equal(roots.length, 14);
+  assert.equal(roots.length, 12);
   const frameworkHome = frameworkHomeOf(HOME);
   assert.ok(roots.includes(path.join(frameworkHome, '.planning/ledger')));
   assert.ok(roots.includes(path.join(path.resolve(PROJECT), '.planning/ledger')));

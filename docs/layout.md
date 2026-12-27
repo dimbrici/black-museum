@@ -9,6 +9,8 @@ This reference maps editable files in this repository to where `bm` installs the
 1. **Machine setup (`bm update`) — offline, once per machine.** Run by npm when the CLI is installed. Installs the framework payload from the package into `~/.pi/agent/orch/framework/.planning/orch/` and `pi-extensions/**` into `~/.pi/agent/extensions/**`, then installs the [optional pi packages](installation.md#optional-pi-packages) with `pi install` and merges the provider overrides into `~/.pi/agent/models.json`.
 2. **Repo mode (`bm init`, `bm check`) — offline, once per repository.** Points one consumer repository at the machine setup: `<project>/.planning/orch/` holds links into `~/.pi/agent/orch/framework/.planning/orch/`, plus `<project>/.planning/orch/roles/models.yaml` and `checks.yaml`, each seeded once, and a managed block in `<project>/.gitignore`. Repo mode never touches `~/.pi/agent/extensions/` or `<project>/.pi/`; if the machine setup is missing, `bm init` runs the update first.
 
+`bm open`, `bm next` and `bm verdict` install nothing. They take one package from the request to the merge, for an agent that works without the Orchestrator: they run the engine of `orch_open` and `orch_run` (`pi-extensions/lib/package-commands.ts`, bundled into the CLI) with the helpers that `bm init` linked, and keep the same record in `<project>/.planning/ledger/`. [`client.md`](../framework/roles/client.md) says how to use them.
+
 ## Source-to-installed placement map
 
 Paths under `.planning/orch/` below are relative to `~/.pi/agent/orch/framework/` (machine setup); in a repository the same paths are links to them, except `roles/models.yaml` and `roles/checks.yaml`, which are the repository's own.
@@ -35,14 +37,15 @@ The relay library expects the installed `.planning/orch/` layout; edit files in 
 
 ## Consumer-owned records (protected)
 
-`bm` guards seven consumer-owned directories and refuses any write that resolves inside them:
+`bm` guards six consumer-owned directories and refuses any write that resolves inside them:
 
 - `.planning/ledger/` — Orchestrator sole writer (task and decision-item state).
 - `.planning/specs/` — Architect sole writer (living specifications).
-- `.planning/spec/` — `SPEC.md`, the rules every change must respect; changed by the package that alters a rule.
 - `.planning/decisions/` — Architect sole writer (append-only decision log and process records).
 - `.planning/docs/` — Existing consumer documentation.
 - `.planning/workflow/` — Existing legacy workflow files.
 - `.planning/orch/handoffs/` — Consumer handoff notes.
+
+`docs/SPEC.md`, the rules every change must respect, belongs to the project too. `bm` never writes in `docs/`; the package that alters a rule changes the file.
 
 Any layout or ownership change must update [`tools/bm/map.ts`](../tools/bm/map.ts), [`package.json`](../package.json), and this file together.

@@ -11,10 +11,13 @@ Files that make up this extension:
 graph TD
   E["orch-dispatch.ts<br/><i>the seven tools + the guards</i>"]
   E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
-  E --> OP["lib/open-package.ts<br/><i>orch_open: judgments -> open package</i>"]
+  E --> PC["lib/package-commands.ts<br/><i>orch_open and orch_run, and bm open and bm next</i>"]
+  PC --> OP["lib/open-package.ts<br/><i>judgments -> open package</i>"]
+  PC --> RP["lib/run-package.ts<br/><i>carries out the open step</i>"]
   OP --> LA
-  E --> RQ["lib/request.ts<br/><i>saves what the human typed</i>"]
-  E --> RP["lib/run-package.ts<br/><i>orch_run: carries out the open step</i>"]
+  OP --> RQ["lib/request.ts<br/><i>saves what the human typed</i>"]
+  OP --> CA["lib/caller.ts<br/><i>which commands the answers name</i>"]
+  RP --> CA
   RP --> NS["lib/next-step.ts<br/>record -> the one open step"]
   RP --> LA["lib/lanes.ts<br/>worker names + what became of them"]
   E --> OR["lib/orch-report.mjs<br/>result path + reader"]
@@ -565,7 +568,7 @@ The rules stay in the helpers installed in `.planning/orch/roles/`:
 ## Tool 7 — `orch_check_spec_refs`
 
 `orch_check_spec_refs` takes no package id. It runs `check_spec_refs.py` over `.planning/specs` and
-`.planning/spec`, lists every cited file path and symbol that no longer exists, then writes the same result as a
+`docs/SPEC.md`, lists every cited file path and symbol that no longer exists, then writes the same result as a
 Markdown file. It is the first, code-only layer of the drift check; run it when a batch of packages
 reaches `INTEGRATED` or when the human asks, before dispatching the researcher with `check-drift`.
 

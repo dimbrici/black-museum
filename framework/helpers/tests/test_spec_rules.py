@@ -84,7 +84,7 @@ def test_parse_refuses_missing_rule_and_names_the_path():
     with pytest.raises(spec_rules.SpecError) as exc:
         spec_rules.parse("# Notes\n\nNo rules here.\n")
     message = str(exc.value)
-    assert ".planning/spec/SPEC.md" in message
+    assert "docs/SPEC.md" in message
     assert "no rule" in message.lower()
 
 
@@ -92,7 +92,7 @@ def test_parse_refuses_a_double_id_and_names_the_id():
     with pytest.raises(spec_rules.SpecError) as exc:
         spec_rules.parse("## R2: One\nbody\n## R2: Two\nother\n")
     message = str(exc.value)
-    assert ".planning/spec/SPEC.md" in message
+    assert "docs/SPEC.md" in message
     assert "R2" in message
     assert "twice" in message.lower()
 
@@ -187,7 +187,7 @@ def test_load_returns_empty_when_there_is_no_file(tmp_path):
 def test_load_reads_the_working_tree_file(tmp_path):
     repo = make_repo(str(tmp_path))
     write(
-        os.path.join(repo, ".planning", "spec", "SPEC.md"),
+        os.path.join(repo, "docs", "SPEC.md"),
         _spec_text("R1", "Working tree body."),
     )
     pkg = {"branch": "pkg/T1", "owned_paths": ["src/a.py"]}
@@ -199,17 +199,17 @@ def test_load_reads_the_branch_version_when_the_package_owns_the_spec(tmp_path):
     repo = make_repo(str(tmp_path))
     git(repo, "checkout", "-q", "-b", "pkg/T1")
     write(
-        os.path.join(repo, ".planning", "spec", "SPEC.md"),
+        os.path.join(repo, "docs", "SPEC.md"),
         _spec_text("R2", "Branch body."),
     )
-    git(repo, "add", ".planning/spec/SPEC.md")
+    git(repo, "add", "docs/SPEC.md")
     git(repo, "commit", "-q", "-m", "rules")
     git(repo, "checkout", "-q", "main")
     write(
-        os.path.join(repo, ".planning", "spec", "SPEC.md"),
+        os.path.join(repo, "docs", "SPEC.md"),
         _spec_text("R1", "Main working tree body."),
     )
-    owning = {"branch": "pkg/T1", "owned_paths": [".planning/spec/SPEC.md"]}
+    owning = {"branch": "pkg/T1", "owned_paths": ["docs/SPEC.md"]}
     rules = spec_rules.load(repo, owning)
     assert list(rules) == ["R2"]
     assert rules["R2"] == "## R2: A rule\nBranch body."
@@ -227,9 +227,9 @@ def test_load_falls_back_to_the_working_tree_when_the_owning_branch_lacks_the_fi
     commit_all(repo)
     git(repo, "checkout", "-q", "main")
     write(
-        os.path.join(repo, ".planning", "spec", "SPEC.md"),
+        os.path.join(repo, "docs", "SPEC.md"),
         _spec_text("R1", "Working tree body."),
     )
-    owning = {"branch": "pkg/T1", "owned_paths": [".planning/spec/SPEC.md"]}
+    owning = {"branch": "pkg/T1", "owned_paths": ["docs/SPEC.md"]}
     rules = spec_rules.load(repo, owning)
     assert list(rules) == ["R1"]

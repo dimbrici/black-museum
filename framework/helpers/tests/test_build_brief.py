@@ -573,6 +573,13 @@ def test_reviewer_medium(real):
     assert "## Mode: diff" in real.brief("reviewer", risk="MEDIUM")
 
 
+def test_a_client_s_reviewer_is_told_the_command_it_has(real):
+    text = real.brief("reviewer", "--client", risk="MEDIUM")
+    assert "bm verdict T1 " in text
+    assert real.repo in text
+    assert "bm verdict" not in real.brief("reviewer", risk="MEDIUM")
+
+
 def test_implementation_high(real):
     assert "Route: high-risk" in real.brief("implementation", risk="HIGH")
 
@@ -737,7 +744,7 @@ RULE_SPEC = (
 
 def _write_rules(repo):
     write(
-        os.path.join(repo, ".planning", "spec", "SPEC.md"),
+        os.path.join(repo, "docs", "SPEC.md"),
         RULE_SPEC,
     )
 
@@ -745,7 +752,7 @@ def _write_rules(repo):
 def _rules_block_checks(text):
     assert "## Rules that must keep holding" in text
     assert (
-        "These rules come from .planning/spec/SPEC.md and hold for this change, "
+        "These rules come from docs/SPEC.md and hold for this change, "
         "whatever it is about." in text
     )
     assert "### R3: Merges need a review" in text
@@ -798,15 +805,15 @@ def test_without_the_spec_file_the_brief_has_no_rules_block(env):
 
 def test_bad_rules_file_refuses_the_brief_with_spec_path_and_exit_2(env):
     write(
-        os.path.join(env.repo, ".planning", "spec", "SPEC.md"),
+        os.path.join(env.repo, "docs", "SPEC.md"),
         "# Notes\n\nNo rules here.\n",
     )
-    env.refused("implementation", expect=".planning/spec/SPEC.md")
+    env.refused("implementation", expect="docs/SPEC.md")
 
 
 def test_double_rule_id_refuses_the_brief_and_names_the_id(env):
     write(
-        os.path.join(env.repo, ".planning", "spec", "SPEC.md"),
+        os.path.join(env.repo, "docs", "SPEC.md"),
         "## R2: One\nA.\n## R2: Two\nB.\n",
     )
     env.refused("implementation", expect="R2")

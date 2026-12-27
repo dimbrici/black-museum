@@ -76,11 +76,10 @@ export const SEED_SOURCE = 'framework/roles/models.yaml';
 // instead of retyping it (R7 judges this document structurally).
 export const SEED_CONTENT = FIXTURE_TREE[SEED_SOURCE].content;
 
-// Produced markdown in the seven protected record paths, written into a consumer
+// Produced markdown in the six protected record paths, written into a consumer
 // space before an install so survival can be hashed.
 export const PRODUCED_FILES: Record<string, string> = {
   '.planning/ledger/LEDGER.md': '# ledger\nproduced line\n',
-  '.planning/spec/SPEC.md': '# rules\nproduced line\n',
   '.planning/specs/SPEC.md': '# spec\nproduced line\n',
   '.planning/decisions/DECISION.md': '# decision\nproduced line\n',
   '.planning/docs/DOC.md': '# doc\nproduced line\n',
