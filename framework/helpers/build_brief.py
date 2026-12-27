@@ -2,13 +2,14 @@
 """Build a worker brief for one package from its package file, fragments and skills.
 
     build_brief.py <repo> <package-id> <implementation|reviewer> --report PATH --out PATH
-                   [--fix N] [--findings PATH] [--takes-base] [--readback] [--roles-dir DIR] [--skills-dir DIR]
+                   [--fix N] [--findings PATH] [--takes-base] [--readback] [--client]
+                   [--roles-dir DIR] [--skills-dir DIR]
 
 The brief is a header written from the package fields (no placeholder
 substitution there), with the human's own messages above the contract
 (package_file.request; past REQUEST_LIMIT characters only the newest), the
 role's fragments from <skills-dir>/deliver-task/fragments
-({{id}}, {{base}}, {{report}}, {{fix_cycle}}, {{findings}} are the only placeholders), then
+({{id}}, {{base}}, {{report}}, {{repo}}, {{fix_cycle}}, {{findings}} are the only placeholders), then
 the sections the role card lists in `brief_sections` (`<skill-id>#<heading>`).
 
 The route (low-risk, medium-risk, high-risk) comes from choose_route.py; it is shown in the header and sets the review
@@ -23,6 +24,9 @@ High-risk implementation (not a --fix cycle or --takes-base) is refused until ch
 empty and the ledger .planning/ledger/<ID>.md has a last "## Plan checked" section with
 the line `result: match`. `--readback` (reviewer, high-risk only, no --findings) builds
 the read-back brief instead of a review brief: header, readback.md, no brief_sections.
+
+`--client` is for a reviewer that a client agent starts: it has no `orch_report` tool, so
+review-client.md comes last and names `bm verdict` instead.
 
 A package with a `refactor` block adds a Refactor block to the header (metric, direction,
 measure and golden commands), implementation-refactor.md after implementation.md, and
@@ -278,7 +282,8 @@ def fragment_names(args, pkg, route):
         names += ["review-checked.md"]
     else:
         names += ["review.md"] + (["review-full.md"] if choose_route.needs_full_review(args.repo, pkg) else [])
-    return names + (["review-refactor.md"] if "refactor" in pkg else [])
+    names += ["review-refactor.md"] if "refactor" in pkg else []
+    return names + (["review-client.md"] if args.client else [])
 
 
 def build(args):
@@ -306,7 +311,7 @@ def build(args):
     card_path, allowed = cards[args.role]
     skills = pick_skills(args.role, pkg, allowed, args.skills_dir)
 
-    values = {"id": pkg["id"], "base": pkg["base"], "report": args.report, "findings": args.findings,
+    values = {"id": pkg["id"], "base": pkg["base"], "report": args.report, "repo": args.repo, "findings": args.findings,
               "fix_cycle": None if args.fix is None else str(args.fix)}
     parts = [header(pkg, args.role, f"{route} ({reason})", request, args.readback)]
     if args.role == "reviewer" and not args.readback:
@@ -331,6 +336,7 @@ def main(argv):
     ap.add_argument("--findings")
     ap.add_argument("--takes-base", action="store_true")
     ap.add_argument("--readback", action="store_true")
+    ap.add_argument("--client", action="store_true")
     ap.add_argument("--roles-dir", default=HERE)
     ap.add_argument("--skills-dir", default=os.path.join(HERE, "..", "skills"))
     args = ap.parse_args(argv)

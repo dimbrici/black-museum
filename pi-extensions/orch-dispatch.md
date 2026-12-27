@@ -11,10 +11,13 @@ Files that make up this extension:
 graph TD
   E["orch-dispatch.ts<br/><i>the seven tools + the guards</i>"]
   E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
-  E --> OP["lib/open-package.ts<br/><i>orch_open: judgments -> open package</i>"]
+  E --> PC["lib/package-commands.ts<br/><i>orch_open and orch_run, and bm open and bm next</i>"]
+  PC --> OP["lib/open-package.ts<br/><i>judgments -> open package</i>"]
+  PC --> RP["lib/run-package.ts<br/><i>carries out the open step</i>"]
   OP --> LA
-  E --> RQ["lib/request.ts<br/><i>saves what the human typed</i>"]
-  E --> RP["lib/run-package.ts<br/><i>orch_run: carries out the open step</i>"]
+  OP --> RQ["lib/request.ts<br/><i>saves what the human typed</i>"]
+  OP --> CA["lib/caller.ts<br/><i>which commands the answers name</i>"]
+  RP --> CA
   RP --> NS["lib/next-step.ts<br/>record -> the one open step"]
   RP --> LA["lib/lanes.ts<br/>worker names + what became of them"]
   E --> OR["lib/orch-report.mjs<br/>result path + reader"]

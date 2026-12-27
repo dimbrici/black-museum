@@ -17,7 +17,7 @@ function workKind(p) {
 
 /**
  * @param {{role: string, package?: string, briefPath?: string, reportPath: string,
- *          fixCycle?: number, findings?: string, takesBase?: boolean, readback?: boolean}} p
+ *          fixCycle?: number, findings?: string, takesBase?: boolean, readback?: boolean, client?: boolean}} p
  * @returns {{error: string} | {build: false, kind: string} | {build: true, kind: string, out: string, args: string[]}}
  */
 export function briefPlan(p) {
@@ -41,5 +41,6 @@ export function briefPlan(p) {
   if (p.findings !== undefined) args.push("--findings", p.findings);
   if (p.takesBase) args.push("--takes-base");
   if (p.readback) args.push("--readback");
+  if (p.client) args.push("--client");
   return { build: true, kind: workKind(p), out, args };
 }

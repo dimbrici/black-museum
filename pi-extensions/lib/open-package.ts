@@ -1,5 +1,5 @@
 /**
- * orch_open's engine: turn judgments into an open package.
+ * The engine of orch_open and `bm open`: turn judgments into an open package.
  *
  * The caller says what only a mind can: the goal, the answers to the risk questions, which files
  * may change, what will be claimed. open_package.py fills in every fact and writes the package
@@ -9,8 +9,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { Caller } from "./caller.ts";
 import { packageLedger } from "./ledger-update.ts";
-import { readRequest } from "./request.ts";
+import { readRequest, saveRequest } from "./request.ts";
 import { closeOwn, readDispatches } from "./lanes.ts";
 import type { Dispatch, LaneName, Sighting } from "./lanes.ts";
 import type { Route } from "./next-step.ts";
@@ -30,6 +31,8 @@ export interface OpenRequest {
 }
 
 export interface OpenDeps {
+  /** Who asks: the answers name its commands. */
+  caller: Caller;
   /** Run open_package.py with this request. */
   run(request: string): Promise<{ code: number; stdout: string; stderr: string }>;
   see(worker: Dispatch): Promise<Sighting>;
@@ -65,7 +68,8 @@ export async function openPackage({ cwd, reportDir, words, ...judgments }: OpenR
   const facts = [`route: ${pkg.route} (${pkg.reason})`, `base: ${pkg.base} at ${pkg.commit}`, `branch: ${pkg.branch}`];
   if (pkg.replaces) facts.push(`replaces: ${pkg.replaces}`, `changed: ${pkg.changed.join(", ") || "nothing"}`);
   packageLedger(cwd, pkg.id).append("READY", facts.join("\n"));
-  return { id: pkg.id, text: describe(pkg) };
+  saveRequest(cwd, pkg.id, words, replaces);
+  return { id: pkg.id, text: describe(pkg, deps.caller) };
 }
 
 /** The answers that together give low risk, so nobody else looks at the work (SIMPLE in risk_answers.py). */
@@ -90,22 +94,23 @@ function refuseInventedQuotes(cwd: string, words: string[], { risk_answers = {},
 /** Two packages must not write the same work. */
 async function refuseLiveWorkers(cwd: string, id: string, deps: OpenDeps): Promise<void> {
   const workers = Object.entries(readDispatches(cwd, id)) as [LaneName, Dispatch][];
-  for (const [, worker] of workers) {
+  for (const [work, worker] of workers) {
     if (worker.own || worker.void) continue;
+    // It started this reviewer itself, and a reviewer writes no code.
+    if (deps.caller.writesCode && work === "review") continue;
     if ((await deps.see(worker)).agent !== "gone") {
       throw new Error(`${worker.agent} is still there for ${id}. Stop it with orch_stop first, then open the package that replaces ${id}.`);
     }
   }
 }
 
-function describe(pkg: Opened): string {
+function describe(pkg: Opened, caller: Caller): string {
   const lines = [
     `${pkg.id} is open: branch ${pkg.branch} from ${pkg.base}, ${pkg.route} (${pkg.reason}).`,
     `checks${pkg.checks_from ? ` (the same as ${pkg.checks_from})` : ""}: ${pkg.checks.join("; ") || "none, no command of the repository concerns these files"}`,
     ...pkg.notes.map((note) => `note: ${note}`),
   ];
   if (pkg.replaces) lines.push(`It replaces ${pkg.replaces}, which is closed; the work done there goes along.`);
-  const own = pkg.route === "low-risk" ? `, or with self: true to do the work yourself` : "";
-  lines.push(`NEXT: call orch_run for ${pkg.id} to start a worker${own}.`);
+  lines.push(caller.opened(pkg.id, pkg.route));
   return lines.join("\n");
 }

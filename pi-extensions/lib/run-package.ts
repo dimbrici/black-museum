@@ -1,20 +1,22 @@
 /**
- * orch_run's engine: read what the record says about a package, carry out the one step that
- * is open, and go on until a worker is busy or someone has to decide.
+ * The engine of orch_run and `bm next`: read what the record says about a package, carry out the
+ * one step that is open, and go on until a worker is busy or someone has to decide.
  *
  *   read-back (high risk) -> implementation -> handoff check -> review -> fix cycles
  *   -> ACCEPTED -> human approval -> merge -> INTEGRATED
  *
  * nextStep decides which step is open; the helpers (check_report.py, review_snapshot.py,
  * record_review.py, merge_package.py) decide whether a check passes; ledgerUpdate writes.
- * This file only connects them. The executor is a worker, or on the low-risk route the Orchestrator
- * itself: it works in the same kind of folder and hands in the same report and result file
- * (own_work.py), so every step after that is the same.
+ * This file only connects them. The executor is a worker, or the caller itself: the Orchestrator on
+ * the low-risk route, and a client agent (caller.ts) on every route it may take. It works in the
+ * same kind of folder and hands in the same report and result file (own_work.py), so every step
+ * after that is the same.
  * Every step is recorded before the next one is read, so a
  * call that was cut off is repeated by calling again.
  */
 
 import { resolve } from "node:path";
+import type { Caller } from "./caller.ts";
 import { putBack, setAside } from "./earlier-report.ts";
 import { assign, closeOwn, laneState, ownWork, readDispatches, writeDispatch } from "./lanes.ts";
 import type { Assignment, Dispatch, Dispatches, Sighting } from "./lanes.ts";
@@ -46,18 +48,20 @@ export interface RunRequest {
   mergeApproval?: string;
   /** For the worker that asked something or stopped: the answer or the instruction. */
   message?: string;
-  /** Who does the work: true for the Orchestrator itself, false to hand its open work to a worker. */
+  /** For the Orchestrator, who does the work: true for itself, false to hand its open work to a worker. */
   self?: boolean;
   /** Hands in own work: how each claim and spec reference was shown, and an open `doubt`. */
   shown?: Record<string, string>;
 }
 
 export interface RunDeps {
+  /** Who asks, which sets who writes the code and which commands the answers name. */
+  caller: Caller;
   /** Run one helper for this package and return its raw result. */
   run(step: HelperStep, args?: string[]): Promise<{ code: number; stdout: string; stderr: string }>;
   /** Look at a worker. Throws when it cannot tell whether the worker is there. */
   see(worker: Dispatch): Promise<Sighting>;
-  /** Start a worker; returns what to tell the Orchestrator about it. */
+  /** Start a worker; returns what to tell the caller about it. */
   start(assignment: Assignment): Promise<string>;
   /** Send a live worker a prompt, and watch for its next result. */
   tell(worker: Dispatch, message: string): Promise<void>;
@@ -109,11 +113,12 @@ const oneLine = (text?: string) => (text ?? "").replace(/\s+/g, " ").trim();
 
 export async function runPackage(request: RunRequest, deps: RunDeps): Promise<RunResult> {
   const { cwd, id } = request;
+  const { caller } = deps;
   const ledger = packageLedger(cwd, id);
 
   let world = await look();
   if (world.status.replaced_by) {
-    return { outcome: "blocked", text: `${id} was replaced by ${world.status.replaced_by}. NEXT: call orch_run for ${world.status.replaced_by}.` };
+    return { outcome: "blocked", text: `${id} was replaced by ${world.status.replaced_by}. NEXT: ${caller.goOn(world.status.replaced_by)}.` };
   }
   const approval = oneLine(request.mergeApproval);
   let outdated = false;
@@ -134,8 +139,9 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     closeOwn(cwd, id);
     world = await look();
   }
-  if (request.self && !ownWork(world.workers)) return startOwn();
-  if (request.shown) {
+  if (request.self && !ownWork(world.workers)) return takeOn();
+  const unanswered = request.shown && failedReview();
+  if (request.shown && !unanswered) {
     const problem = await handIn(request.shown);
     if (problem) return problem;
     world = await look();
@@ -149,8 +155,14 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     }
     done.add(step.do);
     const result = await carryOut(step);
-    if (result) return result;
+    if (result) return unanswered ? { ...result, text: `Not handed in: the review of this code failed, and that comes first.\n${result.text}` } : result;
     world = await look();
+  }
+
+  /** The review failed and its fix round is not open yet. A new commit now would hide that failure. */
+  function failedReview(): boolean {
+    const step = nextStep(world.facts);
+    return world.status.review === "FAIL" && ((step.do === "start" && step.work === "fix") || (step.do === "decide" && !step.work));
   }
 
   async function look(): Promise<World> {
@@ -170,7 +182,9 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const { status, loop, workers } = world;
     switch (step.do) {
       case "start":
-        return mergeLeftOpen(step) ? start({ do: "start", work: "implementation" }, true) : start(step);
+        if (!caller.writesCode) return mergeLeftOpen(step) ? start({ do: "start", work: "implementation" }, true) : start(step);
+        if (status.route === "high-risk") return { outcome: "blocked", text: `${id} is on the high-risk route (${status.reason}). ${caller.noHighRisk}` };
+        return step.work === "implementation" || step.work === "fix" ? startOwn(step) : start(step);
       case "wait":
         return waiting(step.work);
       case "answer":
@@ -179,7 +193,8 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
           text: `${workers[step.work]!.agent} asks: ${step.question}\nNEXT: call orch_run for ${id} with message set to the answer.`,
         };
       case "decide":
-        return { outcome: "blocked", text: `${id} needs a decision: ${step.why}.${step.work ? `\n${howToGoOn(step.work)}` : ""}` };
+        if (step.work === "implementation" && ownWork(workers)) return workOn(ownWork(workers)!, `${step.why}.`);
+        return { outcome: "blocked", text: `${id} needs a decision: ${step.why}.${step.work ? `\n${howToGoOn(step.work)}` : caller.writesCode ? `\nNEXT: ${caller.giveUp}.` : ""}` };
       case "record_plan_check":
         ledger.append("Plan checked", `result: match\nread-back: ${workers.readback!.report}`);
         return null;
@@ -198,7 +213,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
         if (status.state !== "AWAITING_INTEGRATION") ledger.append("AWAITING_INTEGRATION", `scope: ${status.scope}`);
         return {
           outcome: "needs_approval",
-          text: `${id} is accepted and waits for the human to approve the merge ${status.scope}${status.lapsed || outdated ? `. The code changed after they approved it, so that approval does not count any more: tell them what changed` : ""}. NEXT: ask, then call orch_run with mergeApproval set to their words.`,
+          text: `${id} is accepted and waits for the human to approve the merge ${status.scope}${status.lapsed || outdated ? `. The code changed after they approved it, so that approval does not count any more: tell them what changed` : ""}. NEXT: ask, then ${caller.approve(id)}.`,
         };
       case "merge": {
         const merged = await deps.run("merge");
@@ -232,15 +247,9 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     let cycle = loop.cycles;
     if (step.work === "fix") {
       cycle = step.cycle;
-      const reopened = loop.cycles === step.cycle;
-      const findings = (reopened ? loop.findings : null) ?? workers.review?.report;
-      if (!findings) {
-        return { outcome: "blocked", text: `the review of ${id} is FAIL, but no review file is on record. NEXT: append a 'Fix cycle ${cycle}' section with the lines "commit: ${status.head}" and "findings: <path>", then call orch_run again.` };
-      }
-      // Written before the worker starts, so a start that is cut off stays in this cycle.
-      if (!reopened) ledger.append(`Fix cycle ${cycle}`, `commit: ${status.head}\nfindings: ${findings}`);
+      const findings = openCycle(cycle);
+      if (!findings) return noFindings(cycle);
       Object.assign(extra, { fixCycle: cycle, findings });
-      setAside(resolve(cwd, status.report), cycle);
     }
     if (step.work === "recheck" && loop.findings) extra.findings = loop.findings;
 
@@ -254,33 +263,59 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     if (state && status.state !== state) {
       ledger.append(state, `route: ${status.route} (${status.reason})\nworker: ${agent}${status.head ? `\ncommit: ${status.head}` : ""}`);
     }
-    return { outcome: "started", text: `${note}\nNEXT: go on with other work or call orch_wait. When ${agent} reports, read its report, then call orch_run for ${id} again.` };
+    return { outcome: "started", text: `${note}\nNEXT: ${caller.afterStart(id, agent)}.` };
   }
 
-  /** The Orchestrator does the work itself, in the folder and on the branch a worker would get. */
-  async function startOwn(): Promise<RunResult> {
+  /** Record that a fix cycle starts, and return its findings; null when no review file is known. */
+  function openCycle(cycle: number): string | null {
+    const { status, loop, workers } = world;
+    const reopened = loop.cycles === cycle;
+    const findings = (reopened ? loop.findings : null) ?? workers.review?.report ?? null;
+    if (!findings) return null;
+    // Written before the work starts, so a start that is cut off stays in this cycle.
+    if (!reopened) ledger.append(`Fix cycle ${cycle}`, `commit: ${status.head}\nfindings: ${findings}`);
+    setAside(resolve(cwd, status.report), cycle);
+    return findings;
+  }
+
+  function noFindings(cycle: number): RunResult {
+    return { outcome: "blocked", text: `the review of ${id} is FAIL, but no review file is on record. NEXT: append a 'Fix cycle ${cycle}' section with the lines "commit: ${world.status.head}" and "findings: <path>", then ${caller.goOn(id)} again.` };
+  }
+
+  /** The Orchestrator asks to do the work itself. */
+  async function takeOn(): Promise<RunResult> {
     const { status, workers } = world;
     if (status.route !== "low-risk") {
-      return { outcome: "blocked", text: `${id} is on the ${status.route ?? "unknown"} route (${status.reason}), and only low-risk work may be done without a worker. NEXT: call orch_run for ${id} without self.` };
+      return { outcome: "blocked", text: `${id} is on the ${status.route ?? "unknown"} route (${status.reason}), and only low-risk work may be done without a worker. NEXT: ${caller.goOn(id)} without self.` };
     }
     const step = nextStep(world.facts);
     if (step.do !== "start" || step.work !== "implementation") {
       const busy = workers.implementation?.agent;
       throw new Error(`${id} has no work to start${busy ? `: ${busy} has it` : ""}. Call orch_run without self to see what is open.`);
     }
+    return startOwn(step);
+  }
+
+  /** The caller does the work, in the folder and on the branch a worker would get. */
+  async function startOwn(step: Extract<Step, { do: "start" }>): Promise<RunResult> {
+    const { status, loop, workers } = world;
+    const cycle = step.work === "fix" ? step.cycle : loop.cycles;
+    if (step.work === "fix" && !openCycle(cycle)) return noFindings(cycle);
     const folder: string = JSON.parse(await must("prepareFolder")).worktree;
     const n = (workers.implementation?.n ?? 0) + 1;
     const { agent, task, report } = assign(id, status.report, "implementation", n);
-    const own: Dispatch = { n, agent, task, report, cycle: 0, head: status.head, armedAt: Date.now(), returned: 0, own: folder };
+    const own: Dispatch = { n, agent, task, report, cycle, head: status.head, armedAt: Date.now(), returned: 0, own: folder };
     writeDispatch(cwd, id, "implementation", own);
-    if (status.state !== "IMPLEMENTING") ledger.append("IMPLEMENTING", `route: ${status.route} (${status.reason})\nworker: the Orchestrator itself\nfolder: ${folder}`);
+    if (status.state !== "IMPLEMENTING") ledger.append("IMPLEMENTING", `route: ${status.route} (${status.reason})\nworker: ${caller.name} itself\nfolder: ${folder}`);
     return workOn(own);
   }
 
   function workOn(own: Dispatch, problem?: string): RunResult {
+    const findings = own.cycle > 0 ? fixLoop(ledger.read()).findings : null;
+    const fix = findings ? ` This is fix cycle ${own.cycle}: fix only the findings in ${findings}, each of which has a failing case, and say in shown under "fixed" what you did about each.` : "";
     return {
       outcome: "own_work",
-      text: `${problem ? `${problem}\n` : ""}The work is yours, in ${own.own}. Edit and test only there; do not commit.\nNEXT: call orch_run for ${id} with shown saying how each claim was shown. It commits, runs the checks and goes on to the merge.`,
+      text: `${problem ? `${problem}\n` : ""}The work is yours, in ${own.own}. Edit and test only there; do not commit.${fix}\nNEXT: ${caller.handIn(id)}. It commits, runs the checks and goes on to the next step.`,
     };
   }
 
@@ -299,7 +334,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
 
   async function ownMergeFailed(own: Dispatch, code: number, why: string): Promise<RunResult> {
     if (code !== MERGE_CONFLICT) {
-      return { outcome: "merge_failed", text: `${why}\nNEXT: put that right, then call orch_run for ${id} again; after a change in ${own.own}, with shown.` };
+      return { outcome: "merge_failed", text: `${why}\nNEXT: put that right, then ${caller.goOn(id)} again; after a change in ${own.own}, ${caller.handIn(id)}.` };
     }
     reopen(own);
     await must("ownWork", ["--take-base"]);
@@ -339,8 +374,9 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
   function waiting(work: LaneName): RunResult {
     const own = work === "implementation" && ownWork(world.workers);
     if (own) return workOn(own);
-    const { agent } = world.workers[work]!;
+    const { agent, report } = world.workers[work]!;
     const state = world.seen[work]!.agent;
+    if (caller.writesCode && work === "review") return { outcome: "waiting", text: `${agent} has given no verdict yet. NEXT: ${caller.sameReviewer(id, report)}.` };
     if (state === "working") return { outcome: "waiting", text: `${agent} is still working. NEXT: call orch_wait.` };
     return {
       outcome: "waiting",
@@ -349,7 +385,8 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
   }
 
   function howToGoOn(work: LaneName): string {
-    const { agent } = world.workers[work]!;
+    const { agent, report } = world.workers[work]!;
+    if (caller.writesCode && work === "review") return `NEXT: ${caller.sameReviewer(id, report)}.`;
     if (world.seen[work]!.agent === "gone") return `${agent} is gone.`;
     return `NEXT: call orch_run with message to tell ${agent} how to go on, or stop it with orch_stop and call orch_run for a new worker. When neither helps, record BLOCKED or ESCALATED with ledger_update.`;
   }
@@ -386,7 +423,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const own = ownWork(world.workers);
     const { cycles } = world.loop;
     if (cycles > 0) putBack(resolve(cwd, world.status.report), cycles);
-    const res = await check("handoff", !own && cycles > 0 ? ["--re-review"] : []);
+    const res = await check("handoff", cycles > 0 ? ["--re-review"] : []);
     if (res.code === 0) return null;
     const failed = output(res).split("\n").filter((l) => !l.startsWith("ok ")).join("\n");
     if (own) {
@@ -414,7 +451,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const worker = world.workers.review!;
     const unusable = (why: string): RunResult => {
       writeDispatch(cwd, id, "review", { ...worker, void: true });
-      return { outcome: "review_void", text: `${why}\nNEXT: call orch_run again to start a fresh review.` };
+      return { outcome: "review_void", text: `${why}\nNEXT: ${caller.goOn(id)} again to start a fresh review.` };
     };
     const compared = await check("compareReview", [worker.task]);
     if (compared.code !== 0) return unusable(`the review does not count, because the tree changed since it started:\n${output(compared)}`);
@@ -423,7 +460,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     if (output(recorded).includes("record_review: PASS")) return null;
     return {
       outcome: "review_failed",
-      text: `the review is FAIL. Findings: ${worker.report}\nNEXT: read them. Each blocking finding has a failing case that code ran. If the cases test what was asked and the fix stays in scope, call orch_run again: it goes on with the next fix cycle, or says that the route allows none. Otherwise record ESCALATED with ledger_update.`,
+      text: `the review is FAIL. Findings: ${worker.report}\nNEXT: read them. Each blocking finding has a failing case that code ran. If the cases test what was asked and the fix stays in scope, ${caller.goOn(id)} again: it goes on with the next fix cycle, or says that the route allows none. Otherwise ${caller.giveUp}.`,
     };
   }
 
