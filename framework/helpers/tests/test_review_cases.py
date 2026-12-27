@@ -58,7 +58,7 @@ def check(repo, outcome, *given, review="rev.md", pkg_id="T1"):
 
 
 def replace(repo, old, new, contract="a works", request=("add numbers,\nand print `2.0s`",)):
-    """Package `new` corrects `old` and goes on from its commits, as orch_open leaves it."""
+    """Package `new` corrects `old` and goes on from its commits, as bm_open leaves it."""
     git(repo, "branch", f"pkg/{new}", f"pkg/{old}")
     text = BASE_PKG.format(id=new, report=f"{new}.md").replace("risk: LOW", "risk: MEDIUM").replace("a works", contract)
     write_package(repo, new, text=f"{text}replaces: {old}\n")

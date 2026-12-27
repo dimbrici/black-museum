@@ -29,13 +29,13 @@ export interface Caller {
 export const ORCHESTRATOR: Caller = {
   name: "the Orchestrator",
   writesCode: false,
-  opened: (id, route) => `NEXT: call orch_run for ${id} to start a worker${route === "low-risk" ? ", or with self: true to do the work yourself" : ""}.`,
-  goOn: (id) => `call orch_run for ${id}`,
-  handIn: (id) => `call orch_run for ${id} with shown saying how each claim was shown`,
-  approve: () => "call orch_run with mergeApproval set to their words",
-  afterStart: (id, agent) => `go on with other work or call orch_wait. When ${agent} reports, read its report, then call orch_run for ${id} again`,
+  opened: (id, route) => `NEXT: call bm_next for ${id} to start a worker${route === "low-risk" ? ", or with self: true to do the work yourself" : ""}.`,
+  goOn: (id) => `call bm_next for ${id}`,
+  handIn: (id) => `call bm_next for ${id} with shown saying how each claim was shown`,
+  approve: () => "call bm_next with mergeApproval set to their words",
+  afterStart: (id, agent) => `go on with other work or call orch_wait. When ${agent} reports, read its report, then call bm_next for ${id} again`,
   sameReviewer: () => "call orch_wait",
-  giveUp: "record ESCALATED with ledger_update",
+  giveUp: "record ESCALATED with ledger_add",
   noHighRisk: "",
 };
 

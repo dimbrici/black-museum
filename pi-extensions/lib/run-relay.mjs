@@ -3,7 +3,7 @@
 // own subprocess.
 //
 // It is the command half of the two watchers. The other half is the dispatch
-// relay armed by orch_dispatch, which watches the agent and stays quiet while a
+// relay armed by orch_consult, which watches the agent and stays quiet while a
 // run here will still wake it. This one reads nothing outside its own run folder.
 //
 // It never stops, extends or judges a run, and it never kills. Its escalation is

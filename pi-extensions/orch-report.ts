@@ -1,7 +1,7 @@
 /**
  * How an orchestrated worker hands its work back.
  *
- * orch_run and orch_dispatch start each worker with `--orch-result <report>.result.json` and
+ * bm_next and orch_consult start each worker with `--orch-result <report>.result.json` and
  * `--orch-kind <implementation|review|readback|other>`. Only then does this extension do
  * anything; every other pi session sees nothing.
  *
@@ -15,7 +15,7 @@
  *
  * A review's pass or fail comes with the reviewer's own cases. The tool runs them in a clean copy
  * of the branch (review_cases.py) and refuses a verdict they do not bear out, while the reviewer
- * is still there to add or correct one. orch_run runs them again before it records the verdict.
+ * is still there to add or correct one. bm_next runs them again before it records the verdict.
  *
  * The `orch_report` tool is for what code cannot know: a verdict, a question, a block. It
  * writes the same result file and ends the run (`terminate: true`).

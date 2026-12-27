@@ -2,7 +2,7 @@
 //
 // Only herdr's own agent_not_found answer means the agent is absent. A timeout, a
 // socket error or unreadable output means "unknown": treating it as absent would let
-// orch_dispatch replace a live worker and orch_stop report a live worker as gone.
+// orch_consult replace a live worker and orch_stop report a live worker as gone.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

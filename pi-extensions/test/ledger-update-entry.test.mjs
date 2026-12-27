@@ -1,4 +1,4 @@
-// Tests for the ledger_update tool entry, loaded the way pi loads it through jiti.
+// Tests for the ledger_add tool entry, loaded the way pi loads it through jiti.
 //
 // This is the only test that needs pi. Without pi it skips with an UNVERIFIED reason; the
 // write rules themselves are tested without pi in ledger-update.test.mjs. Each case works
@@ -39,7 +39,7 @@ async function loadTool() {
       getSessionName: () => "orchestrator",
     });
     for (const start of starts) await start({}, {});
-    return { tool: registered.find((definition) => definition.name === "ledger_update") };
+    return { tool: registered.find((definition) => definition.name === "ledger_add") };
   } catch (cause) {
     return { error: cause.message };
   }
@@ -67,7 +67,7 @@ function needsTool(t) {
   return false;
 }
 
-describe("ledger_update entry", () => {
+describe("ledger_add entry", () => {
   test("writes under ctx.cwd", async (t) => {
     if (!needsTool(t)) return;
     const result = await tool.execute(

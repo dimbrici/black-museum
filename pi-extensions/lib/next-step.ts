@@ -68,7 +68,7 @@ export function nextStep(facts: PackageFacts): Step {
   if (facts.ledgerState === "INTEGRATED") return { do: "nothing" };
   if (facts.merged) return { do: "record_merge" };
   if (facts.ledgerState === "BLOCKED" || facts.ledgerState === "ESCALATED") {
-    return decide(`the ledger says ${facts.ledgerState}; settle that, then append the state it is in now with ledger_update`);
+    return decide(`the ledger says ${facts.ledgerState}; settle that, then append the state it is in now with ledger_add`);
   }
   if (!facts.route) return decide(`the route is unknown: ${facts.routeReason}`);
   return (

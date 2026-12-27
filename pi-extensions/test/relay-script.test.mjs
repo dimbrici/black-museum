@@ -602,7 +602,7 @@ test("relay_is_gone reads agent_not_found from stderr, the shape real herdr writ
 
 // --- P1: the dispatch-time single-sourcing check ---------------------------------
 
-describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
+describe("briefMismatch (orch_consult pre-submit cross-check)", () => {
   const REPORT_ABS = "/tmp/scen/reports/LANE-run.md";
   test("passes when the brief literally carries the path", () => {
     const brief = `Report: write to ${REPORT_ABS}, then call orch_report.`;

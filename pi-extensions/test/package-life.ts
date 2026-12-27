@@ -2,7 +2,7 @@
  * The life of a package as a model, for search.ts to try every order of steps in it.
  *
  * Real: nextStep, which picks the open step. The rest is written by hand from the code named
- * beside it: what orch_run and the Python helpers do with a step, what workers do, and what the
+ * beside it: what bm_next and the Python helpers do with a step, what workers do, and what the
  * human does. When one of those moves to TypeScript as a pure function, call it here instead.
  *
  * A `Design` switches single decisions off, so package-life.test.mjs can show that the rules
@@ -100,7 +100,7 @@ function facts(s: State): PackageFacts {
   };
 }
 
-/** What orch_run does with the open step (run-package.ts carryOut, and the helper it calls). */
+/** What bm_next does with the open step (run-package.ts carryOut, and the helper it calls). */
 function orchRun(s: State, step: Step, design: Design): Move[] {
   const go = (does: string, change: Partial<State>): Move => ({ does, to: { ...s, ...change } });
   const executorStarts = { executor: "running", executorHere: true, ledger: "IMPLEMENTING" };

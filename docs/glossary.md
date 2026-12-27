@@ -158,7 +158,7 @@ Providers supply models; fallback substitutes assignments. Dispatch stops rather
 
 ### Dispatch
 
-Starting assigned work: `orch_run` for a package's executor and reviewers, `orch_dispatch` for the other roles. Both validate worker/tab naming, check provider readiness, resolve bound skills via `resolve_skills.py`, pass explicit `--model` and `--skill` flags, and report the session model and turn state.
+Starting assigned work: `bm_next` for a package's executor and reviewers, `orch_consult` for the other roles. Both validate worker/tab naming, check provider readiness, resolve bound skills via `resolve_skills.py`, pass explicit `--model` and `--skill` flags, and report the session model and turn state.
 
 ### Relay
 
@@ -170,7 +170,7 @@ An active prompt to the registered Orchestrator carrying a handoff notice, submi
 
 ### `orch_report` and worker results
 
-`<report>.result.json` says how an orchestrated worker ended. When the worker stops, its session (`pi-extensions/orch-report.ts`) writes `ready` for an implementation that is reported and committed, and `done` for a plan or decision whose report is written. The worker calls the `orch_report` tool for what code cannot know (`blocked` / `brief_rejected` for implementation; `pass` / `fail` / `insufficient` for review; `match` / `mismatch` / `insufficient` for read-back; `blocked` for other roles; `question` for any role). The relay and `orch_run` read the file. `no_report` means the worker stopped twice with something missing, which the file names. `HANDOFF_FAILED` is the Orchestrator's stop class for terminal safe inability. `FEATURE_BRIEF_DRAFT` pauses a Complex feature exploration for fresh readers.
+`<report>.result.json` says how an orchestrated worker ended. When the worker stops, its session (`pi-extensions/orch-report.ts`) writes `ready` for an implementation that is reported and committed, and `done` for a plan or decision whose report is written. The worker calls the `orch_report` tool for what code cannot know (`blocked` / `brief_rejected` for implementation; `pass` / `fail` / `insufficient` for review; `match` / `mismatch` / `insufficient` for read-back; `blocked` for other roles; `question` for any role). The relay and `bm_next` read the file. `no_report` means the worker stopped twice with something missing, which the file names. `HANDOFF_FAILED` is the Orchestrator's stop class for terminal safe inability. `FEATURE_BRIEF_DRAFT` pauses a Complex feature exploration for fresh readers.
 
 ### RELAY_EVENT
 

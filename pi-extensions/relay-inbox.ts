@@ -115,7 +115,7 @@ export default function (pi: ExtensionAPI) {
       "only when one is stuck or needs you, or when none is at work. Events that already arrived are returned at once.",
     promptSnippet: "Wait for the next worker event instead of sleeping",
     promptGuidelines: [
-      "After orch_dispatch, when nothing else can be done, call orch_wait. Never wait with `sleep` or by polling orch_status: a worker's event cannot reach you during a sleep.",
+      "After orch_consult, when nothing else can be done, call orch_wait. Never wait with `sleep` or by polling orch_status: a worker's event cannot reach you during a sleep.",
     ],
     parameters: Type.Object({}),
     async execute(_id, _params, signal, _onUpdate, ctx: ExtensionContext) {

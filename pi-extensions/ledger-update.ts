@@ -17,17 +17,17 @@ export default function (pi: ExtensionAPI) {
 
 function registerTool(pi: ExtensionAPI) {
   pi.registerTool({
-    name: "ledger_update",
+    name: "ledger_add",
     label: "Ledger update",
     description:
       "Write to the task/decision ledger in .planning/ledger/. Two operations only: " +
       "'create' makes a new file from body and is refused if the file exists; " +
       "'append' adds a '## heading' section and body to the end of an existing file and is refused if it does not exist. " +
-      "Existing content is never modified. File is a plain .md name, not a path. Each section gets the date and time by itself. Package files are not written here: orch_open writes them. " +
+      "Existing content is never modified. File is a plain .md name, not a path. Each section gets the date and time by itself. Package files are not written here: bm_open writes them. " +
       "To correct an earlier section, append a new one with supersedes set to the earlier heading (without the ##); the earlier section stays. " +
       "A fix loop is capped at three live 'Fix cycle' sections; then append 'Loop stopped' with a 'reason:' line and escalate. " +
       "Bodies and headings that contain context-guard markers are refused.",
-    promptSnippet: "ledger_update: the only way to write .planning/ledger/ (create a file, or append a section)",
+    promptSnippet: "ledger_add: the only way to write .planning/ledger/ (create a file, or append a section)",
     parameters: Type.Object(
       {
         operation: StringEnum(["create", "append"]),
@@ -52,7 +52,7 @@ function registerTool(pi: ExtensionAPI) {
         body: params.body,
       });
       return {
-        content: [{ type: "text", text: `ledger_update: ${result.operation} ${result.file} ok, now ${result.size} bytes` }],
+        content: [{ type: "text", text: `ledger_add: ${result.operation} ${result.file} ok, now ${result.size} bytes` }],
         details: result,
       };
     },

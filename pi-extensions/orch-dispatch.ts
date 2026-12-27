@@ -75,7 +75,7 @@ import {
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** The roles orch_dispatch starts. A package's executor and reviewer are started by orch_run. */
+/** The roles orch_consult starts. A package's executor and reviewer are started by bm_next. */
 const DISPATCH_ROLES = [
   "planning",
   "architect",
@@ -154,7 +154,7 @@ function orchestratorOnly(pi: ExtensionAPI): string | null {
   if (!isOrchestratorName(name)) {
     const who = name ? `"${name}" (from ${source})` : `${source}`;
     return (
-      `refused: the orch_* tools are Orchestrator-only, and this session identifies as ${who}. ` +
+      `refused: this tool is Orchestrator-only, and this session identifies as ${who}. ` +
       "The Orchestrator is the sole control plane, so a worker must not dispatch or stop workers. " +
       "If this really is the Orchestrator, give it a name with /name orchestrator."
     );
@@ -486,7 +486,7 @@ async function pollTurn(
   return { state, model };
 }
 
-/** Everything a worker start needs; the package fields come only from orch_run. */
+/** Everything a worker start needs; the package fields come only from bm_next. */
 interface LaunchParams {
   role: string;
   agent: string;
@@ -856,16 +856,16 @@ export default function (pi: ExtensionAPI) {
 
 function registerTools(pi: ExtensionAPI) {
   pi.registerTool({
-    name: "orch_dispatch",
+    name: "orch_consult",
     label: "Dispatch worker",
     description:
-      "Start a planning or decision worker (never a package's executor or reviewer: orch_run starts those) on the model its ROLE is assigned in .planning/orch/roles/models.yaml, " +
+      "Start a planning or decision worker (never a package's executor or reviewer: bm_next starts those) on the model its ROLE is assigned in .planning/orch/roles/models.yaml, " +
       "pin that model explicitly, submit a brief file, arm a watch-only relay, and confirm the agent started a turn. " +
       "Orchestrator-only; refuses an unassigned role or an unready provider with no fallback.",
     promptSnippet: "Start a worker on its role's assigned model and arm a completion relay",
     promptGuidelines: [
-      "Use orch_dispatch instead of hand-typing 'herdr agent start' so the worker always runs the model its role is assigned; never pass a model yourself.",
-      "Give orch_dispatch a role, an agent name, the report path and a brief file path. A worker that stops with its report written settles its relay; a verdict, a block or a question comes from its orch_report call.",
+      "Use orch_consult instead of hand-typing 'herdr agent start' so the worker always runs the model its role is assigned; never pass a model yourself.",
+      "Give orch_consult a role, an agent name, the report path and a brief file path. A worker that stops with its report written settles its relay; a verdict, a block or a question comes from its orch_report call.",
       "A relay only reports; use orch_status to read a worker's real state and model, and orch_stop to retire it.",
     ],
     parameters: Type.Object({
@@ -1186,7 +1186,7 @@ function registerTools(pi: ExtensionAPI) {
   });
 
   pi.registerTool({
-    name: "orch_open",
+    name: "bm_open",
     label: "Open package",
     description:
       "Open a package of work. You give what needs judgment; code fills in the id, base, branch, report path, dates and commits, " +
@@ -1195,9 +1195,9 @@ function registerTools(pi: ExtensionAPI) {
       "To correct an open package, set replaces to its id and give only the fields that change: the work done so far goes along and the old package is closed.",
     promptSnippet: "Open a package from its goal, risk answers, files and claims; code fills in the rest",
     promptGuidelines: [
-      "Open every piece of work with orch_open, also work you will do yourself, then call orch_run with the id it returns.",
+      "Open every piece of work with bm_open, also work you will do yourself, then call bm_next with the id it returns.",
       "A contract row says one thing that will be true when the work is done, and what will show it.",
-      "Give orch_open regression_test only for a bug fix: a command that fails on the code as it is now and passes once it is fixed. Inline python or node code that passes on base is refused; other passing commands are noted.",
+      "Give bm_open regression_test only for a bug fix: a command that fails on the code as it is now and passes once it is fixed. Inline python or node code that passes on base is refused; other passing commands are noted.",
     ],
     parameters: Type.Object({
       objective: Type.Optional(Type.String({ description: "What the work is for, in one sentence" })),
@@ -1260,14 +1260,14 @@ function registerTools(pi: ExtensionAPI) {
   });
 
   pi.registerTool({
-    name: "orch_check_spec_refs",
+    name: "bm_check_specs",
     label: "Check spec references",
     description:
       "Check that every file path and symbol cited in .planning/specs still exists in the repo. " +
       "First layer of the drift check; writes the result as a Markdown file and lists each missing reference.",
     promptSnippet: "Find spec references to files and symbols that no longer exist",
     promptGuidelines: [
-      "Run orch_check_spec_refs when a batch of packages reaches INTEGRATED or when the human asks for a drift check, before dispatching the researcher with check-drift.",
+      "Run bm_check_specs when a batch of packages reaches INTEGRATED or when the human asks for a drift check, before dispatching the researcher with check-drift.",
     ],
     parameters: Type.Object({
       out: Type.Optional(Type.String({ description: "Result file, relative to the repo (default .planning/drift/<today>-refs.md)" })),
@@ -1288,7 +1288,7 @@ function registerTools(pi: ExtensionAPI) {
   });
 
   pi.registerTool({
-    name: "orch_run",
+    name: "bm_next",
     label: "Run package",
     description:
       "Take a package to its next stop. One call reads the package's record and does every step that is open: start the read-back, executor, " +
@@ -1298,11 +1298,11 @@ function registerTools(pi: ExtensionAPI) {
       "It never pushes, and it never merges without the human's approval. Safe to call again: finished steps are not repeated.",
     promptSnippet: "Start or continue a package: workers, checks, fix cycles, ledger and merge in one call",
     promptGuidelines: [
-      "Call orch_run with the package id once the package is open, and again each time one of its workers reports. Do not run those checks, write those ledger sections, commit or merge by hand.",
-      "To do low-risk work yourself, call orch_run with self: true. It names the folder to edit in. When the work is done, call it again with shown: for each contract id and spec reference, how it was shown.",
-      "Calling orch_run accepts what the worker reported if the checks pass, so read the report, read-back or review first.",
-      "Pass orch_run mergeApproval only with the human's own words that approve this merge, from the task or a later message. If they have not approved it, leave it out: the package is accepted and waits. When orch_run says the code changed after their approval, tell them what changed and wait for new words.",
-      "Pass orch_run message to answer a worker's question or to tell a stopped worker how to go on. On a merge CONFLICT, tell the executor to resolve it; never resolve it by discarding a side.",
+      "Call bm_next with the package id once the package is open, and again each time one of its workers reports. Do not run those checks, write those ledger sections, commit or merge by hand.",
+      "To do low-risk work yourself, call bm_next with self: true. It names the folder to edit in. When the work is done, call it again with shown: for each contract id and spec reference, how it was shown.",
+      "Calling bm_next accepts what the worker reported if the checks pass, so read the report, read-back or review first.",
+      "Pass bm_next mergeApproval only with the human's own words that approve this merge, from the task or a later message. If they have not approved it, leave it out: the package is accepted and waits. When bm_next says the code changed after their approval, tell them what changed and wait for new words.",
+      "Pass bm_next message to answer a worker's question or to tell a stopped worker how to go on. On a merge CONFLICT, tell the executor to resolve it; never resolve it by discarding a side.",
     ],
     parameters: Type.Object({
       id: Type.String({ description: "Package id, as in .planning/ledger/<id>.package.yaml" }),
@@ -1319,7 +1319,7 @@ function registerTools(pi: ExtensionAPI) {
       if (signal?.aborted) throw new Error("cancelled before it started");
       const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
-      // A package file the Planner wrote did not come through orch_open.
+      // A package file the Planner wrote did not come through bm_open.
       if (existsSync(join(ctx.cwd, ".planning", "ledger", `${params.id}.package.yaml`))) {
         saveRequest(ctx.cwd, params.id, wordsOf(ctx.sessionManager.getBranch()));
       }

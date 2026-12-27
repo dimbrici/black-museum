@@ -1,4 +1,4 @@
-// One path for all work, end to end: orch_open and orch_run with the real helpers in a real Git
+// One path for all work, end to end: bm_open and bm_next with the real helpers in a real Git
 // repo, for work the Orchestrator does itself. Each planted fault must be refused, and leave main
 // as it was. Nothing is stubbed except herdr, which own work never needs.
 
