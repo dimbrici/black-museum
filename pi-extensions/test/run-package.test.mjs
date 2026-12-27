@@ -421,6 +421,54 @@ describe("the human's approval", () => {
     assert.deepEqual(approvals(), ["commit2"]);
   });
 
+  test("medium risk after a new commit: words sent while checks and review run again are not recorded; words after the new acceptance merge", async () => {
+    await reviewed("pass");
+    assert.equal((await call()).outcome, "needs_approval");
+    w.workers.t1_executor = { agent: "idle", result: { outcome: "ready", reason: null } };
+    Object.assign(w, { head: "commit2", review: null });
+
+    const early = await call(APPROVED);
+    assert.equal(early.outcome, "started");
+    assert.match(early.text, /not recorded/);
+    assert.match(early.text, /changed after/);
+    assert.match(early.text, /ask the human again once it is accepted/i);
+    assert.deepEqual(approvals(), [], "no approval without a commit");
+
+    reports("pass");
+    assert.equal((await call()).outcome, "needs_approval");
+    assert.equal((await call(APPROVED)).outcome, "integrated");
+    assert.deepEqual(approvals(), ["commit2"]);
+  });
+
+  test("words sent while the executor is changing the code are not recorded, and the reply says so", async () => {
+    await ready();
+    assert.equal((await call()).outcome, "needs_approval");
+    assert.equal((await call({ message: "use a shorter name" })).outcome, "waiting");
+    const during = await call(APPROVED);
+    assert.equal(during.outcome, "waiting");
+    assert.match(during.text, /not recorded/);
+    assert.match(during.text, /changed after|being changed/);
+    assert.match(during.text, /ask the human again once it is accepted/i);
+    assert.equal((during.text.match(/not recorded/gi) ?? []).length, 1, "said once, not twice");
+    assert.deepEqual(approvals(), []);
+  });
+
+  test("words before the first acceptance still cover a later fix round", async () => {
+    w.route = "medium-risk";
+    assert.equal((await call(APPROVED)).outcome, "started");
+    assert.deepEqual(approvals(), [null], "recorded in advance, without a commit");
+    reports("ready");
+    assert.equal((await call()).outcome, "started");
+    reports("fail");
+    assert.equal((await call()).outcome, "review_failed");
+    assert.equal((await call()).outcome, "started");
+    reports("ready");
+    assert.equal((await call()).outcome, "started");
+    reports("pass");
+    assert.equal((await call()).outcome, "integrated");
+    assert.deepEqual(approvals(), [null]);
+  });
+
   test("one already in the ledger is enough", async () => {
     seed("## Merge authorized\n\nscope: pkg/T1 -> main\n");
     await ready();

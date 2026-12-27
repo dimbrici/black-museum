@@ -10,13 +10,11 @@ used again for another rule. Text outside the rules is not checked.
 
 ## R1: Merges need approval
 
-A package merges only with a recorded approval for its branch and its target, and an approval of finished code covers that commit only.
-
-Known gap: words sent while changed code is being checked again can be recorded as an approval in advance, which covers any commit.
+A package merges only with a recorded approval for its branch and its target, and an approval of finished code covers that commit only; after a package has been accepted, no later words count as an approval in advance.
 
 Kept in: `framework/helpers/merge_package.py`, `pi-extensions/lib/run-package.ts`
 
-Test: `pi-extensions/test/package-life.test.mjs`
+Test: `pi-extensions/test/package-life.test.mjs`, `pi-extensions/test/run-package.test.mjs`
 
 ## R2: Merges need the hand-in check
 
