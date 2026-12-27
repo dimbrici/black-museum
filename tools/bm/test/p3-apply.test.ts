@@ -54,6 +54,7 @@ const EXPECTED_INSTALL = [
   `${ORCH}/roles/orchestrator.md`,
   `${ORCH}/roles/record_review.py`,
   `${ORCH}/roles/review_cases.py`,
+  `${ORCH}/roles/spec_rules.py`,
   `${ORCH}/roles/package_file.py`,
   `${ORCH}/roles/prepare_worktree.py`,
   `${ORCH}/roles/resolve_skills.py`,
@@ -187,7 +188,7 @@ test('install: a path the payload does not explain stops the run with exit 5 and
   }
 });
 
-test('install: produced markdown in all six protected paths survives in the home and in the project', () => {
+test('install: produced markdown in all seven protected paths survives in the home and in the project', () => {
   const root = tempDir('apply-protected');
   try {
     const fx = makeRemote(path.join(root, 'src'));
