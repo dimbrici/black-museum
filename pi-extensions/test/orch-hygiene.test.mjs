@@ -136,19 +136,24 @@ describe("planSweep (four-level hygiene)", () => {
     assert.equal(planSweep({ liveAgents: [] }).registryUnknown, false);
   });
 
-  test("orch-dispatch.ts passes null, not an empty list, when herdr agent list fails", () => {
-    const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
+  const lib = (name) => readFileSync(join(import.meta.dirname, "..", "lib", name), "utf8");
+
+  test("orch_sweep passes null, not an empty list, when herdr agent list fails", () => {
+    const text = lib("sweep-tool.ts");
     assert.doesNotMatch(text, /\["agent", "list"\]\)\)\?\.agents \?\? \[\]/, "a failed agent list must not become an empty list");
     assert.match(text, /plan\.registryUnknown/);
   });
 
-  test("orch-dispatch.ts enforces naming, protected-pane check, empty-tab close, and registers orch_sweep", () => {
-    const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
-    assert.match(text, /validateAgentName/);
-    assert.match(text, /validateTabLabel/);
-    assert.match(text, /isProtectedPane/);
-    assert.match(text, /"tab",\s*"close"/);
-    assert.match(text, /name:\s*"orch_sweep"/);
+  test("the tools enforce naming, the protected-pane check and the empty-tab close", () => {
+    const launch = lib("launch-worker.ts");
+    assert.match(launch, /validateAgentName/);
+    assert.match(launch, /validateTabLabel/);
+    const stop = lib("worker-tools.ts");
+    assert.match(stop, /isProtectedPane/);
+    assert.match(stop, /"tab",\s*"close"/);
+    const sweep = lib("sweep-tool.ts");
+    assert.match(sweep, /"tab",\s*"close"/);
+    assert.match(sweep, /name:\s*"orch_sweep"/);
   });
 });
 

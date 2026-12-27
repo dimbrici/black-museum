@@ -9,9 +9,18 @@ Files that make up this extension:
 
 ```mermaid
 graph TD
-  E["orch-dispatch.ts<br/><i>the seven tools + the guards</i>"]
-  E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
-  E --> PC["lib/package-commands.ts<br/><i>bm_open and bm_next, and bm open and bm next</i>"]
+  E["orch-dispatch.ts<br/><i>registers the tools, for the Orchestrator only</i>"]
+  E --> WT["lib/worker-tools.ts<br/><i>orch_consult, orch_status, orch_stop</i>"]
+  E --> SW["lib/sweep-tool.ts<br/><i>orch_sweep</i>"]
+  E --> PT["lib/package-tools.ts<br/><i>bm_open, bm_next, bm_check_specs</i>"]
+  E --> RI["lib/run-identity.mjs<br/>who this session is<br/>+ the refusal for other sessions"]
+  WT --> LW["lib/launch-worker.ts<br/><i>starts one worker</i>"]
+  PT --> LW
+  PT --> PC["lib/package-commands.ts<br/><i>bm_open and bm_next, and bm open and bm next</i>"]
+  LW --> MR["lib/model-route.ts<br/><i>which model, and does it answer</i>"]
+  LW --> WB["lib/worker-brief.ts<br/><i>brief and skills</i>"]
+  LW --> RF["lib/relay-files.ts<br/><i>writes and starts the relay</i>"]
+  RF --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
   PC --> OP["lib/open-package.ts<br/><i>judgments -> open package</i>"]
   PC --> RP["lib/run-package.ts<br/><i>carries out the open step</i>"]
   OP --> LA
@@ -20,18 +29,18 @@ graph TD
   RP --> CA
   RP --> NS["lib/next-step.ts<br/>record -> the one open step"]
   RP --> LA["lib/lanes.ts<br/>worker names + what became of them"]
-  E --> OR["lib/orch-report.mjs<br/>result path + reader"]
-  W["orch-report.ts<br/><i>in the worker: judges its stop<br/>+ the orch_report tool</i>"] --> OR
-  E --> HY["lib/orch-hygiene.mjs<br/>naming, protected panes<br/>+ four-level sweep planner"]
+  WT --> LV["lib/live-workers.ts<br/><i>which workers are out there</i>"]
+  W["orch-report.ts<br/><i>in the worker: judges its stop<br/>+ the orch_report tool</i>"] --> OR["lib/orch-report.mjs<br/>result path + reader"]
+  SW --> HY["lib/orch-hygiene.mjs<br/>naming, protected panes<br/>+ four-level sweep planner"]
   RS -.->|"the relay runs it each check"| ST["lib/session-turn.mjs<br/>fresh result or turn end<br/>from the worker's pi session"]
   ST --> OR
-  E --> OH["lib/orch-home.mjs<br/><i>where lane state lives</i>"]
-  E --> RI["lib/run-identity.mjs<br/>herdrBin / whoami / listAgents"]
+  RF --> OH["lib/orch-home.mjs<br/><i>where lane state lives</i>"]
   RS -.->|"the relay sources it at run time"| RL[".planning/orch/relay-lib.sh<br/><i>in the orchestrated repo</i>"]
-  E -.->|"reads via python3"| RO[".planning/orch/roles/models.yaml<br/>.planning/orch/roles/routing_lookup.py<br/>.planning/orch/roles/resolve_skills.py"]
+  MR -.->|"reads via python3"| RO[".planning/orch/roles/models.yaml<br/>.planning/orch/roles/routing_lookup.py"]
+  WB -.->|"reads via python3"| SK[".planning/orch/roles/resolve_skills.py"]
   RL -.->|"files / delivers"| IB["lib/orch-events.mjs<br/>relay inbox"]
   IB -.-> RIW["relay-inbox.ts<br/><i>delivers events to the Orchestrator</i>"]
-  E --> RND["lib/run-store.mjs<br/>lib/run-relay.mjs<br/><i>run_command run folders</i>"]
+  LV --> RND["lib/run-store.mjs<br/>lib/run-relay.mjs<br/><i>run_command run folders</i>"]
 ```
 
 **Co-location requirement.** `orch-dispatch.ts` and `./lib/` must travel together. A
@@ -70,7 +79,7 @@ All these tools, and `orch_wait` and `ledger_add` with them, are **registered on
 Orchestrator's session**, because the Orchestrator is the sole control plane and a worker must
 not dispatch workers. Other sessions do not see them, so they do not pay for their descriptions
 with every model call. A session that gets the name later has the tools from its next prompt on.
-A session that loses the name keeps them; the tools in this file then refuse every call, while
+A session that loses the name keeps them; the seven tools above then refuse every call, while
 `orch_wait` and `ledger_add` do not check the name again.
 
 Identity is resolved in two steps, first hit wins:
@@ -645,16 +654,16 @@ sequenceDiagram
 | `ORCH_TARGET` | *discovered* | Pin the control-plane agent to wake. |
 | `.planning/orch/orch-home` | — | One-line pin file naming this repo's state root. |
 
-Compile-time constants in `orch-dispatch.ts`:
+Compile-time constants:
 
-| Constant | Value | Meaning |
-| --- | --- | --- |
-| `MAX_BRIEF_BYTES` | `100_000` | Larger briefs are refused; prompt with the path instead. |
-| `DEFAULT_CONFIRM_MS` | `25_000` | Turn + model confirmation window. |
-| `DEFAULT_STOP_MS` | `60_000` | Stop timeout. |
-| `POLL_MS` | `1_500` | Stop polling interval. |
-| `DEFAULT_EXEC_MS` | `60_000` | Timeout on every command the extension runs (herdr included). |
-| `SESSION_SCAN_BYTES` | `262_144` | Head of the session file scanned for the model id. |
+| Constant | Where (`lib/`) | Value | Meaning |
+| --- | --- | --- | --- |
+| `MAX_BRIEF_BYTES` | `worker-brief.ts` | `100_000` | Larger briefs are refused; prompt with the path instead. |
+| `DEFAULT_CONFIRM_MS` | `launch-worker.ts` | `25_000` | Turn + model confirmation window. |
+| `DEFAULT_STOP_MS` | `worker-tools.ts` | `60_000` | Stop timeout. |
+| `POLL_MS` | `commands.ts` | `1_500` | Stop polling interval. |
+| `DEFAULT_EXEC_MS` | `live-workers.ts` | `60_000` | Timeout on every command the extension runs (herdr included). |
+| `SESSION_SCAN_BYTES` | `model-route.ts` | `262_144` | Head of the session file scanned for the model id. |
 
 ---
 

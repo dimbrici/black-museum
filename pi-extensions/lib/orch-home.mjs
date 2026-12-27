@@ -39,7 +39,7 @@
 // Per-consumer overrides still win over the shared root, so a single lane can be
 // redirected without moving the others:
 //
-//   ORCH_RELAY_DIR          relay scripts          (orch-dispatch.ts)
+//   ORCH_RELAY_DIR          relay scripts          (relay-files.ts)
 //   ORCH_EVENTS_DIR         relay inbox            (lib/orch-events.mjs)
 //   RUN_COMMAND_RUNS_DIR    run folders            (lib/run-store.mjs)
 //

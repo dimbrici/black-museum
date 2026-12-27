@@ -61,10 +61,11 @@ describe("readAgentGet: properties", () => {
 
 describe("the orchestrator tools", () => {
   test("reads every herdr agent get through readAgentGet", async () => {
-    const { readFileSync } = await import("node:fs");
+    const { readFileSync, readdirSync } = await import("node:fs");
     const { join } = await import("node:path");
     const read = (...path) => readFileSync(join(import.meta.dirname, "..", ...path), "utf8");
-    const text = read("orch-dispatch.ts") + read("relay-inbox.ts") + read("lib", "live-workers.ts");
+    const lib = readdirSync(join(import.meta.dirname, "..", "lib")).filter((name) => name.endsWith(".ts"));
+    const text = read("orch-dispatch.ts") + read("relay-inbox.ts") + lib.map((name) => read("lib", name)).join("\n");
     const calls = text.match(/"agent",\s*"get"/g) ?? [];
     assert.equal(calls.length, 1, "one herdr agent get call site");
     assert.match(text, /readAgentGet\(await sh\(pi, "herdr", \["agent", "get", target\]\)\)/);
