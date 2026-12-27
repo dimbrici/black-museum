@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
 
+import { ORCHESTRATOR } from "../lib/caller.ts";
 import { ownFolders, readDispatches } from "../lib/lanes.ts";
 import { freshResult } from "../lib/session-turn.mjs";
 import { openPackage } from "../lib/open-package.ts";
@@ -38,6 +39,7 @@ function deps(id) {
     ownWork: (args) => helper("own_work.py", id, ...args),
   };
   return {
+    caller: ORCHESTRATOR,
     run: async (step, args = []) => steps[step](args),
     see: async (d) => ({ agent: d.own ? "own" : "gone", result: freshResult(`${absolute(d.report)}.result.json`, d.armedAt)?.result ?? null }),
     start: async () => assert.fail("own work starts no worker"),
@@ -46,6 +48,7 @@ function deps(id) {
 }
 const open = (request) =>
   openPackage({ cwd: repo, reportDir: join(dirname(repo), "reports"), words: WORDS, ...request }, {
+    caller: ORCHESTRATOR,
     run: async (json) => helper("open_package.py", json),
     see: deps("-").see,
   });

@@ -227,6 +227,11 @@ test('pack: the tarball installs a real copy that runs with no checkout behind i
       'the repository links to the home instead of copying',
     );
 
+    // The bundle holds the engine too. It asks the installed helpers, which know no T9.
+    const gate = sh(bin, ['next', 'T9'], { env, cwd: projectA });
+    assert.equal(gate.code, 8, gate.stdout);
+    assert.match(gate.stdout, /^error \(guard\): /);
+
     // Step 6: payload parity with a git root. The same framework, read from the
     // checkout, lays down the same framework files in a home of its own.
     const home2 = path.join(root, 'home2');
