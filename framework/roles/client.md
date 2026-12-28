@@ -36,6 +36,7 @@ Save the human's own words in a file, unchanged, and describe the work in anothe
   - `one_place`: does it change what the program does in only one function or one command?
 - `owned_paths`: the only files that may change, tests included.
 - `shape`, when it helps: in a few lines, which functions or types to add or change, and where.
+- `on_failure`: one line, when the change calls something outside the program (a service, another command, the disk) or does several steps that belong together. Say what is kept, what is undone and what the user sees when a call fails or the run stops halfway. Leave it out when neither applies.
 - `contract`: the choices the human's words leave open. Each row says what you chose and why, and what shows it. Do not repeat the request in rows; the worker and the reviewer get it as it is. `[]` says that nothing is open. When you are unsure how something behaves, and the answer would change the code, try it with a short throwaway script in a new temporary folder and write what it showed as the evidence. For a small task (low risk) leave it out. Without rows the claim id for `shown.json` is `request`. For a bug fix, add `regression_test`: a command that fails before the fix and passes after it.
 - `checks`: commands that must pass, besides those the repository lists itself.
 - `specs`: the spec sections it implements, as `<file>#<heading>`; or `specs_none` with the reason.

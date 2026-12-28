@@ -62,6 +62,7 @@ def quotable(repo, pkg):
     """Every text a case may quote."""
     texts = [*package_file.request(repo, pkg["id"]), pkg["objective"]]
     texts += [row[field] for row in pkg["contract"] for field in ("claim", "evidence")]
+    texts += [pkg["on_failure"]] if "on_failure" in pkg else []
     for path, heading in package_file.spec_refs(pkg):
         text = build_brief.read(os.path.join(repo, path))
         texts.append(build_brief.copy_section(text, heading, path) if heading else text)

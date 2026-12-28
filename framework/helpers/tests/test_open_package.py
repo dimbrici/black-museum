@@ -191,7 +191,7 @@ def test_a_replacement_starts_on_the_route_the_old_package_had_reached(repo, fir
 
 
 def test_the_plan_is_the_shape_and_the_open_choices_and_a_replacement_keeps_both(repo):
-    plan = {"shape": "add() in src/a.py takes a list", "contract": []}
+    plan = {"shape": "add() in src/a.py takes a list", "on_failure": "the old file stays", "contract": []}
     open_package.open_package(repo, {**REQUEST, **plan, "route": "medium-risk"})
     open_package.open_package(repo, {"replaces": "T1", "objective": "make it better"})
     for pkg_id in ("T1", "T2"):

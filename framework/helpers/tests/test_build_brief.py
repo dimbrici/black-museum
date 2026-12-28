@@ -233,6 +233,15 @@ def test_the_shape_of_the_code_comes_before_the_contract(env):
     assert "Shape of the code" not in env.ok("implementation")[0]
 
 
+def test_what_happens_on_a_failure_comes_after_the_contract(env):
+    env.pkg(env.report, **{"risk: LOW": 'risk: LOW\non_failure: "the old file stays"'})
+    text, _ = env.ok("implementation")
+    assert "\n\n## When an outside call fails or the run stops halfway\nthe old file stays\n" in text
+    assert text.index("## Contract") < text.index("## When an outside call fails")
+    env.pkg(env.report)
+    assert "When an outside call fails" not in env.ok("implementation")[0]
+
+
 def test_header_is_not_substituted(env):
     env.pkg(env.report, **{"do the thing": "keep {{id}} raw"})
     text, _ = env.ok("implementation")

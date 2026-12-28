@@ -15,6 +15,7 @@ specs_none: a reason string, when the package implements no spec section.
 contract holds the choices the human's request left open, and [] says there are none.
 Optional: risk_answers (what set the risk, see risk_answers.py),
 shape (in a few lines: the functions and types to add or change, and where),
+on_failure (one line: what stays, what is undone and what the user sees when an outside call fails or the run stops halfway),
 route (low-risk|medium-risk|high-risk, ROUTES lowest first; choose_route
 may only be raised by it), plan (path of the Planner's plan report, when the package
 is one of several from that plan), replaces (id of the package this one corrects, which is then
@@ -63,7 +64,7 @@ ROUTES = ("low-risk", "medium-risk", "high-risk")
 REQUIRED = ("id", "objective", "risk", "base", "branch", "owned_paths", "contract", "checks", "report")
 MISSING = {"contract": " (one row for each choice the request leaves open; [] when there are none)"}
 SPEC_KEYS = ("specs", "specs_none")
-OPTIONAL = ("risk_answers", "shape", "route", "plan", "replaces", "worktree", "protected_paths", "executor", "skills", "tests_may_change", "refactor")
+OPTIONAL = ("risk_answers", "shape", "on_failure", "route", "plan", "replaces", "worktree", "protected_paths", "executor", "skills", "tests_may_change", "refactor")
 REFACTOR_KEYS = ("metric", "measure", "direction", "golden")
 DIRECTIONS = ("lower", "higher")
 SUFFIX = ".package.yaml"
@@ -194,9 +195,11 @@ def _text_problems(data):
         probs.append("branch must differ from base")
     probs += [
         f"{key} must be a non-empty string"
-        for key in ("shape", "plan", "replaces", "worktree", "executor")
+        for key in ("shape", "on_failure", "plan", "replaces", "worktree", "executor")
         if key in data and not _str(data[key])
     ]
+    if _str(data.get("on_failure")) and "\n" in data["on_failure"].strip():
+        probs.append("on_failure must be one line")
     if "route" in data and data["route"] not in ROUTES:
         probs.append(f"route must be one of {'|'.join(ROUTES)}, got {data['route']!r}")
     return probs

@@ -1220,6 +1220,7 @@ function registerTools(pi: ExtensionAPI) {
       ),
       owned_paths: Type.Optional(Type.Array(Type.String(), { description: "Files or folders this work may change, tests included" })),
       shape: Type.Optional(Type.String({ description: "The shape of the code in a few lines: which functions or types to add or change, in which file. No code" })),
+      on_failure: Type.Optional(Type.String({ description: "One line, only when the change calls something outside the program or does several steps that belong together: what is kept, what is undone and what the user sees when a call fails or the run stops halfway" })),
       contract: Type.Optional(
         Type.Array(
           Type.Object({

@@ -114,6 +114,13 @@ def test_line_breaks_do_not_matter_in_a_quote(repo, quote):
     assert check(repo, "pass", {**ADD_WORKS, "quote": quote}).returncode == 0
 
 
+def test_a_case_may_quote_what_the_plan_says_about_a_failure(repo):
+    case = {**ADD_WORKS, "claim": "request", "quote": "the old file stays"}
+    refused(check(repo, "pass", case), "quote")
+    write_package(repo, "T1", text=BASE_PKG.format(id="T1", report="T1.md") + "on_failure: the old file stays\n")
+    assert check(repo, "pass", case).returncode == 0
+
+
 def test_a_quote_from_a_cited_spec_section_counts_and_from_another_one_does_not(repo):
     write(os.path.join(repo, ".planning", "specs", "s.md"), "# Spec\n\n## Feature A\n\nadds two numbers\n\n## Feature B\n\nis green\n")
     assert check(repo, "pass", {**ADD_WORKS, "quote": "adds two numbers"}).returncode == 0

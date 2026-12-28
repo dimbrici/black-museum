@@ -85,6 +85,11 @@ def test_the_shape_is_text(repo):
     assert "shape must be a non-empty string" in problems(repo, without_contract("shape: [a]\n"))
 
 
+def test_on_failure_is_one_line(repo):
+    assert package_file.load(path(repo, text=without_contract("on_failure: keep the old file\n")))["on_failure"] == "keep the old file"
+    assert "on_failure must be one line" in problems(repo, without_contract('on_failure: "a\\nb"\n'))
+
+
 def test_bad_risk(repo):
     text = BASE_PKG.format(id="T1", report="/r").replace("risk: LOW", "risk: SEVERE")
     assert any("risk" in p for p in problems(repo, text))

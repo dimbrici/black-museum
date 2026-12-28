@@ -232,6 +232,7 @@ def header(pkg, role, route, request, rules=None):
         ("Protected paths", bullets(pkg.get("protected_paths") or ["none"])),
         *([("Shape of the code", pkg["shape"].strip())] if "shape" in pkg else []),
         ("Contract", bullets(rows) or NO_CONTRACT),
+        *([("When an outside call fails or the run stops halfway", pkg["on_failure"].strip())] if "on_failure" in pkg else []),
         ("Checks", bullets([f"`{c}`" for c in pkg["checks"]] or ["none"])),
         ("Spec sections", specs),
     ]

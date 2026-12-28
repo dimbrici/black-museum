@@ -55,6 +55,7 @@ Workers do not read this skill. `orch_run` builds each implementation and review
 **Package file.** `orch_open` writes `.planning/ledger/<ID>.package.yaml` and the `READY` section. The Orchestrator gives the judgments: `objective`, `risk_answers` (`house-rules`, Risk), `owned_paths`, `contract` rows (`claim`, `evidence`) for the choices the request leaves open, and the spec sections the package implements in `specs` (`.planning/specs/<file>.md#<heading>`), or why there are none in `specs_none`. When needed it adds:
 
 - `shape`: in a few lines, which functions or types to add or change, and in which file. No code.
+- `on_failure`: one line, when the change calls something outside the program (a service, another command, the disk) or does several steps that belong together. Say what is kept, what is undone and what the user sees when a call fails or the run stops halfway. Leave it out when neither applies.
 - `checks`: commands that must pass besides the repository's own, which code picks by the owned paths.
 - `regression_test` on a contract row for a bug fix: a command that must fail on the old code and pass on the new; inline python or node code that passes on base is refused.
 - `tests_may_change`: existing test files that may lose or change assertions.

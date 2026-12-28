@@ -86,6 +86,7 @@ Small effort never overrides the Planner trigger.
 Nobody hand-writes a worker brief: `orch_run` builds each implementation and review brief from the package file and the short worker texts in [`deliver-task/fragments/`](../framework/skills/deliver-task/fragments/), so the worker never reads the whole delivery skill.
 A plan is short: the files, the shape of the code and the choices the request left open. The request itself goes along word for word, so no row repeats it.
 A doubt that would change the code is settled by a quick throwaway script, not by a guess.
+When the change calls something outside the program, one line says what happens when that call fails or the run stops halfway.
 The Orchestrator checks Planner-authored package files without rewriting them; its own get a pre-dispatch self-check.
 A direct package found deficient after that check goes to a Planner for a new package, not an in-place patch or correction cycle.
 A Planner's specification doubt gets one clarification round with the Architect; a genuinely new decision returns to the Question Pool.
