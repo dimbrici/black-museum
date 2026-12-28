@@ -1197,6 +1197,7 @@ function registerTools(pi: ExtensionAPI) {
       "Leave contract out for a small task, one whose risk answers give low risk: the human's words are the whole assignment, and orch_open says so when a contract is needed after all.",
       "The worker and the reviewer get the human's words as they are, so do not repeat or reword them. The plan adds only what those words leave out: owned_paths, shape and the open choices.",
       "A contract row settles one case that the human's words leave open and that changes the code: what you chose and why, and what will show it. Read the code you will change first. Give contract: [] when nothing is open.",
+      "When you are unsure how something behaves, and the answer would change the code, do not guess: run a short throwaway script in a new temporary folder, on a copy of the code, and write what it showed in the row's evidence.",
       "Give orch_open regression_test only for a bug fix: a command that fails on the code as it is now and passes once it is fixed. Inline python or node code that passes on base is refused; other passing commands are noted.",
     ],
     parameters: Type.Object({
