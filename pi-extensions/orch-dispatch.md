@@ -434,8 +434,8 @@ leaving labelled human layout panes untouched:
 
 | Who | Fields |
 | --- | --- |
-| The Orchestrator gives | `objective`, `risk_answers`, `owned_paths`, `contract` (`claim`, `evidence`, `regression_test` for a bug fix; not needed at low risk), `specs` or `specs_none` |
-| when needed | `checks` (beyond the repository's own), `refactor`, `tests_may_change`, `protected_paths`, `route`, `plan`, `skills`, `id`, `replaces` |
+| The Orchestrator gives | `objective`, `risk_answers`, `owned_paths`, `contract` (`claim`, `evidence`, `regression_test` for a bug fix; the choices the request leaves open, `[]` when there are none, not needed at low risk), `specs` or `specs_none` |
+| when needed | `shape` (which functions or types to add or change, and where), `checks` (beyond the repository's own), `refactor`, `tests_may_change`, `protected_paths`, `route`, `plan`, `skills`, `id`, `replaces` |
 | Code fills in | `risk` (from the answers), `id` (next free `T<n>`), claim ids, `base` (the branch checked out in the main tree), `branch` (`pkg/<id>`), `report`, `checks` (the `commands` of `checks.yaml` that concern `owned_paths`, before those the Orchestrator adds; when neither names any, those of the package merged last), and the `READY` ledger section with route, commit and time |
 
 **The risk** comes from yes/no questions (`risk_answers.py`). The repository's own are the `questions` in `checks.yaml`, each with

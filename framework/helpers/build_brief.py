@@ -230,6 +230,7 @@ def header(pkg, role, route, request, rules=None):
     blocks = request + [
         ("Owned paths", bullets(pkg["owned_paths"])),
         ("Protected paths", bullets(pkg.get("protected_paths") or ["none"])),
+        *([("Shape of the code", pkg["shape"].strip())] if "shape" in pkg else []),
         ("Contract", bullets(rows) or NO_CONTRACT),
         ("Checks", bullets([f"`{c}`" for c in pkg["checks"]] or ["none"])),
         ("Spec sections", specs),

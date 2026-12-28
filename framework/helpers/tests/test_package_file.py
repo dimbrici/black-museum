@@ -72,7 +72,17 @@ def test_low_risk_work_needs_no_contract(repo):
     lambda t: t + "plan: .planning/plans/p.md\n",
 ])
 def test_work_above_low_risk_needs_a_contract(repo, change):
-    assert "missing required field: contract" in problems(repo, change(without_contract()))
+    assert any(p.startswith("missing required field: contract") for p in problems(repo, change(without_contract())))
+
+
+def test_work_above_low_risk_may_say_that_no_choice_is_open(repo):
+    text = without_contract("contract: []\n").replace("risk: LOW", "risk: MEDIUM")
+    assert package_file.load(path(repo, text=text))["contract"] == []
+
+
+def test_the_shape_is_text(repo):
+    assert package_file.load(path(repo, text=without_contract("shape: add() takes a list\n")))["shape"] == "add() takes a list"
+    assert "shape must be a non-empty string" in problems(repo, without_contract("shape: [a]\n"))
 
 
 def test_bad_risk(repo):

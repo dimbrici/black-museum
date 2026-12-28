@@ -225,6 +225,14 @@ def test_a_brief_without_a_contract_points_at_the_request(env):
     assert "`request`" in text
 
 
+def test_the_shape_of_the_code_comes_before_the_contract(env):
+    env.pkg(env.report, **{"risk: LOW": 'risk: LOW\nshape: "add() takes a list"'})
+    text, _ = env.ok("implementation")
+    assert "## Shape of the code\nadd() takes a list\n\n## Contract\n" in text
+    env.pkg(env.report)
+    assert "Shape of the code" not in env.ok("implementation")[0]
+
+
 def test_header_is_not_substituted(env):
     env.pkg(env.report, **{"do the thing": "keep {{id}} raw"})
     text, _ = env.ok("implementation")

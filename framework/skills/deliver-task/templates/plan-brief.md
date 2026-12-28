@@ -20,7 +20,7 @@ Target size: ~40 lines. The Orchestrator fills each section; anything not listed
 
 ## P4 — Contract shape to author
 
-- Acceptance-row families the package files must contain, proof bounds to set, interpreter/PATH lines, and the executor report path for each package.
+- Open choices already known (one contract row each; the request itself is not repeated in rows), interpreter/PATH lines, and the executor report path for each package.
 
 ## FORBIDDEN in planner briefs (gate rejects; Orchestrator never rewrites)
 

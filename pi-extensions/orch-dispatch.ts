@@ -1195,7 +1195,8 @@ function registerTools(pi: ExtensionAPI) {
     promptGuidelines: [
       "Open every piece of work with orch_open, also work you will do yourself, then call orch_run with the id it returns.",
       "Leave contract out for a small task, one whose risk answers give low risk: the human's words are the whole assignment, and orch_open says so when a contract is needed after all.",
-      "A contract row says one thing that will be true when the work is done, and what will show it.",
+      "The worker and the reviewer get the human's words as they are, so do not repeat or reword them. The plan adds only what those words leave out: owned_paths, shape and the open choices.",
+      "A contract row settles one case that the human's words leave open and that changes the code: what you chose and why, and what will show it. Read the code you will change first. Give contract: [] when nothing is open.",
       "Give orch_open regression_test only for a bug fix: a command that fails on the code as it is now and passes once it is fixed. Inline python or node code that passes on base is refused; other passing commands are noted.",
     ],
     parameters: Type.Object({
@@ -1217,11 +1218,12 @@ function registerTools(pi: ExtensionAPI) {
         ),
       ),
       owned_paths: Type.Optional(Type.Array(Type.String(), { description: "Files or folders this work may change, tests included" })),
+      shape: Type.Optional(Type.String({ description: "The shape of the code in a few lines: which functions or types to add or change, in which file. No code" })),
       contract: Type.Optional(
         Type.Array(
           Type.Object({
             id: Type.Optional(Type.String({ description: "Leave out: C1, C2, ... are filled in" })),
-            claim: Type.String({ description: "What will be true when the work is done" }),
+            claim: Type.String({ description: "The choice: what will be true in a case the request leaves open, and why" }),
             evidence: Type.String({ description: "What will show it: a test, a command or an output" }),
             regression_test: Type.Optional(Type.String({ description: "Bug fix only: a command that fails before the fix and passes after it; inline python or node code that passes on base is refused" })),
           }),

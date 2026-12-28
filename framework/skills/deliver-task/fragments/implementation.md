@@ -10,6 +10,8 @@ When the brief quotes what the human asked for, those words win over the contrac
 
 When the brief lists rules that must keep holding, they hold for your change too, also in the code it calls. If the contract asks for something that breaks a rule, build what the contract asks and say in your report which rule it breaks and where. Change `docs/SPEC.md` only when a contract row asks for it.
 
+The contract holds the choices the request left open; it does not repeat the request. The shape of the code, when the brief gives one, is where to start: when the code shows a simpler or safer one, take that and say so in your report.
+
 Implement the most literal reading of the brief. Doubt that still permits implementation is built and flagged as an assumption in your report, for the reviewer to judge. A brief that is genuinely unimplementable or contradictory is stopped and reported with evidence as a brief rejection.
 
 Create files only within owned paths. Delete disposable tooling before you report, and say that you did. Report anything you find outside owned paths and leave it untouched.

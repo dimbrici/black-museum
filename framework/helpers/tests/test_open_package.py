@@ -190,6 +190,15 @@ def test_a_replacement_starts_on_the_route_the_old_package_had_reached(repo, fir
     assert got["route"] == on_route(repo, "T2") == route
 
 
+def test_the_plan_is_the_shape_and_the_open_choices_and_a_replacement_keeps_both(repo):
+    plan = {"shape": "add() in src/a.py takes a list", "contract": []}
+    open_package.open_package(repo, {**REQUEST, **plan, "route": "medium-risk"})
+    open_package.open_package(repo, {"replaces": "T1", "objective": "make it better"})
+    for pkg_id in ("T1", "T2"):
+        pkg = package_file.load(package_file.find(repo, pkg_id))
+        assert {k: pkg[k] for k in plan} == plan
+
+
 def test_a_raise_by_a_check_goes_along_through_every_replacement(repo):
     open_package.open_package(repo, REQUEST)
     old = package_file.load(package_file.find(repo, "T1"))

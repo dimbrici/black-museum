@@ -20,7 +20,8 @@ Save the human's own words in a file, unchanged, and describe the work in anothe
     "one_place": {"answer": "no"}
   },
   "owned_paths": ["calc.py", "test_calc.py"],
-  "contract": [{"claim": "add takes three numbers", "evidence": "test_calc.py"}],
+  "shape": "add() in calc.py gets an optional third argument",
+  "contract": [{"claim": "without a third number, add works as before, so that no caller changes", "evidence": "test_calc.py"}],
   "checks": ["python3 test_calc.py"],
   "specs_none": "no spec covers it"
 }
@@ -34,7 +35,8 @@ Save the human's own words in a file, unchanged, and describe the work in anothe
   - `exact_result`: does the task state the exact result it wants?
   - `one_place`: does it change what the program does in only one function or one command?
 - `owned_paths`: the only files that may change, tests included.
-- `contract`: what will be true when it is done, and what shows it. Leave it out for a small task (low risk): the human's words are the whole assignment, and the claim id for `shown.json` is `request`. For a bug fix, add `regression_test`: a command that fails before the fix and passes after it.
+- `shape`, when it helps: in a few lines, which functions or types to add or change, and where.
+- `contract`: the choices the human's words leave open. Each row says what you chose and why, and what shows it. Do not repeat the request in rows; the worker and the reviewer get it as it is. `[]` says that nothing is open. For a small task (low risk) leave it out. Without rows the claim id for `shown.json` is `request`. For a bug fix, add `regression_test`: a command that fails before the fix and passes after it.
 - `checks`: commands that must pass, besides those the repository lists itself.
 - `specs`: the spec sections it implements, as `<file>#<heading>`; or `specs_none` with the reason.
 

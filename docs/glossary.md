@@ -97,7 +97,7 @@ Orchestrator-owned work state, distinct from specification and decision truth. P
 
 ### Brief and contract
 
-Assignment terms: objective, scope, acceptance evidence, prohibitions, risk, delivery. Evidence is traceable support, not assurance; risk concerns consequences.
+The contract holds the choices the human's request left open; the request itself goes along word for word. Assignment terms: objective, scope, acceptance evidence, prohibitions, risk, delivery. Evidence is traceable support, not assurance; risk concerns consequences.
 
 ### Acceptance package
 

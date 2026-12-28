@@ -4,7 +4,7 @@
     open_package.py <repo> <request>    <request> is one JSON object
 
 The request holds judgments: objective, risk_answers, owned_paths, contract, specs or specs_none,
-and when needed checks, protected_paths, tests_may_change, refactor, route, plan, skills. An `id` is
+and when needed shape, checks, protected_paths, tests_may_change, refactor, route, plan, skills. An `id` is
 taken when the task has one already. `report_dir` says where reports go; the caller sets it.
 Code fills in the rest:
 
@@ -61,7 +61,7 @@ from change_checks import git
 
 USAGE = "usage: open_package.py <repo> <request json>"
 # In the order they are written.
-JUDGMENTS = ("objective", "risk_answers", "route", "owned_paths", "protected_paths", "tests_may_change", "contract",
+JUDGMENTS = ("objective", "risk_answers", "route", "owned_paths", "protected_paths", "tests_may_change", "shape", "contract",
              "checks", "specs", "specs_none", "refactor", "plan", "skills")
 CALL_FIELDS = ("id", "replaces", "report_dir")
 NUMBERED = re.compile(r"^T(\d+)")

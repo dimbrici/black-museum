@@ -12,7 +12,9 @@ owned_paths, contract (list of {id, claim, evidence}, ids unique, ^[A-Z]+[0-9]+$
 checks, report, and exactly one of specs or specs_none.
 specs: non-empty list of "<path>.md" or "<path>.md#<heading>" (repo-relative).
 specs_none: a reason string, when the package implements no spec section.
+contract holds the choices the human's request left open, and [] says there are none.
 Optional: risk_answers (what set the risk, see risk_answers.py),
+shape (in a few lines: the functions and types to add or change, and where),
 route (low-risk|medium-risk|high-risk, ROUTES lowest first; choose_route
 may only be raised by it), plan (path of the Planner's plan report, when the package
 is one of several from that plan), replaces (id of the package this one corrects, which is then
@@ -59,8 +61,9 @@ ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*$")
 CONTRACT_ID_RE = re.compile(r"^[A-Z]+[0-9]+$")
 ROUTES = ("low-risk", "medium-risk", "high-risk")
 REQUIRED = ("id", "objective", "risk", "base", "branch", "owned_paths", "contract", "checks", "report")
+MISSING = {"contract": " (one row for each choice the request leaves open; [] when there are none)"}
 SPEC_KEYS = ("specs", "specs_none")
-OPTIONAL = ("risk_answers", "route", "plan", "replaces", "worktree", "protected_paths", "executor", "skills", "tests_may_change", "refactor")
+OPTIONAL = ("risk_answers", "shape", "route", "plan", "replaces", "worktree", "protected_paths", "executor", "skills", "tests_may_change", "refactor")
 REFACTOR_KEYS = ("metric", "measure", "direction", "golden")
 DIRECTIONS = ("lower", "higher")
 SUFFIX = ".package.yaml"
@@ -158,11 +161,11 @@ def claim_ids(pkg):
 def _key_problems(data):
     allowed = (*REQUIRED, *OPTIONAL, *SPEC_KEYS)
     probs = [f"unknown key: {key}" for key in data if key not in allowed]
-    # An empty list of checks says that no command of the repository concerns this package.
-    left_out = {"checks"} if data.get("checks") == [] else set()
+    # An empty list is an answer: no command of the repository concerns this package, or no choice is open.
+    left_out = {key for key in ("checks", "contract") if data.get(key) == []}
     if _is_small(data):
         left_out.add("contract")
-    probs += [f"missing required field: {key}" for key in REQUIRED if _empty(data.get(key)) and key not in left_out]
+    probs += [f"missing required field: {key}{MISSING.get(key, '')}" for key in REQUIRED if _empty(data.get(key)) and key not in left_out]
     return probs
 
 
@@ -191,7 +194,7 @@ def _text_problems(data):
         probs.append("branch must differ from base")
     probs += [
         f"{key} must be a non-empty string"
-        for key in ("plan", "replaces", "worktree", "executor")
+        for key in ("shape", "plan", "replaces", "worktree", "executor")
         if key in data and not _str(data[key])
     ]
     if "route" in data and data["route"] not in ROUTES:
