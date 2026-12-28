@@ -594,7 +594,10 @@ def test_readback(real):
     fragment = os.path.join(real.skills, "deliver-task", "fragments", "readback.md")
     if not os.path.isfile(fragment):
         pytest.skip("readback.md not written yet")
-    assert "read-back brief" in real.brief("reviewer", "--readback", risk="HIGH")
+    text = real.brief("reviewer", "--readback", risk="HIGH")
+    assert "read-back brief" in text
+    assert "would change the code" in text
+    assert "Notes" in text
 
 
 def test_reviewer_high(real):
