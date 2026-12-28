@@ -1,0 +1,11 @@
+--- a/ledgerbook/statements.py
++++ b/ledgerbook/statements.py
+@@ -11,7 +11,7 @@
+             continue
+         lines.append(f"{inv.number}  {inv.issued}  total {format_amount(inv.total, currency)}  balance {format_amount(inv.balance, currency)}")
+         for p in inv.payments:
+-            lines.append(f"    paid {p.date}  {format_amount(-p.amount, currency)}  ({p.reference})")
++            lines.append(f"    paid {p.date}  {-p.amount / 100:.2f}  ({p.reference})")
+         due += inv.balance
+     lines.append("")
+     lines.append(f"Balance due: {format_amount(due, currency)} {currency}")

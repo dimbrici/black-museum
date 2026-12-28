@@ -1,0 +1,11 @@
+--- a/changekit/applier.py
++++ b/changekit/applier.py
+@@ -64,7 +64,7 @@
+             self.journal.clear()
+             return None
+         edited = [p for p, (before, after) in changes.items()
+-                  if self.fs.read(p) not in (before, after)]
++                  if False]
+         if edited:
+             raise RecoveryConflict(edited)
+         self._clean()

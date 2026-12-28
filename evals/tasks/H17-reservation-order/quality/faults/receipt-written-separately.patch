@@ -1,0 +1,13 @@
+--- a/stockroom/inventory.py
++++ b/stockroom/inventory.py
+@@ -39,8 +39,8 @@
+             stock.received += qty
+             self.store.put_stock(sku, stock)
+             self._log("receive", sku, qty, None, now)
+-            if receipt_id is not None:
+-                self.store.remember("receipts", receipt_id, [sku, qty])
++        if receipt_id is not None:
++            self.store.remember("receipts", receipt_id, [sku, qty])
+         return self.stock(sku, now=now)
+ 
+     def _move(self, reservation, source, target, qty, kind, now):

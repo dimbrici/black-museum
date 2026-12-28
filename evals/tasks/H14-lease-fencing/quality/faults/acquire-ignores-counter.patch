@@ -1,0 +1,11 @@
+--- a/leases/manager.py
++++ b/leases/manager.py
+@@ -65,7 +65,7 @@
+             }
+ 
+             def unchanged():
+-                if self.disk.read(("token", resource), 0) != last or self._live(resource):
++                if self._live(resource):
+                     raise _Changed()
+ 
+             try:

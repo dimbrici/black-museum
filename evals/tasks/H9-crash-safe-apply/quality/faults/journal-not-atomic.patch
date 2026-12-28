@@ -1,0 +1,12 @@
+--- a/changekit/journal.py
++++ b/changekit/journal.py
+@@ -32,8 +32,7 @@
+ 
+     def begin(self, changeset_id, changes):
+         self.fs.makedirs(".ck")
+-        self.fs.write(TMP, json.dumps({"id": changeset_id, "changes": changes}))
+-        self.fs.replace(TMP, PATH)
++        self.fs.write(PATH, json.dumps({"id": changeset_id, "changes": changes}))
+ 
+     def load(self):
+         """Return ``(id, {path: [before, after]})`` or None."""

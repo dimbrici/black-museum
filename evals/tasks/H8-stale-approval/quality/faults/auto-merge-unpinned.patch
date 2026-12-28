@@ -1,0 +1,11 @@
+--- a/reviews/service.py
++++ b/reviews/service.py
+@@ -170,7 +170,7 @@
+         status = self.status(cr_id)
+         if not status.mergeable:
+             raise MergeBlocked(status.missing)
+-        if only is not None and status.content_id != only:
++        if False:
+             raise MergeBlocked(["auto-merge is for other content"])
+         moved = [p for p in cr.files if self.target.read(p) != cr.base.get(p)]
+         if moved:

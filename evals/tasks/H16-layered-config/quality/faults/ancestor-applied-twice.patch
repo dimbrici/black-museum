@@ -1,0 +1,11 @@
+--- a/layercfg/profiles.py
++++ b/layercfg/profiles.py
+@@ -46,8 +46,6 @@
+         if name in trail:
+             cycle = " -> ".join(trail[trail.index(name):] + [name])
+             raise ProfileError(f"profile cycle: {cycle}")
+-        if name in order:
+-            return
+         if name not in self.bodies:
+             via = f" (extended by {trail[-1]!r})" if trail else ""
+             raise ProfileError(f"undefined profile {name!r}{via}")

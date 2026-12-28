@@ -1,0 +1,11 @@
+--- a/payouts/journal.py
++++ b/payouts/journal.py
+@@ -18,7 +18,7 @@
+             with self.path.open("rb") as fh:
+                 fh.seek(-1, os.SEEK_END)
+                 if fh.read(1) != b"\n":
+-                    lead = "\n"
++                    lead = ""
+         with self.path.open("a", encoding="utf-8") as fh:
+             fh.write(lead + json.dumps(record, sort_keys=True) + "\n")
+             fh.flush()

@@ -1,0 +1,9 @@
+--- a/changekit/history.py
++++ b/changekit/history.py
+@@ -19,5 +19,4 @@
+         if self.contains(changeset_id):
+             return
+         self.fs.makedirs(".ck")
+-        self.fs.write(TMP, (self.fs.read(PATH) or "") + changeset_id + "\n")
+-        self.fs.replace(TMP, PATH)
++        self.fs.append(PATH, changeset_id + "\n")

@@ -1,0 +1,11 @@
+--- a/layercfg/profiles.py
++++ b/layercfg/profiles.py
+@@ -29,7 +29,7 @@
+                         f"{path}: profile {name!r}: 'extends' must be a name or a list")
+                 self.parents[name] = parents
+             try:
+-                layer = migrate.upgrade(body)
++                layer = body
+             except AttributeError:
+                 raise ParseError(f"{path}: cannot read renamed keys") from None
+             self.bodies.setdefault(name, []).append((path, layer))
