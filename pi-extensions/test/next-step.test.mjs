@@ -19,7 +19,6 @@ const facts = (over = {}) => ({
   route: "medium-risk",
   routeReason: "risk tier MEDIUM",
   ledgerState: null,
-  planChecked: false,
   head: null,
   handoffReady: false,
   verdict: null,
@@ -28,7 +27,6 @@ const facts = (over = {}) => ({
   merged: false,
   mergeAuthorized: false,
   loopOpen: false,
-  readback: absent,
   implementation: absent,
   review: absent,
   ...over,
@@ -56,26 +54,8 @@ describe("nextStep: a package on its way", () => {
   }
 });
 
-describe("nextStep: high risk reads the plan back first", () => {
-  const high = (over) => facts({ route: "high-risk", ...over });
-  for (const [name, given, want] of [
-    ["not started", high(), { do: "start", work: "readback" }],
-    ["read-back matched", high({ readback: reported("match") }), { do: "record_plan_check" }],
-    ["plan checked", high({ planChecked: true, readback: reported("match") }), { do: "start", work: "implementation" }],
-  ]) {
-    test(name, () => assert.deepEqual(nextStep(given), want));
-  }
-  for (const [name, given, want] of [
-    ["raised by the handoff check", built({ route: "high-risk", handoffReady: true }), { do: "start", work: "review" }],
-    ["raised, fix cycle open", failed({ route: "high-risk", fixCycles: 1, fixingHead: HEAD, implementation: absent }), { do: "start", work: "fix", cycle: 1 }],
-  ]) {
-    test(`${name}: the code exists, so there is no plan to read back`, () => assert.deepEqual(nextStep(given), want));
-  }
-  test("a mismatch needs a new package", () => {
-    const step = nextStep(high({ readback: reported("mismatch") }));
-    assert.equal(step.do, "decide");
-    assert.match(step.why, /new package/);
-  });
+test("nextStep: high risk starts with the code; no other model has to agree with the plan first", () => {
+  assert.deepEqual(nextStep(facts({ route: "high-risk" })), { do: "start", work: "implementation" });
 });
 
 describe("nextStep: the fix loop", () => {
@@ -83,7 +63,7 @@ describe("nextStep: the fix loop", () => {
     assert.deepEqual(nextStep(failed()), { do: "start", work: "fix", cycle: 1 });
   });
   test("a fix that was recorded but never finished is started again under the same number", () => {
-    const given = failed({ route: "high-risk", planChecked: true, fixCycles: 2, fixingHead: HEAD, implementation: { state: "lost" } });
+    const given = failed({ route: "high-risk", fixCycles: 2, fixingHead: HEAD, implementation: { state: "lost" } });
     assert.deepEqual(nextStep(given), { do: "start", work: "fix", cycle: 2 });
   });
   test("a fix whose worker was lost after committing is still that fix, not a new implementation", () => {
@@ -101,7 +81,7 @@ describe("nextStep: the fix loop", () => {
   });
   for (const [route, limit] of [["medium-risk", 1], ["high-risk", 3]]) {
     test(`${route} stops after ${limit} cycle(s)`, () => {
-      const step = nextStep(failed({ route, planChecked: true, fixCycles: limit, fixingHead: "b".repeat(40) }));
+      const step = nextStep(failed({ route, fixCycles: limit, fixingHead: "b".repeat(40) }));
       assert.equal(step.do, "decide");
       assert.match(step.why, new RegExp(`${limit} fix cycle`));
     });
@@ -140,7 +120,6 @@ const anyFacts = gen.record({
   route: gen.pick(["low-risk", "medium-risk", "high-risk", null]),
   routeReason: gen.pick(["reason"]),
   ledgerState: gen.pick([null, "IMPLEMENTING", "REVIEWING", "ACCEPTED", "AWAITING_INTEGRATION", "INTEGRATED", "BLOCKED", "ESCALATED"]),
-  planChecked: gen.bool(),
   head: gen.pick([null, HEAD]),
   handoffReady: gen.bool(),
   verdict: gen.pick([null, "PASS", "FAIL"]),
@@ -149,7 +128,6 @@ const anyFacts = gen.record({
   merged: gen.bool(),
   mergeAuthorized: gen.bool(),
   loopOpen: gen.bool(),
-  readback: lane(["match", "mismatch", "insufficient"]),
   implementation: lane(["ready", "blocked", "brief_rejected"]),
   review: lane(["pass", "fail", "insufficient"]),
 });
@@ -157,7 +135,7 @@ const anyFacts = gen.record({
 describe("nextStep: for every record", () => {
   test("it never starts work beside a running worker", () => {
     forAll(anyFacts, (f) => {
-      const busy = [f.readback, f.implementation, f.review].some((l) => l.state === "running");
+      const busy = [f.implementation, f.review].some((l) => l.state === "running");
       if (busy) assert.notEqual(nextStep(f).do, "start");
     });
   });
@@ -178,38 +156,6 @@ describe("nextStep: for every record", () => {
       if (step.work === "fix") assert.ok(step.cycle >= 1 && step.cycle <= (f.route === "high-risk" ? 3 : 1), `cycle ${step.cycle}`);
     });
   });
-
-  test("R11 on the high-risk route never starts implementation while the plan is unchecked, unless there was code before", () => {
-    forAll(anyFacts, (f) => {
-      if (f.route !== "high-risk" || f.planChecked) return;
-      const codeBefore = f.implementation.state === "reported" || f.handoffReady || f.fixCycles > 0;
-      const step = nextStep(f);
-      assert.ok(
-        codeBefore || !(step.do === "start" && step.work === "implementation"),
-        `started implementation without a checked plan: ${JSON.stringify(f)}`
-      );
-    });
-
-    const uncheckedNoCode = (rand) => {
-      const f = anyFacts(rand);
-      return {
-        ...f,
-        route: "high-risk",
-        planChecked: false,
-        handoffReady: false,
-        fixCycles: 0,
-        verdict: gen.pick([null, "PASS"])(rand),
-        implementation: gen.pick([absent, running, { state: "lost" }])(rand),
-      };
-    };
-    forAll(uncheckedNoCode, (f) => {
-      const step = nextStep(f);
-      assert.ok(
-        !(step.do === "start" && step.work === "implementation"),
-        `started implementation with no code before and an unchecked plan: ${JSON.stringify(f)}`
-      );
-    });
-  });
 });
 
 /** What the harness and a worker do for each step, so a delivery can be played to its end. */
@@ -220,13 +166,11 @@ function play(route, verdicts) {
   const commit = () => String((commits += 1)).repeat(40);
   const does = {
     start(step) {
-      if (step.work === "readback") f.readback = reported("match");
-      else if (step.work === "implementation" || step.work === "fix") {
+      if (step.work === "implementation" || step.work === "fix") {
         if (step.work === "fix") Object.assign(f, { fixCycles: step.cycle, fixingHead: f.head, loopOpen: true });
         Object.assign(f, { head: commit(), implementation: reported("ready"), handoffReady: false, verdict: null, review: absent });
       } else f.review = reported(verdicts.shift());
     },
-    record_plan_check: () => (f.planChecked = true),
     check_handoff: () => (f.handoffReady = true),
     record_review: () => (f.verdict = f.review.outcome.toUpperCase()),
     accept: () => Object.assign(f, { ledgerState: "ACCEPTED", loopOpen: false }),
@@ -257,9 +201,9 @@ describe("nextStep: whole deliveries", () => {
   test("medium risk that fails twice stops for a decision", () => {
     assert.equal(play("medium-risk", ["fail", "fail"]).at(-1), "decide");
   });
-  test("high risk reads the plan back, and stops after three fixes", () => {
+  test("high risk starts with the code, and stops after three fixes", () => {
     const steps = play("high-risk", ["fail", "fail", "fail", "fail"]);
-    assert.deepEqual(steps.slice(0, 3), ["start readback", "record_plan_check", "start implementation"]);
+    assert.deepEqual(steps.slice(0, 2), ["start implementation", "check_handoff"]);
     assert.equal(steps.filter((s) => s === "start fix").length, 3);
     assert.equal(steps.at(-1), "decide");
   });

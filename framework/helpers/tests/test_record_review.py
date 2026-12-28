@@ -69,7 +69,6 @@ def test_fail_is_recorded_as_fail(repo):
     {"kind": "review", "outcome": "insufficient", "reason": "no tool", "summary": ""},
     {"kind": "review", "outcome": "question", "reason": "clarify?", "summary": ""},
     {"kind": "review", "outcome": "no_report", "reason": "stopped", "summary": ""},
-    {"kind": "readback", "outcome": "match", "summary": ""},
     {"kind": "implementation", "outcome": "ready", "summary": ""},
 ])
 def test_nothing_is_recorded_without_a_review_verdict(repo, result):

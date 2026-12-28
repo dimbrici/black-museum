@@ -20,7 +20,7 @@ describe("assign", () => {
 
   test("any package id gives names herdr and the hygiene rules accept", () => {
     const id = gen.array(gen.pick([..."aZ9-_."]), 50);
-    forAll(gen.record({ id, n: gen.int(1, 12), work: gen.pick(["readback", "implementation", "review"]) }), ({ id, n, work }) => {
+    forAll(gen.record({ id, n: gen.int(1, 12), work: gen.pick(["implementation", "review"]) }), ({ id, n, work }) => {
       const a = assign(id.join(""), "r/x.md", work, n);
       assert.ok(validateAgentName(a.agent).ok, a.agent);
       assert.ok(validateTabLabel(a.tabLabel).ok, a.tabLabel);

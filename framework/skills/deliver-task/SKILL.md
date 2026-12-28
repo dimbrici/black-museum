@@ -16,7 +16,7 @@ A standalone refactor is an ordinary package with a `refactor` block (`routes/re
 
 - **Low risk:** a worker or the Orchestrator does the task (Finish). No review. The report, linked in the ledger, is the evidence.
 - **Medium risk:** the same, plus one checked review and at most one fix cycle (`routes/review-and-fix.md`).
-- **High risk:** the whole lifecycle below, with a plan check first (`routes/high-risk.md`).
+- **High risk:** the whole lifecycle below; code checks the plan's paths and commands first (`routes/high-risk.md`).
 
 ## Plan
 
@@ -72,7 +72,7 @@ The route decides what else you read. **Medium or high risk:** `routes/review-an
 
 ## Finish
 
-**One call.** Call `orch_run` with the package id once the package is open, and again each time one of its workers reports. It reads the package's record and does whatever is open, in order: the read-back (high risk), the executor, the handoff check, the review and its verdict (medium and high risk), a fix cycle after a FAIL, the `ACCEPTED` section, the merge, and the `INTEGRATED` section. It stops when a worker is busy or a decision is needed, and says what to do next; calling it again repeats nothing that is done. Do not start those workers, run those checks or write those sections by hand. Calling it accepts what the worker handed over, so read the report, the read-back or the review first, and call it only when that satisfies you. To answer a worker's question, or to tell a stopped worker how to go on, pass `message`.
+**One call.** Call `orch_run` with the package id once the package is open, and again each time one of its workers reports. It reads the package's record and does whatever is open, in order: the executor, the handoff check, the review and its verdict (medium and high risk), a fix cycle after a FAIL, the `ACCEPTED` section, the merge, and the `INTEGRATED` section. It stops when a worker is busy or a decision is needed, and says what to do next; calling it again repeats nothing that is done. Do not start those workers, run those checks or write those sections by hand. Calling it accepts what the worker handed over, so read the report or the review first, and call it only when that satisfies you. To answer a worker's question, or to tell a stopped worker how to go on, pass `message`.
 
 **Doing low-risk work yourself.** Call `orch_run` with `self: true`. It prepares the same folder and branch a worker would get and names the folder: edit and test there, and leave Git alone. Then call `orch_run` with `shown`: for each contract id and spec reference, how it was shown, and `doubt` for anything you are not sure of. It commits, writes the report, runs the handoff check and the package's checks, and goes on to acceptance and merge. When something fails, fix it in the folder and call it with `shown` again. `self: false` hands the work to a worker instead.
 
@@ -103,7 +103,6 @@ A worker that stops is done, and code checks what that means: an implementation 
 | --- | --- | --- | --- |
 | `implementation` | Executor (`fragments/implementation.md`) | `ready` | `blocked`, `brief_rejected`, `question` |
 | `review` | Reviewer (`fragments/review-cases.md`, then `review-checked.md` or `review.md`) | – | `pass`, `fail` (with `cases`), `insufficient`, `question` |
-| `readback` | Reviewer (`fragments/readback.md`) | – | `match`, `mismatch`, `insufficient`, `question` |
 | `other` | Planner, Researcher (`check-drift`) | `done` | `blocked`, `question` |
 
 If something is missing when a worker stops, its session tells it once what, and it goes on. If it stops again, the session records `no_report` with what is missing; a review without a verdict ends here and never counts as a pass. The relay emits `turn_ended` so the Orchestrator can inspect and follow up.

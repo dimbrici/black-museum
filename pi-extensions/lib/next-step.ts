@@ -27,8 +27,6 @@ export interface PackageFacts {
   routeReason: string;
   /** The last state section in the ledger. */
   ledgerState: string | null;
-  /** The ledger holds a read-back that matched. */
-  planChecked: boolean;
   /** The package branch's head commit. The next two fields hold only for this commit. */
   head: string | null;
   handoffReady: boolean;
@@ -40,27 +38,26 @@ export interface PackageFacts {
   mergeAuthorized: boolean;
   /** A fix cycle was recorded and nothing says yet that the loop stopped. */
   loopOpen: boolean;
-  readback: Lane;
   /** The implementation in the current fix cycle; the work of an earlier cycle is "absent". */
   implementation: Lane;
   /** The review of the current head; a review of an older commit is "absent". */
   review: Lane;
 }
 
-export type LaneName = "readback" | "implementation" | "review";
+export type LaneName = "implementation" | "review";
 
 export type Step =
   | { do: "start"; work: LaneName | "recheck" }
   | { do: "start"; work: "fix"; cycle: number }
   | { do: "wait"; work: LaneName }
   | { do: "answer"; work: LaneName; question: string }
-  | { do: "record_plan_check" | "check_handoff" | "record_review" }
+  | { do: "check_handoff" | "record_review" }
   | { do: "accept" | "ask_approval" | "merge" | "record_merge" | "nothing" }
   /** The record allows no step: someone has to choose, and `why` says about what. `work` names a worker that stopped. */
   | { do: "decide"; why: string; work?: LaneName };
 
 const MAX_FIX_CYCLES: Record<Route, number> = { "low-risk": 0, "medium-risk": 1, "high-risk": 3 };
-const LANES: LaneName[] = ["readback", "implementation", "review"];
+const LANES: LaneName[] = ["implementation", "review"];
 
 const decide = (why: string, work?: LaneName): Step => ({ do: "decide", why, ...(work ? { work } : {}) });
 
@@ -73,7 +70,6 @@ export function nextStep(facts: PackageFacts): Step {
   if (!facts.route) return decide(`the route is unknown: ${facts.routeReason}`);
   return (
     openLane(facts) ??
-    planCheck(facts) ??
     fix(facts, facts.route) ??
     implementation(facts) ??
     review(facts) ??
@@ -89,16 +85,6 @@ function openLane(facts: PackageFacts): Step | null {
     if (lane.state === "reported" && lane.outcome === "question") return { do: "answer", work, question: lane.reason ?? "" };
   }
   return null;
-}
-
-function planCheck({ route, planChecked, readback, implementation: lane, handoffReady, fixCycles }: PackageFacts): Step | null {
-  if (route !== "high-risk" || planChecked) return null;
-  // A check on the finished code can raise the route. A plan is only worth checking before there is code.
-  if (lane.state === "reported" || handoffReady || fixCycles > 0) return null;
-  if (readback.state !== "reported") return { do: "start", work: "readback" };
-  if (readback.outcome === "match") return { do: "record_plan_check" };
-  if (readback.outcome === "mismatch") return decide("the read-back does not match the plan; a corrected contract is a new package");
-  return stopped("readback", readback);
 }
 
 function fix({ verdict, fixCycles, fixingHead, head, implementation: lane }: PackageFacts, route: Route): Step | null {

@@ -4,7 +4,7 @@ The extra steps of the high-risk route, moved out of `SKILL.md` so a low or medi
 
 ## High-risk plan check
 
-On the high-risk route nothing is implemented until the plan has been checked. `orch_run` first starts a fresh reviewer that reads the plan back. It writes, in about ten lines, what will be built and what done looks like, lists each mismatch with the code, and calls `orch_report` with `match` or `mismatch`. The Orchestrator compares that with the package objective. When both agree, call `orch_run` again: it appends a `## Plan checked` ledger section with `result: match` and the read-back path, and starts the executor. When the read-back says `match` but the Orchestrator does not agree, it records `BLOCKED` instead of calling `orch_run`. Code checks the plan too: the executor is refused when an owned path's directory, a protected path, a check command or a `regression_test` command does not exist. A mismatch or a failed check goes back to whoever wrote the package, and a corrected contract is a new package (Briefs, Defective packages). Fix cycles skip the plan check.
+On the high-risk route code checks the plan before the first executor starts. `orch_run` refuses when an owned path's directory, a protected path, a check command or a `regression_test` command does not exist. Such a package goes back to whoever wrote it, and a corrected contract is a new package (Briefs, Defective packages). Fix cycles skip the check. No other model has to agree with the plan first: the executor builds from the human's own words and reports a contract it cannot build as `brief_rejected`, and the reviewer tests the code against those words.
 
 ## Worktree-isolated execution
 

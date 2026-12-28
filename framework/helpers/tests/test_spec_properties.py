@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pkgtest import commit_all, git, make_repo, write
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+import build_brief
 import change_checks
 import check_family
 import check_report
@@ -425,6 +426,35 @@ def test_R8_route_never_lower_over_generated_raises_and_replacements():
                 assert rank[route_now] >= floor, (
                     f"{case}: now {route_now} is below a route already reached {routes[floor]}"
                 )
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# R11: a high-risk plan names only paths and commands that exist
+
+
+def test_R11_a_high_risk_brief_over_every_missing_part():
+    tmp = tempfile.mkdtemp(prefix="spec-r11-")
+    helpers = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    framework = os.path.dirname(helpers)
+    try:
+        repo = make_repo(tmp)
+        write(os.path.join(repo, "src", "a.py"), "a\n")
+        out = os.path.join(tmp, "brief.md")
+        for owned, protected, check, test in itertools.product([True, False], repeat=4):
+            row = {"id": "C1", "claim": "a works", "evidence": "make test",
+                   "regression_test": "true" if test else "no-such-test a"}
+            _write_pkg(repo, risk="HIGH", contract=[row],
+                       owned_paths=["src/a.py" if owned else "gone/a.py"],
+                       protected_paths=["src/a.py" if protected else "gone.py"],
+                       checks=["true" if check else "no-such-program"])
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                code = build_brief.main([repo, "T1", "implementation", "--report", "report.md", "--out", out,
+                                         "--roles-dir", os.path.join(framework, "roles"),
+                                         "--skills-dir", os.path.join(framework, "skills")])
+            case = f"owned={owned}, protected={protected}, check={check}, regression_test={test}"
+            assert (code == 0) == (owned and protected and check and test), f"{case}: {err.getvalue()}"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

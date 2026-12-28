@@ -499,7 +499,6 @@ interface LaunchParams {
   fixCycle?: number;
   findings?: string;
   takesBase?: boolean;
-  readback?: boolean;
   pane?: string;
   tabLabel?: string;
   tabCwd?: string;
@@ -828,7 +827,6 @@ function hands(pi: ExtensionAPI, ctx: ExtensionContext): Hands {
     async start(id, a) {
       const started = await launchWorker(pi, ctx, {
         role: a.work === "implementation" ? "implementation" : "reviewer",
-        readback: a.work === "readback" || undefined,
         package: id,
         agent: a.agent,
         relayTask: a.task,
@@ -1291,7 +1289,7 @@ function registerTools(pi: ExtensionAPI) {
     name: "orch_run",
     label: "Run package",
     description:
-      "Take a package to its next stop. One call reads the package's record and does every step that is open: start the read-back, executor, " +
+      "Take a package to its next stop. One call reads the package's record and does every step that is open: start the executor, " +
       "reviewer or fix cycle; run the handoff check; record the reviewer's verdict; write the ledger sections; merge into the base once the human approved it. " +
       "It works out the names, paths, cycle number and findings itself. It returns when a worker is busy or a decision is needed, and says what to do next. " +
       "With self: true you do low-risk work yourself instead of a worker, and shown hands it in; the checks are the same. " +
@@ -1300,7 +1298,7 @@ function registerTools(pi: ExtensionAPI) {
     promptGuidelines: [
       "Call orch_run with the package id once the package is open, and again each time one of its workers reports. Do not run those checks, write those ledger sections, commit or merge by hand.",
       "To do low-risk work yourself, call orch_run with self: true. It names the folder to edit in. When the work is done, call it again with shown: for each contract id and spec reference, how it was shown.",
-      "Calling orch_run accepts what the worker reported if the checks pass, so read the report, read-back or review first.",
+      "Calling orch_run accepts what the worker reported if the checks pass, so read the report or review first.",
       "Pass orch_run mergeApproval only with the human's own words that approve this merge, from the task or a later message. If they have not approved it, leave it out: the package is accepted and waits. When orch_run says the code changed after their approval, tell them what changed and wait for new words.",
       "Pass orch_run message to answer a worker's question or to tell a stopped worker how to go on. On a merge CONFLICT, tell the executor to resolve it; never resolve it by discarding a side.",
     ],

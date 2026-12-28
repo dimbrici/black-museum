@@ -101,7 +101,6 @@ const APPROVED = { mergeApproval: "merge it when the checks pass" };
 /** A package whose executor has just reported ready. */
 async function ready(route = "low-risk") {
   w.route = route;
-  if (route === "high-risk") seed("## Plan checked\n\nresult: match\n");
   await call();
   reports("ready");
 }
@@ -221,14 +220,11 @@ describe("a delivery, one call after each report", () => {
     assert.match(ledger(), /## Loop stopped\n\nreason: completed/);
   });
 
-  test("high risk: the read-back comes first and is written down", async () => {
+  test("high risk: the executor starts at once", async () => {
     w.route = "high-risk";
     await call();
-    assert.deepEqual(agents(), ["t1_readback"]);
-    reports("match");
-    await call();
-    assert.deepEqual(agents(), ["t1_readback", "t1_executor"]);
-    assert.match(ledger(), /## Plan checked\n\nresult: match\nread-back: r\/T1-readback1\.md/);
+    assert.deepEqual(agents(), ["t1_executor"]);
+    assert.deepEqual(headings(), ["IMPLEMENTING"]);
   });
 });
 

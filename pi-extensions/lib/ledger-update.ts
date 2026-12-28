@@ -158,12 +158,6 @@ function fieldOf(section: Section, key: string): string | null {
   return line ? line.slice(key.length + 2).trim() || null : null;
 }
 
-/** Whether the last `Plan checked` section says the read-back matched, as build_brief.py reads it. */
-export function planChecked(text: string): boolean {
-  const last = parseSections(text).findLast((s) => s.heading.startsWith("Plan checked"));
-  return last?.body.some((l) => l.trim() === "result: match") ?? false;
-}
-
 function checkFixLoop(current: string, title: string, replaced: string | undefined, body: string): void {
   if (isLoopStopped(title)) {
     const reason = /^\s*reason:\s*(\S+)\s*$/m.exec(body)?.[1];

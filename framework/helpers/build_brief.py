@@ -2,7 +2,7 @@
 """Build a worker brief for one package from its package file, fragments and skills.
 
     build_brief.py <repo> <package-id> <implementation|reviewer> --report PATH --out PATH
-                   [--fix N] [--findings PATH] [--takes-base] [--readback] [--client]
+                   [--fix N] [--findings PATH] [--takes-base] [--client]
                    [--roles-dir DIR] [--skills-dir DIR]
 
 The brief is a header written from the package fields (no placeholder
@@ -21,16 +21,14 @@ allows one fix cycle.
 because the two did not go together: implementation-merge.md comes first.
 
 High-risk implementation (not a --fix cycle or --takes-base) is refused until check_plan.problems is
-empty and the ledger .planning/ledger/<ID>.md has a last "## Plan checked" section with
-the line `result: match`. `--readback` (reviewer, high-risk only, no --findings) builds
-the read-back brief instead of a review brief: header, readback.md, no brief_sections.
+empty: the paths and commands the package names have to exist.
 
 `--client` is for a reviewer that a client agent starts: it has no `orch_report` tool, so
 review-client.md comes last and names `bm verdict` instead.
 
 A package with a `refactor` block adds a Refactor block to the header (metric, direction,
 measure and golden commands), implementation-refactor.md after implementation.md, and
-review-refactor.md after the review fragments (not for --readback).
+review-refactor.md after the review fragments.
 
 When docs/SPEC.md has rules (spec_rules.py), the header has a Rules that
 must keep holding block right after Spec sections, in every kind of brief.
@@ -51,7 +49,6 @@ import change_checks
 import check_plan
 import checks_record
 import choose_route
-import merge_package
 import package_file
 import resolve_skills
 import spec_rules
@@ -79,8 +76,6 @@ def read(path):
 
 
 def check_route(args, route):
-    if args.readback and route != "high-risk":
-        raise Refuse("the read-back is only for the high-risk route")
     if args.role == "reviewer" and route == "low-risk":
         raise Refuse(f"package {args.package} is on the low-risk route, which has no reviewer: accept it on the handoff check")
     if args.role == "implementation" and route == "medium-risk" and (args.fix or 0) > 1:
@@ -93,11 +88,6 @@ def check_flags(args, pkg):
         raise Refuse(f"--report {args.report} is not the package report {pkg['report']}")
     if args.role == "reviewer" and same:
         raise Refuse("--report is the package report; the review file must be a separate file")
-    if args.readback:
-        if args.role != "reviewer":
-            raise Refuse("--readback is for the reviewer role")
-        if args.findings:
-            raise Refuse("--readback cannot be combined with --findings")
     if args.takes_base and args.role != "implementation":
         raise Refuse("--takes-base is only for the implementation role")
     if args.fix is not None:
@@ -123,17 +113,11 @@ def check_list_works(repo):
         raise Refuse(f"{change_checks.LIST_RELATIVE} runs a program that is not there: {'; '.join(missing)}")
 
 
-def check_plan_done(args, pkg):
-    """High-risk implementation needs a sound plan and a read-back that matched."""
+def check_plan_works(args, pkg):
+    """The paths and commands a high-risk package names exist before anyone codes."""
     found = check_plan.problems(args.repo, pkg)
     if found:
         raise Refuse("plan check failed: " + "; ".join(found))
-    path = os.path.join(args.repo, ".planning", "ledger", f"{pkg['id']}.md")
-    checked = [b for h, b in merge_package.sections(read(path) if os.path.isfile(path) else "")
-               if h.startswith("Plan checked")]
-    if not checked or "result: match" not in (line.strip() for line in checked[-1]):
-        raise Refuse(f"high-risk package {pkg['id']} needs a '## Plan checked' ledger section "
-                     "with 'result: match' (from the read-back) before implementation")
 
 
 def scope_of(text):
@@ -230,8 +214,8 @@ def rule_section(section):
     return heading + (sep + body if sep else "")
 
 
-def header(pkg, role, route, request, readback=False, rules=None):
-    kind = "implementation" if role == "implementation" else "read-back" if readback else "review"
+def header(pkg, role, route, request, rules=None):
+    kind = "implementation" if role == "implementation" else "review"
     lines = [f"# Package {pkg['id']}: {kind} brief", ""]
     lines += [f"Objective: {pkg['objective']}", f"Risk: {pkg['risk']}", f"Route: {route}", f"Base: {pkg['base']}", f"Branch: {pkg['branch']}"]
     if pkg.get("worktree"):
@@ -284,8 +268,6 @@ def fragment(skills_dir, name, values):
 
 
 def fragment_names(args, pkg, route):
-    if args.readback:
-        return ["readback.md"]
     if args.role == "implementation":
         first = ["implementation-fix.md"] if args.fix else ["implementation-merge.md"] if args.takes_base else []
         return first + ["implementation.md"] + (
@@ -309,7 +291,7 @@ def build(args):
     except package_file.PackageError as exc:
         raise Refuse("; ".join(exc.problems))
     check_flags(args, pkg)
-    if args.readback or (args.role == "implementation" and args.fix is None):
+    if args.role == "implementation" and args.fix is None:
         check_list_works(args.repo)
     try:
         route, reason = choose_route.current(args.repo, pkg)
@@ -317,7 +299,7 @@ def build(args):
         raise Refuse(str(exc))
     check_route(args, route)
     if args.role == "implementation" and route == "high-risk" and not args.fix and not args.takes_base:
-        check_plan_done(args, pkg)
+        check_plan_works(args, pkg)
 
     cards = resolve_skills.load_role_cards(args.roles_dir)
     if args.role not in cards:
@@ -332,13 +314,13 @@ def build(args):
 
     values = {"id": pkg["id"], "base": pkg["base"], "report": args.report, "repo": args.repo, "findings": args.findings,
               "fix_cycle": None if args.fix is None else str(args.fix)}
-    parts = [header(pkg, args.role, f"{route} ({reason})", request, args.readback, rules)]
-    if args.role == "reviewer" and not args.readback:
+    parts = [header(pkg, args.role, f"{route} ({reason})", request, rules)]
+    if args.role == "reviewer":
         noted = checks_record.load(args.repo, pkg["id"]).get("handoff", {}).get("notes")
         if noted:
             parts.append("## What the checks noted\n" + bullets(noted))
     parts += [fragment(args.skills_dir, n, values) for n in fragment_names(args, pkg, route)]
-    for skill_id, heading in [] if args.readback else brief_sections(card_path):
+    for skill_id, heading in brief_sections(card_path):
         path, text = skill_text(args.skills_dir, skill_id)
         parts.append(f"<!-- from {skill_id} SKILL.md -->\n" + copy_section(text, heading, path))
     return "\n\n".join(parts) + "\n", [os.path.abspath(p) for p in skills], route
@@ -354,7 +336,6 @@ def main(argv):
     ap.add_argument("--fix", type=int)
     ap.add_argument("--findings")
     ap.add_argument("--takes-base", action="store_true")
-    ap.add_argument("--readback", action="store_true")
     ap.add_argument("--client", action="store_true")
     ap.add_argument("--roles-dir", default=HERE)
     ap.add_argument("--skills-dir", default=os.path.join(HERE, "..", "skills"))

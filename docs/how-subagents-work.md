@@ -70,13 +70,13 @@ The call returns as soon as the brief is submitted and the first state change is
 A worker that stops is done, and `orch-report.ts` decides what that means. It writes `<report>.result.json` atomically (`{ kind, outcome, head_sha, reason, summary, by, at }`), by one of two ways:
 
 - **The worker stops** (`by: "settle_hook"`). An implementation is `ready` when its report is written, its worktree is clean, and something is new since the last prompt. `head_sha` is read from git. A plan or decision is `done` when its report is written.
-- **The worker calls `orch_report`** (`by: "orch_report"`), for what code cannot know: a review's or read-back's verdict, `blocked`, `brief_rejected`, `insufficient`, `question`. The tool checks that the outcome is legal for `--orch-kind`, that the report file exists (except for `question`), and that `reason` is filled when required. For a review's `pass` or `fail` it also runs the reviewer's own cases (`review_cases.py`) and refuses a verdict they do not bear out.
+- **The worker calls `orch_report`** (`by: "orch_report"`), for what code cannot know: a review's verdict, `blocked`, `brief_rejected`, `insufficient`, `question`. The tool checks that the outcome is legal for `--orch-kind`, that the report file exists (except for `question`), and that `reason` is filled when required. For a review's `pass` or `fail` it also runs the reviewer's own cases (`review_cases.py`) and refuses a verdict they do not bear out.
 
 `ready` means "worth checking". The full handoff check (`check_report.py`) runs in `orch_run`, and a failure goes back to the same worker.
 
 The relay checks for a result only while herdr says the worker is `idle` or `done`, using `session-turn.mjs`:
 
-1. **Fresh terminal result (`mtime > armedAt`):** any outcome other than `question` or `no_report` (`ready`, `blocked`, `brief_rejected`, `pass`, `fail`, `insufficient`, `match`, `mismatch`, `done`) emits `settled` (with `ARTIFACT_OR_REPORT=<reportPath>`, `OUTCOME=`, `RESULT=`, `SUMMARY=`) and the relay exits.
+1. **Fresh terminal result (`mtime > armedAt`):** any outcome other than `question` or `no_report` (`ready`, `blocked`, `brief_rejected`, `pass`, `fail`, `insufficient`, `done`) emits `settled` (with `ARTIFACT_OR_REPORT=<reportPath>`, `OUTCOME=`, `RESULT=`, `SUMMARY=`) and the relay exits.
 2. **Fresh `question` result:** emits `question` (with `QUESTION=`) and keeps watching while the Orchestrator answers with `orch_run` `message` (or `herdr agent prompt` for a worker without a package).
 3. **No fresh result (or `no_report`):** checks the worker's pi session file for a newest assistant message whose `stopReason` is not `toolUse` (`stop`, `error`, `aborted`) written after `armedAt` (non-message entries are skipped). Saves it to `/tmp/orch/<repo>/relay/<task>-turns/<task>-turn-<id>.md`, emits `turn_ended`, and keeps watching.
 

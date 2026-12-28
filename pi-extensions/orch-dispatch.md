@@ -275,7 +275,7 @@ The inbox path comes from the generated script, not from the library.
 ### The worker's result is the completion signal
 
 Every orchestrated worker is started with `--orch-result <reportPath>.result.json` and
-`--orch-kind <implementation|review|readback|other>`. Only in those sessions does
+`--orch-kind <implementation|review|other>`. Only in those sessions does
 `orch-report.ts` (rules in `lib/orch-report.mjs`) do anything. When the worker stops,
 `agent_before_settle` writes `<reportPath>.result.json` atomically: `ready` for an
 implementation whose report is written and whose worktree is clean, `done` for another role
@@ -477,7 +477,7 @@ Whether a package was replaced is read from the package files (`replaces`), so t
 
 ```mermaid
 flowchart LR
-  B["read-back<br/>(high risk)"] --> E[executor] --> H[handoff check]
+  E[executor] --> H[handoff check]
   H -->|fails: back to the executor, twice at most| E
   H --> R{route}
   R -->|medium, high| V[review] -->|PASS| A[ACCEPTED]
@@ -510,7 +510,7 @@ nothing that is done, so it is also how a new session picks a package up.
 
 **The record.** The ledger holds the states, the fix cycles (`commit:` and `findings:` lines) and the approval.
 `<id>.checks.json` holds what the checks said, and at which commit. `<id>.lanes.json` holds the last worker of
-each kind: read-back, implementation, review. All sit in `.planning/ledger/`, and the guard refuses the
+each kind: implementation, review. All sit in `.planning/ledger/`, and the guard refuses the
 Orchestrator's hand edits of them; workers are only told not to. A worker's result counts only when it is newer than its start or its last message.
 
 **Own work** (`own_work.py`) takes the same path as a worker's. `self: true` prepares the same worktree and
@@ -521,7 +521,7 @@ result file. The handoff check then runs the package's `checks`, as it does for 
 `git archive` export, so checks that need untracked or ignored files (installed dependencies, build output)
 must set them up themselves. On a merge conflict the base is merged into the folder, markers included.
 
-**Workers** are named `<id>_executor`, `<id>_review`, `<id>_readback`, with a number from the second one on. A review goes to
+**Workers** are named `<id>_executor` and `<id>_review`, with a number from the second one on. A review goes to
 `<report>-review<n>.md`. A worker that vanished without a result is replaced.
 
 **The report in a fix cycle** (`lib/earlier-report.ts`). The fixing worker writes only about its fix. When it starts, the
@@ -535,7 +535,7 @@ Then it checks the change itself, with the checks listed in `.planning/orch/role
 The list is the human's: delete a line to turn a check off, or change its `then`, which says what a finding leads to:
 
 - `refuse`: the change goes back to the worker.
-- `raise medium-risk` or `raise high-risk`: the change goes on, on at least that route, so `orch_run` starts a reviewer next. A raise is saved in `<id>.checks.json` and never taken back, and the reviewer's brief says what caused it. A raise to high risk brings the full review by another model family. The plan read-back is skipped, because the code already exists. For `use: touches` the same raise is made when the package is opened, if it may change those paths, and then the read-back does come first.
+- `raise medium-risk` or `raise high-risk`: the change goes on, on at least that route, so `orch_run` starts a reviewer next. A raise is saved in `<id>.checks.json` and never taken back, and the reviewer's brief says what caused it. A raise to high risk brings the full review by another model family. For `use: touches` the same raise is made when the package is opened, if it may change those paths.
 - `note`: the finding is printed and shown to the reviewer.
 
 Two kinds of line can be added. `use: touches` with `paths` finds changed files under those paths. `run: <command>` is the human's own check: it runs in a copy of the finished code, gets the change as JSON on stdin, and exits 0 for nothing found or 1 with one finding per printed line. Its files live in `.planning/checks/`, and the main tree's version of that folder is the one that runs. Before a worker starts, `orch_run` refuses a list with a mistake in it or with a program that is not there.

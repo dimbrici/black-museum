@@ -41,7 +41,7 @@ export const ORCHESTRATOR: Caller = {
 
 /** The brief of a reviewer sits beside its review file (built-brief.mjs). */
 export const briefOf = (report: string) => report.replace(/\.md$/, ".brief.md");
-const HIGH_RISK = "This package needs the orchestrator: high risk asks for a plan read-back and a reviewer of another model family. Tell the human.";
+const HIGH_RISK = "This package needs the orchestrator: high risk asks for a reviewer of another model family. Tell the human.";
 
 /** Any other agent, such as Claude Code, with the `bm` command. */
 export const CLIENT: Caller = {

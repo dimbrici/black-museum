@@ -44,16 +44,15 @@ describe("resultPathFor and reportPathFor", () => {
 
 describe("OUTCOMES", () => {
   test("names the outcomes each kind may report", () => {
-    assert.deepEqual(KINDS, ["implementation", "review", "readback", "other"]);
+    assert.deepEqual(KINDS, ["implementation", "review", "other"]);
     assert.deepEqual(OUTCOMES.implementation, ["ready", "blocked", "brief_rejected", "question"]);
     assert.deepEqual(OUTCOMES.review, ["pass", "fail", "insufficient", "question"]);
-    assert.deepEqual(OUTCOMES.readback, ["match", "mismatch", "insufficient", "question"]);
     assert.deepEqual(OUTCOMES.other, ["done", "blocked", "question"]);
   });
   test("finished is not the worker's to claim; every judgment is", () => {
     assert.deepEqual(TOOL_OUTCOMES.implementation, ["blocked", "brief_rejected", "question"]);
     assert.deepEqual(TOOL_OUTCOMES.other, ["blocked", "question"]);
-    for (const kind of ["review", "readback"]) assert.deepEqual(TOOL_OUTCOMES[kind], OUTCOMES[kind]);
+    assert.deepEqual(TOOL_OUTCOMES.review, OUTCOMES.review);
   });
 });
 
@@ -96,7 +95,7 @@ describe("checkReport", () => {
   });
 
   test("insufficient needs a reason", () => {
-    assert.match(checkReport("readback", { outcome: "insufficient", summary: "" }, facts()).problem, /reason/);
+    assert.match(checkReport("review", { outcome: "insufficient", summary: "" }, facts()).problem, /reason/);
   });
 
   test("any kind may ask a question, before any report exists", () => {
@@ -147,12 +146,10 @@ describe("judgeStop", () => {
     assert.match(stop("other", { changed: false }).remind, /since your last prompt/);
   });
 
-  test("a judgment is never guessed: a review or read-back without one is not done", () => {
-    for (const kind of ["review", "readback"]) {
-      const first = stop(kind);
-      for (const outcome of OUTCOMES[kind]) assert.match(first.remind, new RegExp(outcome));
-      assert.equal(stop(kind, {}, true).result.outcome, "no_report");
-    }
+  test("a judgment is never guessed: a review without one is not done", () => {
+    const first = stop("review");
+    for (const outcome of OUTCOMES.review) assert.match(first.remind, new RegExp(outcome));
+    assert.equal(stop("review", {}, true).result.outcome, "no_report");
   });
 });
 
@@ -371,18 +368,16 @@ describe("orch-report.ts entry", () => {
     const result = join(dir, "r.md.result.json");
     writeFileSync(join(dir, "r.md"), "# review", "utf8");
     const ctx = { cwd: dir, sessionManager: { getSessionFile: () => session } };
-    for (const [kind, outcome] of [["review", "pass"], ["readback", "match"]]) {
-      const pi = fakePi({ "orch-result": result, "orch-kind": kind });
-      register(pi);
-      await pi.handlers.session_start?.({}, ctx);
-      const tool = pi.tools.find((x) => x.name === "orch_report");
-      const call = (params) => tool.execute("id", { summary: "", ...params }, undefined, undefined, ctx);
-      await assert.rejects(call({ outcome }), /your own command still runs/);
-      assert.equal(existsSync(result), false);
-      await call({ outcome: "question", reason: "Which schema?" });
-      assert.equal(readResult(result).outcome, "question");
-      rmSync(result);
-    }
+    const pi = fakePi({ "orch-result": result, "orch-kind": "review" });
+    register(pi);
+    await pi.handlers.session_start?.({}, ctx);
+    const tool = pi.tools.find((x) => x.name === "orch_report");
+    const call = (params) => tool.execute("id", { summary: "", ...params }, undefined, undefined, ctx);
+    await assert.rejects(call({ outcome: "pass" }), /your own command still runs/);
+    assert.equal(existsSync(result), false);
+    await call({ outcome: "question", reason: "Which schema?" });
+    assert.equal(readResult(result).outcome, "question");
+    rmSync(result);
   });
 
   test("a knock does not answer the question a worker asked", async (t) => {
@@ -484,7 +479,6 @@ describe("orch-report.ts entry", () => {
 
     for (const flags of [
       { "orch-result": resultPath, "orch-kind": "implementation" },
-      { "orch-result": resultPath, "orch-kind": "readback" },
       { "orch-result": resultPath },
       { "orch-kind": "review" },
       {},

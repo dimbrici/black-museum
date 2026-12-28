@@ -16,7 +16,7 @@ import { dirname } from "node:path";
 export const RESULT_SUFFIX = ".result.json";
 
 /** What a worker was dispatched to do. orch_dispatch passes it as `--orch-kind`. */
-export const KINDS = Object.freeze(["implementation", "review", "readback", "other"]);
+export const KINDS = Object.freeze(["implementation", "review", "other"]);
 
 /**
  * The outcomes each kind may have. One table, so an outcome can't land on the wrong kind.
@@ -26,7 +26,6 @@ export const KINDS = Object.freeze(["implementation", "review", "readback", "oth
 export const OUTCOMES = Object.freeze({
   implementation: Object.freeze(["ready", "blocked", "brief_rejected", "question"]),
   review: Object.freeze(["pass", "fail", "insufficient", "question"]),
-  readback: Object.freeze(["match", "mismatch", "insufficient", "question"]),
   other: Object.freeze(["done", "blocked", "question"]),
 });
 

@@ -22,7 +22,6 @@ FRAGMENTS = {
     "review-recheck.md": "RE-REVIEW {{id}} from {{findings}}\n",
     "implementation-refactor.md": "REFACTOR-IMPL {{id}}\n",
     "review-refactor.md": "REFACTOR-REVIEW {{id}}\n",
-    "readback.md": "READBACK {{id}} to={{report}}\n",
 }
 SKILL_TMPL = "---\nname: {id}\nmetadata:\n  scope: {scope}\n---\n\n# {id}\n\nbody of {id}\n"
 GAMMA = """---
@@ -64,9 +63,6 @@ MEDIUM = {"risk: LOW": "risk: MEDIUM"}
 HIGH = {"risk: LOW": "risk: HIGH"}
 
 
-MISSING = "high-risk package T1 needs a '## Plan checked' ledger section with 'result: match' (from the read-back) before implementation"
-
-
 class Brief:
     def __init__(self, tmp):
         self.tmp = tmp
@@ -89,10 +85,6 @@ class Brief:
         self.findings = os.path.join(t, "findings.md")
         write(self.findings, "finding 1\n")
         self.pkg(self.report)
-
-    def ledger(self, *sections):
-        text = "# T1\n" + "".join(f"\n## {h}\n{b}\n" for h, b in sections)
-        write(os.path.join(self.repo, ".planning", "ledger", "T1.md"), text)
 
     def pkg(self, report, **edits):
         text = BASE_PKG.format(id="T1", report=report)
@@ -145,11 +137,9 @@ class Real:
         self.findings = os.path.join(tmp, "findings.md")
         write(self.findings, "x\n")
 
-    def brief(self, role, *extra, risk="LOW", readback=False, refactor=""):
+    def brief(self, role, *extra, risk="LOW", refactor=""):
         os.makedirs(os.path.join(self.repo, "src"), exist_ok=True)
         os.makedirs(os.path.join(self.repo, "tests"), exist_ok=True)
-        if risk == "HIGH" and role == "implementation" and not extra:
-            write(os.path.join(self.repo, ".planning", "ledger", "T1.md"), "## Plan checked\nresult: match\n")
         text = BASE_PKG.format(id="T1", report=self.report).replace("risk: LOW", f"risk: {risk}") + refactor
         write_package(self.repo, "T1", text=text)
         report = self.report if role == "implementation" else os.path.join(self.tmp, "rv.md")
@@ -362,50 +352,14 @@ def test_reviewer_ignores_package_skills(env):
     assert [os.path.basename(os.path.dirname(p)) for p in info["skills"]] == ["alpha", "gamma"]
 
 
-def test_readback_brief(env):
+def test_high_implementation_needs_no_second_opinion_on_the_plan(env):
     env.pkg(env.report, **HIGH)
-    review = os.path.join(env.tmp, "T1-readback.md")
-    text, info = env.ok("reviewer", "--readback", report=review)
-    assert text.startswith("# Package T1: read-back brief\n")
-    assert f"READBACK T1 to={review}" in text
-    for no in ("REVIEW T1", "FULL review", "CHECKED", "## Mode: diff", "<!-- from"):
-        assert no not in text
-    assert info["route"] == "high-risk"
-
-
-def test_readback_refusals(env):
-    review = os.path.join(env.tmp, "T1-readback.md")
-    env.pkg(env.report, **MEDIUM)
-    env.refused("reviewer", "--readback", expect="the read-back is only for the high-risk route", report=review)
-    env.pkg(env.report, **HIGH)
-    env.refused("implementation", "--readback", expect="--readback is for the reviewer role")
-    env.refused("reviewer", "--readback", "--findings", env.findings, expect="--findings", report=review)
-    env.refused("reviewer", "--readback", expect="report", report=env.report)
-
-
-def test_high_implementation_needs_ledger(env):
-    env.pkg(env.report, **HIGH)
-    env.refused("implementation", expect=MISSING)
-    env.ledger(("Plan checked", "result: mismatch"))
-    env.refused("implementation", expect=MISSING)
-    env.ledger(("Other", "result: match"))
-    env.refused("implementation", expect=MISSING)
-    env.ledger(("Plan checked", "notes\n  result: match  "))
     text, _ = env.ok("implementation")
     assert "EXEC T1" in text
 
 
-def test_last_plan_checked_wins(env):
-    env.pkg(env.report, **HIGH)
-    env.ledger(("Plan checked", "result: match"), ("Plan checked (again)", "result: mismatch"))
-    env.refused("implementation", expect=MISSING)
-    env.ledger(("Plan checked", "result: mismatch"), ("Plan checked (again)", "result: match"))
-    env.ok("implementation")
-
-
 def test_high_implementation_plan_check_fails(env):
     env.pkg(env.report, **HIGH)
-    env.ledger(("Plan checked", "result: match"))
     os.rmdir(os.path.join(env.repo, "src"))
     env.refused("implementation", expect="plan check failed: owned path src/a.py: src does not exist")
 
@@ -584,13 +538,6 @@ def test_implementation_high(real):
     assert "Route: high-risk" in real.brief("implementation", risk="HIGH")
 
 
-def test_readback(real):
-    fragment = os.path.join(real.skills, "deliver-task", "fragments", "readback.md")
-    if not os.path.isfile(fragment):
-        pytest.skip("readback.md not written yet")
-    assert "read-back brief" in real.brief("reviewer", "--readback", risk="HIGH")
-
-
 def test_reviewer_high(real):
     text = real.brief("reviewer", risk="HIGH")
     assert "## Mode: diff" in text
@@ -638,12 +585,6 @@ def test_refactor_review_fragment(env):
     assert text.index("FULL review") < text.index("REFACTOR-REVIEW T1")
 
 
-def test_refactor_not_in_readback(env):
-    refactor_pkg(env, **HIGH)
-    text, _ = env.ok("reviewer", "--readback", report=os.path.join(env.tmp, "rb.md"))
-    assert "READBACK T1" in text and "REFACTOR-REVIEW" not in text
-
-
 def test_no_refactor_no_fragment_or_block(env):
     text, _ = env.ok("implementation")
     assert "REFACTOR" not in text and "## Refactor" not in text
@@ -658,7 +599,6 @@ def test_real_refactor_fragments(real):
     assert "This package is a refactor" in text and "## Refactor" in text
     text = real.brief("reviewer", risk="MEDIUM", refactor=refactor)
     assert "This package is a refactor" in text
-    assert "This package is a refactor" not in real.brief("reviewer", "--readback", risk="HIGH", refactor=refactor)
 
 
 def said(env, *messages):
@@ -786,15 +726,6 @@ def test_rules_block_is_in_review_brief(env):
     _write_rules(env.repo)
     env.pkg(env.report, **MEDIUM)
     text, _ = env.ok("reviewer", report=os.path.join(env.tmp, "T1-review.md"))
-    _rules_block_checks(text)
-
-
-def test_rules_block_is_in_readback_brief(env):
-    _write_rules(env.repo)
-    env.pkg(env.report, **HIGH)
-    text, _ = env.ok(
-        "reviewer", "--readback", report=os.path.join(env.tmp, "T1-readback.md")
-    )
     _rules_block_checks(text)
 
 

@@ -198,6 +198,7 @@ function putPackage(id, risk = "MEDIUM") {
   git("commit", "-qm", `work ${id}`);
   const head = git("rev-parse", branch);
   git("checkout", "-q", "main");
+  mkdirSync(join(repo, "src"), { recursive: true });
   put(
     `.planning/ledger/${id}.package.yaml`,
     [
@@ -211,8 +212,8 @@ function putPackage(id, risk = "MEDIUM") {
 }
 
 /** A package whose implementation is reported ready, so the next orch_run call starts the reviewer. */
-async function packageReadyForReview(id) {
-  const { src, reportPath, head } = putPackage(id);
+async function packageReadyForReview(id, risk) {
+  const { src, reportPath, head } = putPackage(id, risk);
   const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed(`do ${id}`) }];
   const call = async () => {
     const result = await tool.execute("id", { id }, ...ctx);
@@ -312,9 +313,7 @@ test("when the reviewer is not ready and reviewer_backup is half-written, the er
 test("a HIGH-risk backup of the executor's family is refused with the primary's reason, and nothing starts", async (t) => {
   if (missing) return t.skip(`UNVERIFIED: ${missing}`);
   const original = readFileSync(modelsFile(), "utf8");
-  const id = "T56";
-  putPackage(id, "HIGH");
-  const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed(`do ${id}`) }];
+  const call = await packageReadyForReview("T56", "HIGH");
   try {
     writeFileSync(
       modelsFile(),
@@ -323,7 +322,7 @@ test("a HIGH-risk backup of the executor's family is refused with the primary's 
     trouble = { refuseModels: ["fake/judge"] };
     const tabs = tabsCreated;
     const lastStart = readFileSync(fake("last-start"), "utf8");
-    await assert.rejects(tool.execute("id", { id }, ...ctx), (err) => {
+    await assert.rejects(call(), (err) => {
       assert.match(err.message, /reviewer_backup family a equals the executor family a/);
       assert.match(err.message, /fake\/judge/);
       assert.match(err.message, /400 insufficient credits/);
@@ -331,7 +330,7 @@ test("a HIGH-risk backup of the executor's family is refused with the primary's 
     });
     assert.equal(tabsCreated, tabs);
     assert.equal(readFileSync(fake("last-start"), "utf8"), lastStart);
-    assert.equal(existsSync(agentFile("t56_readback")), false);
+    assert.equal(existsSync(agentFile("t56_review")), false);
   } finally {
     writeFileSync(modelsFile(), original);
     trouble = {};

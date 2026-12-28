@@ -2,7 +2,7 @@
  * How an orchestrated worker hands its work back.
  *
  * orch_run and orch_dispatch start each worker with `--orch-result <report>.result.json` and
- * `--orch-kind <implementation|review|readback|other>`. Only then does this extension do
+ * `--orch-kind <implementation|review|other>`. Only then does this extension do
  * anything; every other pi session sees nothing.
  *
  * When the worker stops, the `agent_before_settle` hook decides what that means
@@ -115,7 +115,7 @@ export default function (pi: ExtensionAPI) {
     default: "",
   });
   pi.registerFlag("orch-kind", {
-    description: "What the orchestrated worker was dispatched to do: implementation, review, readback or other",
+    description: "What the orchestrated worker was dispatched to do: implementation, review or other",
     type: "string",
     default: "",
   });
@@ -175,7 +175,7 @@ export default function (pi: ExtensionAPI) {
       async execute(_id: string, params: any, _signal: any, _onUpdate: any, ctx: any) {
         const checked = checkReport(kind, params, { reportExists: reportWrittenAt(resultPath) !== null });
         if (!checked.ok) throw new Error(`orch_report refused: ${checked.problem}`);
-        if (["pass", "fail", "match", "mismatch"].includes(params.outcome) && commandRuns(ctx?.sessionManager?.getSessionFile?.())) {
+        if (isVerdict(kind, params.outcome) && commandRuns(ctx?.sessionManager?.getSessionFile?.())) {
           throw new Error("orch_report refused: your own command still runs. End your turn and report when it wakes you, or stop it with run_command stop.");
         }
         if (isVerdict(kind, params.outcome)) await casesAgree(ctx.cwd, checked.result);

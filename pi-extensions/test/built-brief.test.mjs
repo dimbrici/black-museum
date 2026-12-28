@@ -40,17 +40,6 @@ describe("briefPlan", () => {
     assert.deepEqual(plan.args.slice(-2), ["--findings", "f.md"]);
   });
 
-  test("a read-back passes --readback", () => {
-    const plan = briefPlan({ role: "reviewer", package: "P1", reportPath: "r/P1-readback.md", readback: true });
-    assert.equal(plan.out, "r/P1-readback.brief.md");
-    assert.deepEqual(plan.args.slice(-1), ["--readback"]);
-  });
-
-  test("readback is only for the reviewer", () => {
-    assert.match(briefPlan({ ...base, role: "implementation", package: "P1", readback: true }).error, /readback/);
-    assert.match(briefPlan({ ...base, role: "planning", briefPath: "b.md", readback: true }).error, /readback/);
-  });
-
   test("a report path without .md still gets a .brief.md sibling", () => {
     assert.equal(briefPlan({ role: "reviewer", package: "P1", reportPath: "r/review" }).out, "r/review.brief.md");
   });
@@ -72,21 +61,20 @@ describe("briefPlan", () => {
   test("other roles keep a hand-written brief and take no build options", () => {
     assert.deepEqual(briefPlan({ ...handWritten, role: "planning" }), { build: false, kind: "other" });
     assert.match(briefPlan({ ...base, role: "planning" }).error, /needs briefPath/);
-    assert.match(briefPlan({ ...base, role: "planning", briefPath: "b.md", fixCycle: 1 }).error, /fixCycle, findings and readback/);
+    assert.match(briefPlan({ ...base, role: "planning", briefPath: "b.md", fixCycle: 1 }).error, /fixCycle and findings are only/);
   });
 
   test("the kind decides which outcomes the worker may report", () => {
     const kind = (p) => briefPlan({ ...base, package: "P1", ...p }).kind;
     assert.equal(kind({ role: "implementation" }), "implementation");
     assert.equal(kind({ role: "reviewer" }), "review");
-    assert.equal(kind({ role: "reviewer", readback: true }), "readback");
     assert.equal(briefPlan({ ...handWritten, role: "research" }).kind, "other");
   });
 
   test("every worker fragment names orch_report and carries no old text marker", () => {
     const dir = join(import.meta.dirname, "..", "..", "framework", "skills", "deliver-task", "fragments");
-    const oldMarker = /\b(IMPLEMENTATION_READY_FOR_REVIEW|IMPLEMENTATION_BLOCKED|BRIEF_REJECTED|REVIEW_COMPLETE|REVIEW_INSUFFICIENT|READBACK_COMPLETE)\b/;
-    for (const name of ["implementation.md", "review.md", "review-cases.md", "review-checked.md", "review-full.md", "readback.md"]) {
+    const oldMarker = /\b(IMPLEMENTATION_READY_FOR_REVIEW|IMPLEMENTATION_BLOCKED|BRIEF_REJECTED|REVIEW_COMPLETE|REVIEW_INSUFFICIENT)\b/;
+    for (const name of ["implementation.md", "review.md", "review-cases.md", "review-checked.md", "review-full.md"]) {
       const text = readFileSync(join(dir, name), "utf8");
       assert.match(text, /\borch_report\b/, `${name} must instruct the worker to finish with orch_report`);
       assert.doesNotMatch(text, oldMarker, `${name} still carries an old text marker`);

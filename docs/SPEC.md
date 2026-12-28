@@ -96,11 +96,11 @@ Test: `pi-extensions/test/package-life.test.mjs`
 
 ## R11: A high-risk plan is checked before code
 
-On the high-risk route no worker starts the implementation before the plan was read back and matched, unless a check raised the route after the code existed.
+On the high-risk route no worker gets a brief for new code while an owned path's directory, a protected path, a check command or a regression test command that the package names does not exist.
 
-Kept in: `pi-extensions/lib/next-step.ts`, `framework/helpers/build_brief.py`
+Kept in: `framework/helpers/check_plan.py`, `framework/helpers/build_brief.py`
 
-Test: `pi-extensions/test/next-step.test.mjs`
+Test: `framework/helpers/tests/test_spec_properties.py`
 
 ## R12: High risk gets another model family
 

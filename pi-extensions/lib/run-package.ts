@@ -2,8 +2,8 @@
  * The engine of orch_run and `bm next`: read what the record says about a package, carry out the
  * one step that is open, and go on until a worker is busy or someone has to decide.
  *
- *   read-back (high risk) -> implementation -> handoff check -> review -> fix cycles
- *   -> ACCEPTED -> human approval -> merge -> INTEGRATED
+ *   implementation -> handoff check -> review -> fix cycles -> ACCEPTED -> human approval
+ *   -> merge -> INTEGRATED
  *
  * nextStep decides which step is open; the helpers (check_report.py, review_snapshot.py,
  * record_review.py, merge_package.py) decide whether a check passes; ledgerUpdate writes.
@@ -20,7 +20,7 @@ import type { Caller } from "./caller.ts";
 import { putBack, setAside } from "./earlier-report.ts";
 import { assign, closeOwn, laneState, ownWork, readDispatches, writeDispatch } from "./lanes.ts";
 import type { Assignment, Dispatch, Dispatches, Sighting } from "./lanes.ts";
-import { fixLoop, packageLedger, planChecked } from "./ledger-update.ts";
+import { fixLoop, packageLedger } from "./ledger-update.ts";
 import type { FixLoop } from "./ledger-update.ts";
 import { nextStep } from "./next-step.ts";
 import type { LaneName, PackageFacts, Route, Step } from "./next-step.ts";
@@ -182,12 +182,11 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const res = await deps.run("status");
     if (res.code !== 0) throw new Error(output(res) || `no status for package ${id}`);
     const status: Status = JSON.parse(res.stdout);
-    const text = ledger.read();
-    const loop = fixLoop(text);
+    const loop = fixLoop(ledger.read());
     const workers = readDispatches(cwd, id);
     const seen: World["seen"] = {};
     for (const work of Object.keys(workers) as LaneName[]) seen[work] = await deps.see(workers[work]!);
-    return { status, loop, workers, seen, facts: gather(status, loop, planChecked(text), workers, seen) };
+    return { status, loop, workers, seen, facts: gather(status, loop, workers, seen) };
   }
 
   /** Do one step. A result ends the call; null means the record moved on, so read it again. */
@@ -208,9 +207,6 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       case "decide":
         if (step.work === "implementation" && ownWork(workers)) return workOn(ownWork(workers)!, `${step.why}.`);
         return { outcome: "blocked", text: `${id} needs a decision: ${step.why}.${step.work ? `\n${howToGoOn(step.work)}` : caller.writesCode ? `\nNEXT: ${caller.giveUp}.` : ""}` };
-      case "record_plan_check":
-        ledger.append("Plan checked", `result: match\nread-back: ${workers.readback!.report}`);
-        return null;
       case "check_handoff":
         return checkHandoff();
       case "record_review":
@@ -492,7 +488,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
   }
 }
 
-function gather(status: Status, loop: FixLoop, checked: boolean, workers: Dispatches, seen: World["seen"]): PackageFacts {
+function gather(status: Status, loop: FixLoop, workers: Dispatches, seen: World["seen"]): PackageFacts {
   const now = { head: status.head, cycle: loop.cycles };
   const lane = (work: LaneName) => laneState(work, workers[work], seen[work], now);
   const handoffReady = status.missing !== "handoff";
@@ -504,7 +500,6 @@ function gather(status: Status, loop: FixLoop, checked: boolean, workers: Dispat
     route: status.route,
     routeReason: status.reason,
     ledgerState: status.state,
-    planChecked: checked,
     head: status.head,
     handoffReady,
     verdict: status.review,
@@ -513,7 +508,6 @@ function gather(status: Status, loop: FixLoop, checked: boolean, workers: Dispat
     merged: status.merged !== null,
     mergeAuthorized: status.authorized,
     loopOpen: loop.open,
-    readback: lane("readback"),
     implementation,
     review: lane("review"),
   };
