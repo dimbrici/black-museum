@@ -96,9 +96,9 @@ Test: `pi-extensions/test/package-life.test.mjs`
 
 ## R11: A high-risk plan is checked before code
 
-On the high-risk route no worker starts the implementation before the plan was read back and matched, unless a check raised the route after the code existed.
+On the high-risk route no worker starts the implementation before the plan was read back once, and matched or was corrected in a new package after a mismatch, unless a check raised the route after the code existed.
 
-Kept in: `pi-extensions/lib/next-step.ts`, `framework/helpers/build_brief.py`
+Kept in: `pi-extensions/lib/next-step.ts`, `framework/helpers/build_brief.py`, `framework/helpers/open_package.py`
 
 Test: `pi-extensions/test/next-step.test.mjs`
 
