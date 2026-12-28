@@ -146,38 +146,41 @@ def test_R4_review_verdict_over_every_case_combination():
     try:
         repo = make_repo(tmp)
         _branch_with_a(repo)
-        _write_pkg(
-            repo,
-            contract=[
-                {"id": "C1", "claim": "a works", "evidence": "make test"},
-                {"id": "C2", "claim": "b works", "evidence": "make test"},
-            ],
-        )
-        pkg = package_file.load(package_file.find(repo, "T1"))
         review = os.path.join(tmp, "review.md")
         rows = ["C1", "C2"]
         choices = ["none", "passing", "failing", "not_tested"]
-        for outcome in ("pass", "fail"):
-            for picked in itertools.product(choices, repeat=len(rows)):
-                cases = []
-                for row, choice in zip(rows, picked):
-                    if choice == "none":
-                        continue
-                    if choice == "not_tested":
-                        cases.append({"claim": row, "quote": "do the thing",
-                                      "not_tested": "read it", "at": "src/a.py:1"})
-                    else:
-                        run = "true" if choice == "passing" else "exit 1"
-                        cases.append({"claim": row, "quote": "do the thing", "run": run})
-                result = {"kind": "review", "outcome": outcome, "cases": cases}
-                problems, failing = review_cases.judge(repo, pkg, review, result)
-                has_case = {c["claim"] for c in cases} == set(rows)
-                any_fail = any(c.get("run") == "exit 1" for c in cases)
-                allowed = (has_case and not any_fail) if outcome == "pass" else any_fail
-                case = f"outcome={outcome!r}, rows={picked!r}"
-                assert (not problems) == allowed, (
-                    f"{case}: problems={problems!r}, failing={len(failing)}; rule allows={allowed}"
-                )
+        for risk in ("MEDIUM", "HIGH"):
+            _write_pkg(
+                repo,
+                risk=risk,
+                contract=[
+                    {"id": "C1", "claim": "a works", "evidence": "make test"},
+                    {"id": "C2", "claim": "b works", "evidence": "make test"},
+                ],
+            )
+            pkg = package_file.load(package_file.find(repo, "T1"))
+            for outcome in ("pass", "fail"):
+                for picked in itertools.product(choices, repeat=len(rows)):
+                    cases = []
+                    for row, choice in zip(rows, picked):
+                        if choice == "none":
+                            continue
+                        if choice == "not_tested":
+                            cases.append({"claim": row, "quote": "do the thing",
+                                          "not_tested": "read it", "at": "src/a.py:1"})
+                        else:
+                            run = "true" if choice == "passing" else "exit 1"
+                            cases.append({"claim": row, "quote": "do the thing", "run": run})
+                    result = {"kind": "review", "outcome": outcome, "cases": cases}
+                    problems, failing = review_cases.judge(repo, pkg, review, result)
+                    has_case = {c["claim"] for c in cases} == set(rows)
+                    any_fail = any(c.get("run") == "exit 1" for c in cases)
+                    uncovered_high = risk == "HIGH" and not has_case
+                    allowed = (not any_fail and not uncovered_high) if outcome == "pass" else any_fail
+                    case = f"risk={risk}, outcome={outcome!r}, rows={picked!r}"
+                    assert (not problems) == allowed, (
+                        f"{case}: problems={problems!r}, failing={len(failing)}; rule allows={allowed}"
+                    )
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

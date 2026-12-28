@@ -102,7 +102,7 @@ A worker that stops is done, and code checks what that means: an implementation 
 | Kind | Roles | By stopping | With `orch_report` |
 | --- | --- | --- | --- |
 | `implementation` | Executor (`fragments/implementation.md`) | `ready` | `blocked`, `brief_rejected`, `question` |
-| `review` | Reviewer (`fragments/review-cases.md`, then `review-checked.md` or `review.md`) | – | `pass`, `fail` (with `cases`), `insufficient`, `question` |
+| `review` | Reviewer (`fragments/review-checked.md` on medium risk, or `fragments/review-cases.md` then `review.md` on high risk) | – | `pass`, `fail` (with at most 10 `cases`; a fail needs one on any route), `insufficient`, `question` |
 | `readback` | Reviewer (`fragments/readback.md`) | – | `match`, `mismatch`, `insufficient`, `question` |
 | `other` | Planner, Researcher (`check-drift`) | `done` | `blocked`, `question` |
 

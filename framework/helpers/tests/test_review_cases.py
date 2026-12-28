@@ -88,10 +88,37 @@ def refused(res, *words):
         assert word in res.stdout + res.stderr
 
 
-def test_ok_needs_a_case_for_every_claim(repo):
-    refused(check(repo, "pass"), "C1 has no case")
-    assert check(repo, "pass", ADD_WORKS).returncode == 0
 
+def set_contract(repo, ids, risk="HIGH"):
+    rows = "\n".join(
+        f'  - {{id: {row_id}, claim: "a works", evidence: "make test"}}' for row_id in ids
+    )
+    text = BASE_PKG.format(id="T1", report="r.md")
+    text = text.replace("risk: LOW", f"risk: {risk}")
+    start = text.index("contract:\n")
+    end = text.index("checks:", start)
+    write_package(repo, "T1", text=text[:start] + f"contract:\n{rows}\n" + text[end:])
+
+def test_a_medium_ok_needs_no_cases(repo):
+    assert check(repo, "pass").returncode == 0
+
+
+def test_eleven_cases_are_refused(repo):
+    refused(check(repo, "pass", *([ADD_WORKS] * 11)), "at most 10")
+
+
+def test_a_high_risk_ok_with_twelve_rows_needs_ten_covered(repo):
+    ids = [f"C{n}" for n in range(1, 13)]
+    set_contract(repo, ids)
+    assert check(repo, "pass", *[{**ADD_WORKS, "claim": i} for i in ids[:10]]).returncode == 0
+    refused(check(repo, "pass", *[{**ADD_WORKS, "claim": i} for i in ids[:9]]), "at least 10")
+
+
+def test_a_high_risk_ok_with_three_rows_needs_all_three(repo):
+    ids = ["C1", "C2", "C3"]
+    set_contract(repo, ids)
+    refused(check(repo, "pass", *[{**ADD_WORKS, "claim": i} for i in ids[:2]]), "C3 has no case")
+    assert check(repo, "pass", *[{**ADD_WORKS, "claim": i} for i in ids]).returncode == 0
 
 def test_ok_is_refused_while_a_case_fails_and_the_output_is_shown(repo):
     refused(check(repo, "pass", ADD_WORKS, PRINTS), "case 2", "prints.py", "AssertionError: 2.0 s")
@@ -214,6 +241,7 @@ def test_after_a_fail_the_same_case_must_pass_even_if_the_next_reviewer_leaves_i
     assert record(repo, "fail", PRINTS).returncode == 0
     write(os.path.join(repo, "rev2.md"), "fine\n")
     cases(repo, "rev2.md")
+    refused(check(repo, "pass", review="rev2.md"), "earlier review", "prints.py")
     refused(check(repo, "pass", ADD_WORKS, review="rev2.md"), "earlier review", "prints.py")
     assert check(repo, "fail", ADD_WORKS, review="rev2.md").returncode == 0, "the earlier case is failing case enough"
     fix(repo)

@@ -13,7 +13,7 @@ role's fragments from <skills-dir>/deliver-task/fragments
 the sections the role card lists in `brief_sections` (`<skill-id>#<heading>`).
 
 The route (low-risk, medium-risk, high-risk) comes from choose_route.py; it is shown in the header and sets the review
-fragments: review-cases.md, then medium-risk gets review-checked.md, high-risk gets review.md (plus
+fragments: medium-risk gets review-checked.md, high-risk gets review-cases.md then review.md (plus
 review-full.md for risk tier HIGH), low-risk has no reviewer. The medium-risk route
 allows one fix cycle.
 
@@ -22,7 +22,7 @@ because the two did not go together: implementation-merge.md comes first.
 
 High-risk implementation (not a --fix cycle or --takes-base) is refused until check_plan.problems is
 empty and the ledger .planning/ledger/<ID>.md has a last "## Plan checked" section with
-the line `result: match`. `--readback` (reviewer, high-risk only, no --findings) builds
+the line `result: match` or `result: corrected`. `--readback` (reviewer, high-risk only, no --findings) builds
 the read-back brief instead of a review brief: header, readback.md, no brief_sections.
 
 `--client` is for a reviewer that a client agent starts: it has no `orch_report` tool, so
@@ -291,11 +291,11 @@ def fragment_names(args, pkg, route):
         return first + ["implementation.md"] + (
             ["implementation-refactor.md"] if "refactor" in pkg else [])
     names = ["review-recheck.md"] if args.findings else []
-    names += ["review-cases.md"]
     if route == "medium-risk":
         names += ["review-checked.md"]
     else:
-        names += ["review.md"] + (["review-full.md"] if choose_route.needs_full_review(args.repo, pkg) else [])
+        names += ["review-cases.md", "review.md"]
+        names += ["review-full.md"] if choose_route.needs_full_review(args.repo, pkg) else []
     names += ["review-refactor.md"] if "refactor" in pkg else []
     return names + (["review-client.md"] if args.client else [])
 

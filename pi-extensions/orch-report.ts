@@ -56,7 +56,7 @@ const CASES = Type.Array(
     not_tested: Type.Optional(Type.String({ description: "Instead of run: why this cannot be tested" })),
     at: Type.Optional(Type.String({ description: "With not_tested: the path:line you read instead. For a rule: the path:line that breaks it" })),
   }),
-  { description: "For pass and fail: your own cases. A pass needs one for every contract id, all passing; a fail needs one that fails" },
+  { description: "Your own cases, at most 10. On the high-risk route a pass needs one for every contract row (10 rows if there are more), all passing; on medium risk a pass needs none; a fail needs one that fails on any route" },
 );
 
 function git(cwd: string, args: string[]): string | null {

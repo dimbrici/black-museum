@@ -34,7 +34,7 @@ Test: `pi-extensions/test/package-life.test.mjs`, `framework/helpers/tests/test_
 
 ## R4: A verdict needs cases that bear it out
 
-A review is recorded as a pass only when every contract row has a case and no case fails when code runs it again, and as a fail only when a case fails.
+A review is recorded as a pass only when no case fails when code runs it again and, on the high-risk route, ten contract rows, or every row if there are fewer, have a case; it brings at most ten cases; it is recorded as a fail only when a case fails.
 
 Kept in: `framework/helpers/review_cases.py`, `framework/helpers/record_review.py`
 

@@ -22,13 +22,15 @@ ignores `review_cases`, so a plain `pytest` does not collect that folder and sta
                section, and its at names the path:line on the branch that breaks the rule
   not_tested   needs the reason and the path:line that was read instead; a rule case still needs
                at: the path:line that breaks the rule
-  pass         every contract row has a case (no rule needs one), and every case passes
+  every route  at most 10 cases
+  pass         every case passes. On the high-risk route at least 10 contract rows, or every row
+               if there are fewer, have a case (no rule needs one)
   fail         at least one case fails
 
 A case that failed a review (checks_record, `failed`) is run again in every later review of the
 package, whether or not the next reviewer lists it. A package that replaces this one takes them
 over, except those that quote words it no longer holds, such as a contract row it corrects or a
-rule whose quoted words changed.
+rule whose quoted words changed. Earlier failed cases do not count toward the 10-case limit.
 
 judge(repo, pkg, review, result) returns ([problem], [case that fails]) for record_review.
 """
@@ -45,6 +47,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_brief
 import check_baseline
 import checks_record
+import choose_route
 import package_file
 import spec_rules
 from change_checks import git
@@ -53,6 +56,7 @@ USAGE = "usage: review_cases.py <repo> <ID> <review-file> <result json>"
 CASES_SUFFIX = ".cases"
 COPIED_AS = "review_cases"
 CANNOT_RUN = (126, 127)
+MAX_CASES = 10
 OUTPUT_LINES = 15
 
 
@@ -173,6 +177,12 @@ def judge(repo, pkg, review, result):
         return [f"branch {pkg['branch']} does not exist"], []
     cases, passing = result.get("cases") or [], result["outcome"] == "pass"
     try:
+        route, _ = choose_route.current(repo, pkg)
+    except choose_route.RouteError as exc:
+        return [str(exc)], []
+    if len(cases) > MAX_CASES:
+        return [f"{len(cases)} cases given; at most {MAX_CASES} allowed"], []
+    try:
         texts = quotable(repo, pkg)
         rules = spec_rules.load(repo, pkg)
     except (build_brief.Refuse, spec_rules.SpecError) as exc:
@@ -181,9 +191,17 @@ def judge(repo, pkg, review, result):
     problems = [f"case {n}: {why}" for n, why in found if why]
     if problems:
         return problems, []
-    if passing:
-        covered = {case["claim"] for case in cases}
-        problems = [f"{row['id']} has no case" for row in pkg["contract"] if row["id"] not in covered]
+    if passing and route == "high-risk":
+        rows = [row["id"] for row in pkg["contract"]]
+        covered = {case["claim"] for case in cases if case["claim"] in rows}
+        need = min(len(rows), MAX_CASES)
+        if len(covered) < need:
+            missing = [row_id for row_id in rows if row_id not in covered]
+            if len(rows) <= MAX_CASES:
+                problems = [f"{row_id} has no case" for row_id in missing]
+            else:
+                problems = [(f"only {len(covered)} contract rows have a case; "
+                             f"at least {need} need one; missing: {', '.join(missing)}")]
 
     folder = review + CASES_SUFFIX
     names = {id(case): called(f"case {n}", case) for n, case in enumerate(cases, 1)}

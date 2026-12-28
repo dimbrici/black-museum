@@ -259,7 +259,8 @@ def test_reviewer_brief(env):
     assert "Risk: MEDIUM\nRoute: medium-risk (risk tier MEDIUM)\n" in text
     assert info["route"] == "medium-risk"
     assert f"Executor report: {env.report}" in text
-    assert text.index(f"CASES T1 in={review}.cases") < text.index(f"CHECKED T1 write={review}")
+    assert "CASES T1" not in text
+    assert f"CHECKED T1 write={review}" in text
     assert "REVIEW T1" not in text
     assert "FULL review" not in text
     assert "RE-REVIEW" not in text
@@ -604,6 +605,8 @@ def test_reviewer_high(real):
     text = real.brief("reviewer", risk="HIGH")
     assert "## Mode: diff" in text
     assert "RC1" in text
+    assert "## Your cases" in text
+    assert "## Your cases" not in real.brief("reviewer", risk="MEDIUM")
 
 
 REFACTOR = (

@@ -1,9 +1,9 @@
 ## Your cases
 
-You judge the change with small tests of your own, not by rerunning the executor's. A case is one test and the sentence it comes from. Work in this order:
+You judge the change with small tests of your own, not by rerunning the executor's. A case is one test and the sentence it comes from. Give at most 10 cases; when the package has more than 10 contract rows, cover the 10 rows that matter most. Work in this order:
 
-1. **Before you read the changed code or the executor's report,** read what the human asked for, the contract and the spec sections, and write at least one case for every contract row. You may look up names and signatures so that your tests can call the code. Take every expected value from the sentence you test, never from what the code does.
-2. **Then read the diff,** and add a case wherever the code looks weak.
+1. **Before you read the changed code or the executor's report,** read what the human asked for, the contract and the spec sections, and write at least one case for every contract row (up to 10). You may look up names and signatures so that your tests can call the code. Take every expected value from the sentence you test, never from what the code does.
+2. **Then read the diff,** and add a case wherever the code looks weak, within the 10-case limit.
 3. **Follow the calls out of the diff,** when the brief lists rules that must keep holding. For each function the diff adds, changes or calls differently, read the unchanged code it calls and the unchanged code that calls it, as far as a rule can depend on it. Then ask of each rule: does it still hold, with the new code and the old code together? Add a case for a rule you think is broken.
 4. **Read the executor's report last.** "This is handled" in it is a claim to test, not evidence.
 
@@ -32,7 +32,7 @@ Give the cases to `orch_report` in `cases`, each with:
 
 A case for a broken rule has the rule's id, such as `R3`, as its `claim`, quotes the rule, and needs `at` besides `run`: the `path:line` that breaks it, also when that line is not in the diff. A rule about how the code is built can be tested too, for example with a search that must find nothing.
 
-`orch_report` runs every case in a fresh copy of the branch. It refuses a pass while a contract row has no case or a case fails, and a fail while no case fails, and tells you what to change. Cases that failed an earlier review of this package run again too.
+`orch_report` runs every case in a fresh copy of the branch. It refuses a pass while a case fails or, on this high-risk route, while 10 contract rows (or every row if there are fewer) do not each have a case, or more than 10 cases are given; it refuses a fail while no case fails; and it tells you what to change. Cases that failed an earlier review of this package run again too.
 
 **Rules in your review file.** When the brief lists rules, add a `Spec rules` section with one line for each rule the change can reach, through the diff or through the code it calls:
 
