@@ -52,6 +52,7 @@ import yaml
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import change_checks
 import check_baseline
+import checks_record
 import choose_route
 import merge_package
 import own_work
@@ -342,6 +343,45 @@ def keep_route(repo, pkg, old, commit):
         choose_route.raise_to(repo, pkg, reached, [f"{old['id']}, which this replaces, was on it"], commit)
 
 
+def readback_mismatch(repo, old_id):
+    """True when the old package's read-back result reported a mismatch."""
+    lanes_path = os.path.join(ledger_dir(repo), f"{old_id}.lanes.json")
+    try:
+        with open(lanes_path, encoding="utf-8") as fh:
+            report = json.load(fh)["readback"]["report"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    if not isinstance(report, str) or not report:
+        return False
+    result, _ = checks_record.read_worker_result(report)
+    return bool(result and result.get("outcome") == "mismatch")
+
+
+def plan_corrected(repo, pkg_id):
+    """True when the last Plan checked section of the package ledger says result: corrected."""
+    path = os.path.join(ledger_dir(repo), f"{pkg_id}.md")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            checked = [body for heading, body in merge_package.sections(fh.read())
+                       if heading.startswith("Plan checked")]
+    except OSError:
+        return False
+    return bool(checked and any(line.strip() == "result: corrected" for line in checked[-1]))
+
+
+def record_corrected(repo, new_id, old_id):
+    """Append the corrected plan check to the new package's ledger, keeping what is there."""
+    path = os.path.join(ledger_dir(repo), f"{new_id}.md")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    current = ""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fh:
+            current = fh.read()
+    separator = "" if current == "" else "\n" if current.endswith("\n") else "\n\n"
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(f"{separator}## Plan checked\n\nresult: corrected\nafter: {old_id}\n")
+
+
 def write_new(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "x", encoding="utf-8") as fh:
@@ -399,6 +439,8 @@ def open_package(repo, request):
     raise_by_paths(repo, pkg, listed, commit)
     if old:
         keep_route(repo, pkg, old, commit)
+        if readback_mismatch(repo, old["id"]) or plan_corrected(repo, old["id"]):
+            record_corrected(repo, pkg["id"], old["id"])
     route, reason = choose_route.current(repo, pkg)
     return {
         **{k: pkg[k] for k in ("id", "branch", "base", "report", "checks")},

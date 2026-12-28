@@ -64,7 +64,7 @@ MEDIUM = {"risk: LOW": "risk: MEDIUM"}
 HIGH = {"risk: LOW": "risk: HIGH"}
 
 
-MISSING = "high-risk package T1 needs a '## Plan checked' ledger section with 'result: match' (from the read-back) before implementation"
+MISSING = "high-risk package T1 needs a '## Plan checked' ledger section with 'result: match' or 'result: corrected' (from the read-back) before implementation"
 
 
 class Brief:
@@ -393,6 +393,12 @@ def test_high_implementation_needs_ledger(env):
     env.ledger(("Plan checked", "notes\n  result: match  "))
     text, _ = env.ok("implementation")
     assert "EXEC T1" in text
+
+
+def test_high_implementation_accepts_a_corrected_ledger(env):
+    env.pkg(env.report, **HIGH)
+    env.ledger(("Plan checked", "result: corrected\nafter: T0"))
+    env.ok("implementation")
 
 
 def test_last_plan_checked_wins(env):

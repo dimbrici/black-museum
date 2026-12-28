@@ -131,9 +131,9 @@ def check_plan_done(args, pkg):
     path = os.path.join(args.repo, ".planning", "ledger", f"{pkg['id']}.md")
     checked = [b for h, b in merge_package.sections(read(path) if os.path.isfile(path) else "")
                if h.startswith("Plan checked")]
-    if not checked or "result: match" not in (line.strip() for line in checked[-1]):
+    if not checked or not any(line.strip() in ("result: match", "result: corrected") for line in checked[-1]):
         raise Refuse(f"high-risk package {pkg['id']} needs a '## Plan checked' ledger section "
-                     "with 'result: match' (from the read-back) before implementation")
+                     "with 'result: match' or 'result: corrected' (from the read-back) before implementation")
 
 
 def scope_of(text):

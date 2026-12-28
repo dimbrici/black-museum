@@ -460,3 +460,71 @@ def test_a_refactor_can_leave_golden_out(repo):
 def test_a_malformed_golden_is_still_refused(repo):
     with pytest.raises(open_package.Refuse, match="golden must be a list"):
         refactor_of(repo, golden="true")
+
+
+def readback_result(repo, old_id, outcome):
+    report = os.path.join(repo, "readback-report.md")
+    write(report + ".result.json", json.dumps({"kind": "result", "outcome": outcome}))
+    write(
+        os.path.join(repo, ".planning", "ledger", f"{old_id}.lanes.json"),
+        json.dumps({"readback": {"report": report}}),
+    )
+
+
+def ledger(repo, pkg_id):
+    path = os.path.join(repo, ".planning", "ledger", f"{pkg_id}.md")
+    return open(path, encoding="utf-8").read() if os.path.exists(path) else None
+
+
+@pytest.mark.parametrize(
+    "setup, wanted",
+    [
+        (lambda repo: readback_result(repo, "T1", "mismatch"), True),
+        (lambda repo: readback_result(repo, "T1", "match"), False),
+        (lambda repo: None, False),
+    ],
+)
+def test_a_corrected_package_records_the_readback_only_after_a_mismatch(repo, setup, wanted):
+    open_package.open_package(repo, REQUEST)
+    setup(repo)
+    open_package.open_package(repo, {"replaces": "T1", "objective": "y"})
+    text = ledger(repo, "T2")
+    if not wanted:
+        assert text is None
+        return
+    assert "## Plan checked\n\nresult: corrected\nafter: T1\n" in text
+
+
+def test_a_mismatch_lanes_entry_without_a_result_does_nothing(repo):
+    open_package.open_package(repo, REQUEST)
+    write(
+        os.path.join(repo, ".planning", "ledger", "T1.lanes.json"),
+        json.dumps({"readback": {"report": os.path.join(repo, "missing-report.md")}}),
+    )
+    open_package.open_package(repo, {"replaces": "T1", "objective": "y"})
+    assert ledger(repo, "T2") is None
+
+
+def test_a_replacement_of_a_corrected_package_is_corrected_too(repo):
+    open_package.open_package(repo, REQUEST)
+    write(os.path.join(repo, ".planning", "ledger", "T1.md"),
+          "# T1\n\n## Plan checked\n\nresult: corrected\nafter: T0\n")
+    open_package.open_package(repo, {"replaces": "T1", "objective": "y"})
+    assert "result: corrected\nafter: T1" in ledger(repo, "T2")
+    open_package.open_package(repo, {"replaces": "T2", "objective": "z"})
+    assert "result: corrected\nafter: T2" in ledger(repo, "T3")
+
+
+def test_an_earlier_corrected_section_does_not_count_after_a_later_match(repo):
+    open_package.open_package(repo, REQUEST)
+    write(os.path.join(repo, ".planning", "ledger", "T1.md"),
+          "# T1\n\n## Plan checked\n\nresult: corrected\nafter: T0\n\n## Plan checked\n\nresult: match\n")
+    open_package.open_package(repo, {"replaces": "T1", "objective": "y"})
+    assert ledger(repo, "T2") is None
+
+
+def test_recording_corrected_appends_to_an_existing_ledger(repo):
+    old_ledger = "# T2\n\n## READY\n\nopened before\n"
+    write(os.path.join(repo, ".planning", "ledger", "T2.md"), old_ledger)
+    open_package.record_corrected(repo, "T2", "T1")
+    assert ledger(repo, "T2") == old_ledger + "\n## Plan checked\n\nresult: corrected\nafter: T1\n"

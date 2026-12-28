@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
 
-import { ledgerUpdate } from "../lib/ledger-update.ts";
+import { ledgerUpdate, planChecked } from "../lib/ledger-update.ts";
 
 const made = [];
 let root;
@@ -325,4 +325,10 @@ describe("fix loop", () => {
   test("closing states are free when there is no fix cycle", () => {
     append("ACCEPTED");
   });
+});
+
+test("planChecked accepts corrected as well as match", () => {
+  assert.equal(planChecked("## Plan checked\n\nresult: match\n"), true);
+  assert.equal(planChecked("## Plan checked\n\nresult: corrected\n"), true);
+  assert.equal(planChecked("## Plan checked\n\nresult: mismatch\n"), false);
 });
