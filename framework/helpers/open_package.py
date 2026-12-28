@@ -353,6 +353,8 @@ def readback_mismatch(repo, old_id):
         return False
     if not isinstance(report, str) or not report:
         return False
+    if not os.path.isabs(report):
+        report = os.path.join(repo, report)
     result, _ = checks_record.read_worker_result(report)
     return bool(result and result.get("outcome") == "mismatch")
 
@@ -377,7 +379,10 @@ def record_corrected(repo, new_id, old_id):
     if os.path.exists(path):
         with open(path, encoding="utf-8") as fh:
             current = fh.read()
-    separator = "" if current == "" else "\n" if current.endswith("\n") else "\n\n"
+    if current == "":
+        separator = f"# {new_id}\n\n"
+    else:
+        separator = "\n" if current.endswith("\n") else "\n\n"
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(f"{separator}## Plan checked\n\nresult: corrected\nafter: {old_id}\n")
 

@@ -551,8 +551,9 @@ The rules stay in the helpers installed in `.planning/orch/roles/`:
 
 - **Review** (`review_snapshot.py`, `review_cases.py`, `record_review.py`): the tree is compared with the record
   taken at dispatch, and only an unchanged tree lets the verdict count. The reviewer hands in its own cases with
-  `orch_report`; they run in a clean copy of the branch, there and again before the verdict is recorded. A PASS
-  needs a case for every contract row and no failing case; a FAIL needs a failing one; every case quotes the
+  `orch_report`; they run in a clean copy of the branch, there and again before the verdict is recorded. A FAIL
+  needs a failing case and a PASS needs none failing; on the high-risk route only, a PASS also needs a case for every
+  contract row, 10 rows or all if there are fewer, and at most 10 cases are allowed; every case quotes the
   request, the contract or a cited spec section word for word. A case that failed is kept in
   `<id>.checks.json` and runs again in every later review of the package.
 - **Merge** (`merge_package.py`): needs the acceptance, the approval and the check records, a clean main

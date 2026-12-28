@@ -111,6 +111,27 @@ async function refused(id, result, words) {
 }
 
 describe("own work, from opening to merge", () => {
+  test("a corrected package after a mismatch starts the executor without a read-back", async () => {
+    const HIGH = { ...NO, cannot_undo: { answer: "yes", quote: "three numbers" } };
+    const old = await open({ ...JOB, risk_answers: HIGH });
+    assert.match(old.text, /high-risk/);
+    put(".planning/ledger/T1.lanes.json", JSON.stringify({ readback: { report: "readback-report.md" } }));
+    put("readback-report.md.result.json", JSON.stringify({ kind: "result", outcome: "mismatch" }));
+    const next = await open({ ...JOB, risk_answers: HIGH, replaces: old.id });
+    const text = ledger(next.id);
+    assert.ok(text.startsWith(`# ${next.id}\n`), text);
+    assert.deepEqual(states(next.id), ["Plan checked", "READY"]);
+    assert.match(text, /## Plan checked\n\nresult: corrected\nafter: T1\n/);
+    const started = [];
+    const d = deps(next.id);
+    d.start = async (a) => { started.push(a); return "started"; };
+    d.tell = async () => {};
+    const result = await runPackage({ cwd: repo, id: next.id }, d);
+    assert.equal(result.outcome, "started");
+    assert.equal(started.length, 1);
+    assert.equal(started[0].work, "implementation");
+  });
+
   test("three calls, and code writes every fact", async () => {
     const opened = await open(JOB);
     assert.equal(opened.id, "T1");

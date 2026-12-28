@@ -6,7 +6,13 @@ Look for one thing: a way the change fails what the human asked for, its contrac
 
 No cases are needed to report `OK`. To report a finding, give one failing case: its `claim` (a contract row, or the id of a rule you show broken), its `quote` copied exactly from the human's words, the contract, a cited spec section or the rule, and its `run` command. A rule case also names `at`: the `path:line` that breaks it. Put its test file in `{{report}}.cases/` and give at most 10 cases.
 
-`orch_report` runs them; a fail needs a failing case, and a failing case refuses a pass.
+Try a case in a clean copy of the branch, never in the repository (same command as `review-cases.md`):
+
+```bash
+copy=$(mktemp -d) && git archive <branch> | tar -x -C "$copy" && cp -r {{report}}.cases "$copy/review_cases" && cd "$copy"
+```
+
+`orch_report` runs them; a fail needs a failing case, and a failing case refuses a pass. In a `Spec rules` section, write one line per rule: `R5 holds: <path:line you read>, <why>` or `R3 BROKEN: <path:line that breaks it>, <what happens there>, <the failing case>`.
 
 ## Your findings file
 

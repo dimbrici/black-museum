@@ -492,7 +492,7 @@ def test_a_corrected_package_records_the_readback_only_after_a_mismatch(repo, se
     if not wanted:
         assert text is None
         return
-    assert "## Plan checked\n\nresult: corrected\nafter: T1\n" in text
+    assert text == "# T2\n\n## Plan checked\n\nresult: corrected\nafter: T1\n"
 
 
 def test_a_mismatch_lanes_entry_without_a_result_does_nothing(repo):
@@ -528,3 +528,15 @@ def test_recording_corrected_appends_to_an_existing_ledger(repo):
     write(os.path.join(repo, ".planning", "ledger", "T2.md"), old_ledger)
     open_package.record_corrected(repo, "T2", "T1")
     assert ledger(repo, "T2") == old_ledger + "\n## Plan checked\n\nresult: corrected\nafter: T1\n"
+
+
+def test_a_readback_report_path_relative_to_the_repository_counts(repo):
+    open_package.open_package(repo, REQUEST)
+    report = os.path.join(repo, "readback-report.md")
+    write(report + ".result.json", json.dumps({"kind": "result", "outcome": "mismatch"}))
+    write(
+        os.path.join(repo, ".planning", "ledger", "T1.lanes.json"),
+        json.dumps({"readback": {"report": "readback-report.md"}}),
+    )
+    open_package.open_package(repo, {"replaces": "T1", "objective": "y"})
+    assert "## Plan checked\n\nresult: corrected\nafter: T1\n" in ledger(repo, "T2")
