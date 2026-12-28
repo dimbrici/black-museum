@@ -56,7 +56,7 @@ export type Step =
   /** The record allows no step: someone has to choose, and `why` says about what. `work` names a worker that stopped. */
   | { do: "decide"; why: string; work?: LaneName };
 
-const MAX_FIX_CYCLES: Record<Route, number> = { "low-risk": 0, "medium-risk": 1, "high-risk": 3 };
+const MAX_FIX_CYCLES: Record<Route, number> = { "low-risk": 0, "medium-risk": 1, "high-risk": 1 };
 const LANES: LaneName[] = ["implementation", "review"];
 
 const decide = (why: string, work?: LaneName): Step => ({ do: "decide", why, ...(work ? { work } : {}) });
@@ -89,7 +89,10 @@ function openLane(facts: PackageFacts): Step | null {
 
 function fix({ verdict, fixCycles, fixingHead, head, implementation: lane }: PackageFacts, route: Route): Step | null {
   const limit = MAX_FIX_CYCLES[route];
-  const overLimit = () => decide(`the review still fails after ${limit} fix cycle(s), the limit on the ${route} route${route === "medium-risk" ? "; to go on, write a new package with route: high-risk" : ""}`);
+  const overLimit = () =>
+    decide(limit === 0
+      ? `the review failed, and the ${route} route has no fix cycle`
+      : "the review still fails after one fix. Show the human the findings and let them choose: another try in a new package that replaces this one, a changed request, or stop");
   // A cycle is still open until its worker reports, and its commit is not the one it set out to fix.
   const open = fixCycles > 0 && (lane.state !== "reported" || (verdict === "FAIL" && fixingHead === head));
   if (open) {

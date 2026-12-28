@@ -285,18 +285,17 @@ describe("fix loop", () => {
   };
   beforeEach(() => seed("T30.md", "# T30\n\nstart\n"));
 
-  test("allows three fix cycles and refuses the fourth", () => {
-    cycles(3);
+  test("allows one fix cycle and refuses the second", () => {
+    cycles(1);
     const before = snapshot();
-    assert.throws(() => append("Fix cycle 4"), (e) => e.name === "LedgerRefusal" && /capped at three fix cycles/.test(e.message));
+    assert.throws(() => append("Fix cycle 2"), (e) => e.name === "LedgerRefusal" && /capped at one fix cycle/.test(e.message));
     assert.deepEqual(snapshot(), before);
   });
 
   test("a superseded fix cycle does not count, and a replacement adds none", () => {
-    cycles(3);
-    append("Fix cycle 3 (corrected)", "again", "Fix cycle 3");
-    refused(() => append("Fix cycle 4"));
-    append("Fix cycle 2 (corrected)", "again", "Fix cycle 2");
+    cycles(1);
+    append("Fix cycle 1 (corrected)", "again", "Fix cycle 1");
+    refused(() => append("Fix cycle 2"));
   });
 
   test("refuses Loop stopped without a valid reason, and lists the reasons", () => {
@@ -318,7 +317,7 @@ describe("fix loop", () => {
   test("a fix cycle after a Loop stopped needs a new Loop stopped before closing", () => {
     cycles(1);
     append("Loop stopped", "reason: no_progress");
-    append("Fix cycle 2");
+    append("Fix cycle 1 (again)", "again", "Fix cycle 1");
     refused(() => append("BLOCKED"));
   });
 

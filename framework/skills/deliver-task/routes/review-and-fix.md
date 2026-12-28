@@ -1,6 +1,6 @@
-# Deliver Task: review and the fix loop
+# Deliver Task: review and the one fix
 
-Steps 5 to 9 of the medium-risk and high-risk routes: the independent review and the bounded fix loop. Low-risk work skips both. Read this when the delivery route is medium or high risk.
+Steps 5 to 9 of the medium-risk and high-risk routes: the independent review and the one fix. Low-risk work skips both. Read this when the delivery route is medium or high risk.
 
 ## Review
 
@@ -12,16 +12,16 @@ Steps 5 to 9 of the medium-risk and high-risk routes: the independent review and
 
 ## Fix
 
-**Step 9. Corrections (bounded revision loop).** A FAIL caused by a correctable same-scope mistake with no design or scope change enters a bounded revision loop the Orchestrator runs **without human involvement**:
+**Step 9. Corrections (one fix).** A FAIL caused by a correctable same-scope mistake with no design or scope change gets one fix, which the Orchestrator runs **without human involvement**:
 
 - **Evidence gate, in code.** A FAIL is recorded only with a failing case: a command that fails in a clean copy of the branch, with a word-for-word quote of the sentence it breaks, from the human's request, the contract or a cited spec section. `orch_run` stops after a FAIL so that you can read it. Judge what code cannot: does the case really test that sentence, and is the fix in scope?
 - **Everything else is a note.** Concerns without such a case, such as taste, structure and simplicity, stay in the review file and never trigger a cycle.
-- One cycle = one fresh implementation assignment fixing only the recorded blocking findings, started by the next `orch_run` (Briefs, Corrections), followed by a fresh review of the new commit. Code runs the cases that failed again, whether or not the new reviewer lists them, and a PASS needs them to pass. The merge needs a PASS at the branch head, so a fix is never accepted on the executor's word.
+- One cycle = one fresh implementation assignment fixing only the recorded blocking findings, started by the next `orch_run` (Briefs, Corrections), followed by a fresh reviewer that checks only the fix (`fragments/review-recheck.md`): is each finding gone, and did the fix break something? Code runs the cases that failed again, whether or not the new reviewer lists them, and a PASS needs them to pass. The merge needs a PASS at the branch head, so a fix is never accepted on the executor's word.
 - **No test weakening.** A revision may never delete, skip, or relax a test, assertion, or invariant to make a failure disappear. The handoff check refuses deleted tests, new skip or focus markers, and lost assertions outside `tests_may_change`; a test change it lets through is still a review concern.
-- The loop is capped at **three revision cycles per package**, at one on the medium-risk route, and at none on the low-risk route. `orch_run` writes each cycle as a `## Fix cycle <n>` ledger section with the reviewed commit and the findings path, and stops at the limit. The cap is a safety bound, not a target.
+- A package gets **one fix cycle**, and none on the low-risk route. `orch_run` writes it as a `## Fix cycle 1` ledger section with the reviewed commit and the findings path. When the recheck fails too, `orch_run` stops: show the human the findings and let them choose between another try in a new package that replaces this one, a changed request, or stopping.
 - A revision addresses only the recorded blocking findings and their direct consequences; it never widens scope. NON-BLOCKING findings are recorded, not fixed in the loop.
 - Reviewer and coder never talk directly or form a standing pair. Reviewer authority is Review, step 6 above; every cycle is a fresh worker started by `orch_run`.
-- **Escalate to the human, and loop no further**, when: the cap is reached; the same blocking finding survives a cycle (no progress); coder and reviewer disagree on a finding; the fix needs a design or scope change; newly exposed ambiguity appears; or the next step is irreversible (merge, ledger, live action).
+- **Escalate to the human** when: the recheck fails; the fix brought no new commit (no progress); coder and reviewer disagree on a finding; the fix needs a design or scope change; newly exposed ambiguity appears; or the next step is irreversible (merge, ledger, live action).
 - **Record the stop reason** for every loop exit as a `## Loop stopped` section with `reason: completed | max_cycles | no_progress | disagreement | scope_change | escalated`. `orch_run` writes `completed` on acceptance; the Orchestrator writes the others. `ledger_update` refuses the next state section after a fix loop until it exists, so a stall is visible rather than averaged away.
 
 Repeated failure, a design/scope change, or newly exposed ambiguity escalates to the Orchestrator and, when needed, planner rework or the human.

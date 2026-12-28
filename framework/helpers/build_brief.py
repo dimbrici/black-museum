@@ -13,8 +13,8 @@ role's fragments from <skills-dir>/deliver-task/fragments
 the sections the role card lists in `brief_sections` (`<skill-id>#<heading>`).
 
 The route (low-risk, medium-risk, high-risk) comes from choose_route.py; it is shown in the header and sets the review
-fragments: medium-risk and high-risk get review.md, low-risk has no reviewer. The medium-risk route
-allows one fix cycle.
+fragments: medium-risk and high-risk get review.md, low-risk has no reviewer. A package gets one
+fix cycle, and the review after it (--findings) gets review-recheck.md first: check the fix only.
 
 `--takes-base` is for an executor that gets a finished branch with the base merged into it,
 because the two did not go together: implementation-merge.md comes first.
@@ -77,8 +77,6 @@ def read(path):
 def check_route(args, route):
     if args.role == "reviewer" and route == "low-risk":
         raise Refuse(f"package {args.package} is on the low-risk route, which has no reviewer: accept it on the handoff check")
-    if args.role == "implementation" and route == "medium-risk" and (args.fix or 0) > 1:
-        raise Refuse("the medium-risk route allows one fix cycle; a second failure moves the work to high-risk: write a new package with route: high-risk")
 
 
 def check_flags(args, pkg):
@@ -92,8 +90,8 @@ def check_flags(args, pkg):
     if args.fix is not None:
         if args.role != "implementation":
             raise Refuse("--fix is only for the implementation role")
-        if not 1 <= args.fix <= 3:
-            raise Refuse(f"--fix must be 1, 2 or 3, got {args.fix}")
+        if args.fix != 1:
+            raise Refuse(f"--fix must be 1, got {args.fix}: after one fix that fails its review, the human decides")
         if not args.findings:
             raise Refuse("--fix needs --findings")
     elif args.findings and args.role != "reviewer":

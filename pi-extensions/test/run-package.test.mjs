@@ -159,7 +159,7 @@ describe("a client agent, which has no workers", () => {
     writeFileSync(join(w.root, ".planning", "ledger", "T1.lanes.json"), JSON.stringify({ implementation: { n: 2, agent: "t1_executor2", task: "t", report: "r/T1.md", cycle: 1, head: "commit1", armedAt: 0, returned: 0, own: "/w/T1" } }));
     const { outcome, text } = await ask();
     assert.equal(outcome, "blocked");
-    assert.match(text, /still fails after 1 fix cycle[^]*NEXT: tell the human/);
+    assert.match(text, /still fails after one fix[^]*NEXT: tell the human/);
   });
 });
 
@@ -311,24 +311,6 @@ describe("calling it again is safe", () => {
       await call();
       assert.match(read(), /^fixed\n[^]*C1 shown by test a\n$/);
       assert.doesNotMatch(read(), /half done/);
-    });
-
-    test("a second fix cycle carries both earlier reports", async () => {
-      await reviewed("fail", "high-risk");
-      write("C1 shown by test a\n");
-      await call();
-      await call();
-      write("first fix\n");
-      reports("ready");
-      await call();
-      reports("fail");
-      await call();
-      await call();
-      write("second fix\n");
-      reports("ready");
-      await call();
-      assert.match(read(), /^second fix\n[^]*first fix\n[^]*C1 shown by test a\n$/);
-      assert.equal(read().match(/C1 shown/g).length, 1);
     });
   });
 
@@ -698,8 +680,8 @@ describe("a branch that does not go together with its base", () => {
 });
 
 describe("it stops for a decision", () => {
-  test("after the last fix cycle of the route", async () => {
-    await reviewed("fail");
+  for (const route of ["medium-risk", "high-risk"]) test(`${route}: when the recheck of the fix fails, the human decides`, async () => {
+    await reviewed("fail", route);
     await call();
     await call();
     reports("ready");
@@ -708,7 +690,7 @@ describe("it stops for a decision", () => {
     await call();
     const stopped = await call();
     assert.equal(stopped.outcome, "blocked");
-    assert.match(stopped.text, /1 fix cycle/);
+    assert.match(stopped.text, /after one fix[^]*human/);
     assert.equal(w.started.length, 4);
   });
 

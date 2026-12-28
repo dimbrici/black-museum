@@ -25,7 +25,7 @@ function registerTool(pi: ExtensionAPI) {
       "'append' adds a '## heading' section and body to the end of an existing file and is refused if it does not exist. " +
       "Existing content is never modified. File is a plain .md name, not a path. Each section gets the date and time by itself. Package files are not written here: orch_open writes them. " +
       "To correct an earlier section, append a new one with supersedes set to the earlier heading (without the ##); the earlier section stays. " +
-      "A fix loop is capped at three live 'Fix cycle' sections; then append 'Loop stopped' with a 'reason:' line and escalate. " +
+      "A fix loop is capped at one live 'Fix cycle' section; then append 'Loop stopped' with a 'reason:' line and escalate. " +
       "Bodies and headings that contain context-guard markers are refused.",
     promptSnippet: "ledger_update: the only way to write .planning/ledger/ (create a file, or append a section)",
     parameters: Type.Object(

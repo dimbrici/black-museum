@@ -76,7 +76,7 @@ The risk tier comes from yes/no questions about the task, which are yours to cha
 A task that gets no yes is medium risk, unless it is shown to be simple: it states the exact result it wants, and it changes what the program does in one function or command. Code looks at the finished change once more, and brings in a reviewer when low-risk work changed the program in more than one file.
 A package that may change a path you marked as sensitive in `checks.yaml` starts at least on the route you gave that path.
 Low risk: one worker or the Orchestrator does it, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a reviewer.
-Medium risk: one fresh reviewer tries to break the change against the human's words and the contract, and answers with findings that each carry a failing test, or OK; one fix cycle at most.
+Medium risk: one fresh reviewer tries to break the change against the human's words and the contract, and answers with findings that each carry a failing test, or OK; one fix at most, then a recheck of that fix alone.
 High risk (risk tier HIGH, several packages, or raised by the human) follows the steps below, and starts with a plan check: code makes sure that the paths and commands the package names exist, before any code is written. No other model has to agree with the plan first.
 The route is never below the risk tier.
 
@@ -98,12 +98,12 @@ A reliable verdict is `pass` or `fail`; inability to provide one is `insufficien
 The Orchestrator can make one replacement review assignment within an existing route; a route change returns to the human.
 That limit is an instruction. Code limits fix cycles and returned hand-ins, but not how often a vanished worker is replaced or a void review is started again.
 
-A correctable same-scope failure may enter a bounded correction loop.
+A correctable same-scope failure may get one correction cycle.
 A failure counts only with a failing case that quotes the sentence it breaks; any other concern is a note and cannot start a cycle.
-A cycle uses a fresh implementation assignment, limited to recorded blocking findings and direct consequences. A fresh review follows, and code runs the cases that failed again.
+A cycle uses a fresh implementation assignment, limited to recorded blocking findings and direct consequences. A fresh reviewer then checks only the fix, and code runs the cases that failed again.
 The fix-cycle brief is the same built brief plus [a short fix fragment](../framework/skills/deliver-task/fragments/implementation-fix.md) that points at the recorded findings; it adds no instructions or scope.
 Tests and invariants must not be weakened to obtain a passing result.
-The limit depends on the route: no cycle at low risk, one at medium and three at high. It is not a target.
+There is no fix cycle at low risk and one at medium and high. When the recheck fails too, the human decides.
 No progress, disagreement, changed scope or design, new ambiguity, the cap, or an irreversible next step stops the loop and escalates.
 The ledger records the stop reason.
 
@@ -115,7 +115,7 @@ Dependent work unlocks only after prerequisites are accepted and any prerequisit
 
 ### Refactoring: change structure, preserve behavior
 
-Standalone refactoring reuses the execution roles, independent review, ledger, and bounded correction loop.
+Standalone refactoring reuses the execution roles, independent review, ledger, and one correction cycle.
 Diagnosis names the problem, affected boundary, invariants, risk, and things not to change.
 The simplicity gate may reject a speculative plan or one without measurable simplification.
 The human must approve the standalone refactor's owned paths before any edit; selecting backlog work is not edit authorization.

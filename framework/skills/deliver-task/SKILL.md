@@ -1,6 +1,6 @@
 ---
 name: deliver-task
-description: Delivery of settled work - planning briefs, executor start, independent review, the bounded fix loop, acceptance and merge-back, ledger states, and refactor packages for standalone behaviour-preserving refactors. Use for any settled task.
+description: Delivery of settled work - planning briefs, executor start, independent review, the one fix, acceptance and merge-back, ledger states, and refactor packages for standalone behaviour-preserving refactors. Use for any settled task.
 metadata:
   scope: harness
 ---
@@ -46,7 +46,7 @@ Workers do not read this skill. `orch_run` builds each implementation and review
 
 **Defective packages.** A package file is written once, so a deficient one is never patched in place. When only a field was wrong, such as a file missing from `owned_paths`, call `orch_open` with `replaces: <ID>` and the fields that change: the rest is copied, the work done so far, the route it had reached and the test cases that failed its reviews go along, and the old package is closed. A case is dropped when the correction no longer holds the words it quotes. When the human has changed their mind about such words, open a package without `replaces` instead, because their earlier messages go along too. When the work itself turns out not to be clear and bounded, a Planner writes the new package, and the Orchestrator records in the ledger that skipping the Planner was wrong. An Executor's `brief_rejected` result, a Reviewer finding traced to the contract, or the Orchestrator's own discovery can each start this path. Unresolved design returns to the decision workflow, and a contract defect never enters a correction cycle.
 
-**Corrections.** After a FAIL, the next `orch_run` starts the fix cycle for the same package, with the findings of the failed review, and later the re-review.
+**Corrections.** After a FAIL, the next `orch_run` starts the fix cycle for the same package, with the findings of the failed review, and then a recheck of that fix alone. When the recheck fails too, the human decides.
 
 **Never in a package file:** routing, model, provider or family content; hand-typed commit hashes (the reviewer captures the commit itself, and a mismatch with the report is baseline drift); verdict language or expected findings; refusal authority on routing grounds; anything that overrides executor worktree isolation or reviewer read-only.
 
@@ -68,11 +68,11 @@ Code also saves the human's messages word for word beside the package file, and 
 
 ## Start
 
-The route decides what else you read. **Medium or high risk:** `routes/review-and-fix.md` (review and the fix loop). **High risk:** also `routes/high-risk.md` (plan check, worktree-isolated execution, self-containment acceptance, research boundary). **Drift check:** `routes/drift.md`. **A package with a `refactor` block:** `routes/refactor.md`. Low-risk work needs none of them. Paths are relative to this skill's folder, `.planning/orch/skills/deliver-task/`.
+The route decides what else you read. **Medium or high risk:** `routes/review-and-fix.md` (review and the one fix). **High risk:** also `routes/high-risk.md` (plan check, worktree-isolated execution, self-containment acceptance, research boundary). **Drift check:** `routes/drift.md`. **A package with a `refactor` block:** `routes/refactor.md`. Low-risk work needs none of them. Paths are relative to this skill's folder, `.planning/orch/skills/deliver-task/`.
 
 ## Finish
 
-**One call.** Call `orch_run` with the package id once the package is open, and again each time one of its workers reports. It reads the package's record and does whatever is open, in order: the executor, the handoff check, the review and its verdict (medium and high risk), a fix cycle after a FAIL, the `ACCEPTED` section, the merge, and the `INTEGRATED` section. It stops when a worker is busy or a decision is needed, and says what to do next; calling it again repeats nothing that is done. Do not start those workers, run those checks or write those sections by hand. Calling it accepts what the worker handed over, so read the report or the review first, and call it only when that satisfies you. To answer a worker's question, or to tell a stopped worker how to go on, pass `message`.
+**One call.** Call `orch_run` with the package id once the package is open, and again each time one of its workers reports. It reads the package's record and does whatever is open, in order: the executor, the handoff check, the review and its verdict (medium and high risk), one fix cycle after a FAIL, the `ACCEPTED` section, the merge, and the `INTEGRATED` section. It stops when a worker is busy or a decision is needed, and says what to do next; calling it again repeats nothing that is done. Do not start those workers, run those checks or write those sections by hand. Calling it accepts what the worker handed over, so read the report or the review first, and call it only when that satisfies you. To answer a worker's question, or to tell a stopped worker how to go on, pass `message`.
 
 **Doing low-risk work yourself.** Call `orch_run` with `self: true`. It prepares the same folder and branch a worker would get and names the folder: edit and test there, and leave Git alone. Then call `orch_run` with `shown`: for each contract id and spec reference, how it was shown, and `doubt` for anything you are not sure of. It commits, writes the report, runs the handoff check and the package's checks, and goes on to acceptance and merge. When something fails, fix it in the folder and call it with `shown` again. `self: false` hands the work to a worker instead.
 

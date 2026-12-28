@@ -14,7 +14,7 @@ import type { Lane, PackageFacts, Step } from "../lib/next-step.ts";
 import type { Model, Move as SearchMove } from "./search.ts";
 
 const ROUTES = ["low-risk", "medium-risk", "high-risk"] as const;
-const MAX_FIXES = [0, 1, 3];
+const MAX_FIXES = [0, 1, 1];
 /** Replacements have no limit; two are enough to go up, and wrongly down again. */
 const MAX_PACKAGES = 3;
 

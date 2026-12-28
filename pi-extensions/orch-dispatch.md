@@ -482,7 +482,7 @@ flowchart LR
   H --> R{route}
   R -->|medium, high| V[review] -->|PASS| A[ACCEPTED]
   R -->|low risk| A
-  V -->|FAIL: fix cycle, up to the route's limit| E
+  V -->|FAIL: one fix| E
   A --> P{human approved?}
   P -->|yes| M[merge] --> I[INTEGRATED]
   P -->|no| W[AWAITING_INTEGRATION]

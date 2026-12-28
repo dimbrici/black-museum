@@ -14,7 +14,7 @@
  * the same file. The new section then opens with a `Supersedes: <heading>` line, and the
  * earlier section stays as it was. The heading must match a whole `## ` line in the file.
  *
- * Fix loop: a section headed `Fix cycle ...` records one correction cycle, and at most three
+ * Fix loop: a section headed `Fix cycle ...` records one correction cycle, and at most one
  * may be live (not superseded). A section headed `Loop stopped ...` carries a `reason: <r>`
  * line. A closing state section (ACCEPTED and the like) is refused while a live fix cycle
  * has no `Loop stopped` after it.
@@ -91,7 +91,7 @@ function singleLine(field: string, value: string): string {
   return value.trim();
 }
 
-const MAX_FIX_CYCLES = 3;
+const MAX_FIX_CYCLES = 1;
 const STOP_REASONS = ["completed", "max_cycles", "no_progress", "disagreement", "scope_change", "escalated"];
 // State sections that close or hand off the work; each needs the fix loop explained first.
 const CLOSING_STATES = ["ACCEPTED", "AWAITING_INTEGRATION", "INTEGRATED", "BLOCKED", "ESCALATED"];
@@ -174,7 +174,7 @@ function checkFixLoop(current: string, title: string, replaced: string | undefin
     const swaps = replaced !== undefined && isFixCycle(replaced);
     if (!swaps && loop.cycles >= MAX_FIX_CYCLES) {
       throw new LedgerRefusal(
-        `the loop is capped at three fix cycles; append a 'Loop stopped' section with reason: max_cycles and escalate to the human.`,
+        `the loop is capped at one fix cycle; append a 'Loop stopped' section with reason: max_cycles and escalate to the human.`,
       );
     }
     return;

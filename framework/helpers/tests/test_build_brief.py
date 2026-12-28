@@ -224,8 +224,8 @@ def test_header_is_not_substituted(env):
 
 
 def test_fix_cycle(env):
-    text, _ = env.ok("implementation", "--fix", "2", "--findings", env.findings)
-    assert f"FIX cycle 2 findings={env.findings}\n\nEXEC T1" in text
+    text, _ = env.ok("implementation", "--fix", "1", "--findings", env.findings)
+    assert f"FIX cycle 1 findings={env.findings}\n\nEXEC T1" in text
 
 
 def test_sorting_out_a_merge_is_for_the_executor(env):
@@ -288,24 +288,12 @@ def test_recorded_metrics_keep_low_work_without_a_reviewer(env):
     )
 
 
-def test_medium_second_fix_refused(env):
-    env.pkg(env.report, **MEDIUM)
-    env.refused(
-        "implementation",
-        "--fix",
-        "2",
-        "--findings",
-        env.findings,
-        expect="the medium-risk route allows one fix cycle; a second failure moves the work to "
-        "high-risk: write a new package with route: high-risk",
-    )
+@pytest.mark.parametrize("risk", [MEDIUM, HIGH])
+def test_a_second_fix_is_refused(env, risk):
+    env.pkg(env.report, **risk)
+    env.refused("implementation", "--fix", "2", "--findings", env.findings, expect="--fix must be 1")
     text, _ = env.ok("implementation", "--fix", "1", "--findings", env.findings)
     assert "FIX cycle 1" in text
-
-
-def test_high_second_fix_ok(env):
-    env.pkg(env.report, **{"risk: LOW": "risk: HIGH"})
-    env.ok("implementation", "--fix", "2", "--findings", env.findings)
 
 
 def test_package_raises_route(env):
@@ -510,6 +498,13 @@ def test_a_client_s_reviewer_is_told_the_command_it_has(real):
 
 def test_implementation_high(real):
     assert "Route: high-risk" in real.brief("implementation", risk="HIGH")
+
+
+@pytest.mark.parametrize("risk", ["MEDIUM", "HIGH"])
+def test_a_recheck_is_about_the_fix_only(real, risk):
+    text = real.brief("reviewer", "--findings", real.findings, risk=risk)
+    assert "## Recheck only the fix" in text
+    assert text.index("## Recheck only the fix") < text.index("## Break this change")
 
 
 def test_reviewer_high(real):

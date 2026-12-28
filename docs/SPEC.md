@@ -76,7 +76,7 @@ Test: `pi-extensions/test/package-life.test.mjs`, `framework/helpers/tests/test_
 
 ## R9: Fix cycles are limited
 
-After a failed review, code starts no fix cycle on the low-risk route, at most one on the medium-risk route and at most three on the high-risk route.
+After a failed review, code starts no fix cycle on the low-risk route and at most one on the medium-risk and high-risk routes.
 
 Known gap: the count is read from the ledger, so editing the ledger by hand changes it.
 

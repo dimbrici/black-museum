@@ -48,7 +48,7 @@ Turns unresolved questions into approved specifications and recorded decisions.
 
 ### Execution Workflow
 
-Settled work: brief, authorized implementation, independent review, bounded corrections, acceptance, authorized integration.
+Settled work: brief, authorized implementation, independent review, at most one correction, acceptance, authorized integration.
 
 ### Refactoring Workflow
 
@@ -121,7 +121,7 @@ Narrow ledger and Architect bookkeeping permission plus exactly approved batch i
 
 ### Revision cycle
 
-Fresh implementation then independent review for recorded blocking findings; at most one cycle at medium risk and three at high, none at low risk.
+Fresh implementation of the recorded blocking findings, then an independent check of that fix alone; one cycle at medium and high risk, none at low risk. When it fails again, the human decides.
 
 ### Finding and case
 

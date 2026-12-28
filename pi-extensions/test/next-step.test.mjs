@@ -63,8 +63,8 @@ describe("nextStep: the fix loop", () => {
     assert.deepEqual(nextStep(failed()), { do: "start", work: "fix", cycle: 1 });
   });
   test("a fix that was recorded but never finished is started again under the same number", () => {
-    const given = failed({ route: "high-risk", fixCycles: 2, fixingHead: HEAD, implementation: { state: "lost" } });
-    assert.deepEqual(nextStep(given), { do: "start", work: "fix", cycle: 2 });
+    const given = failed({ route: "high-risk", fixCycles: 1, fixingHead: HEAD, implementation: { state: "lost" } });
+    assert.deepEqual(nextStep(given), { do: "start", work: "fix", cycle: 1 });
   });
   test("a fix whose worker was lost after committing is still that fix, not a new implementation", () => {
     const given = facts({ head: HEAD, fixCycles: 1, fixingHead: "b".repeat(40), implementation: { state: "lost" } });
@@ -79,11 +79,11 @@ describe("nextStep: the fix loop", () => {
     const given = built({ handoffReady: true, fixCycles: 1, fixingHead: "b".repeat(40), review: absent });
     assert.deepEqual(nextStep(given), { do: "start", work: "recheck" });
   });
-  for (const [route, limit] of [["medium-risk", 1], ["high-risk", 3]]) {
-    test(`${route} stops after ${limit} cycle(s)`, () => {
-      const step = nextStep(failed({ route, fixCycles: limit, fixingHead: "b".repeat(40) }));
+  for (const route of ["medium-risk", "high-risk"]) {
+    test(`${route}: when the review still fails after one fix, the human decides`, () => {
+      const step = nextStep(failed({ route, fixCycles: 1, fixingHead: "b".repeat(40) }));
       assert.equal(step.do, "decide");
-      assert.match(step.why, new RegExp(`${limit} fix cycle`));
+      assert.match(step.why, /after one fix.*human/);
     });
   }
 });
@@ -153,7 +153,7 @@ describe("nextStep: for every record", () => {
   test("a fix cycle never goes past the route's limit", () => {
     forAll(anyFacts, (f) => {
       const step = nextStep(f);
-      if (step.work === "fix") assert.ok(step.cycle >= 1 && step.cycle <= (f.route === "high-risk" ? 3 : 1), `cycle ${step.cycle}`);
+      if (step.work === "fix") assert.ok(step.cycle >= 1 && step.cycle <= (f.route === "low-risk" ? 0 : 1), `cycle ${step.cycle}`);
     });
   });
 });
@@ -201,10 +201,10 @@ describe("nextStep: whole deliveries", () => {
   test("medium risk that fails twice stops for a decision", () => {
     assert.equal(play("medium-risk", ["fail", "fail"]).at(-1), "decide");
   });
-  test("high risk starts with the code, and stops after three fixes", () => {
-    const steps = play("high-risk", ["fail", "fail", "fail", "fail"]);
+  test("high risk starts with the code, and stops after one fix", () => {
+    const steps = play("high-risk", ["fail", "fail"]);
     assert.deepEqual(steps.slice(0, 2), ["start implementation", "check_handoff"]);
-    assert.equal(steps.filter((s) => s === "start fix").length, 3);
+    assert.equal(steps.filter((s) => s === "start fix").length, 1);
     assert.equal(steps.at(-1), "decide");
   });
 });
