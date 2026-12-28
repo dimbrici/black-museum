@@ -233,7 +233,6 @@ def test_conflict_when_the_answer_was_lost(tmp_path):
     world.now += WEEKS
     assert world.run(Batch("march", [item("s1", amount=999)])) == {"s1": "conflict"}
     assert [p.amount_cents for p in world.gateway.payments] == [100]
-    assert world.gateway.receipts == []
     assert summary(tmp_path, "march")["paid_cents"] == 100
 
 
@@ -289,3 +288,20 @@ def test_lookup_outage_is_pending(tmp_path):
     world.gateway.find_payments = down
     assert world.run(batch("s1")) == {"s1": "pending"}
     assert world.gateway.payments == []
+
+
+def test_receipt_sent_before_a_crash_is_reported_despite_a_conflict(tmp_path):
+    world = World(tmp_path)
+    real = world.gateway.send_receipt
+
+    def send_then_die(*args, **kwargs):
+        real(*args, **kwargs)
+        world.gateway.send_receipt = real
+        raise Crash
+
+    world.gateway.send_receipt = send_then_die
+    with pytest.raises(Crash):
+        world.run(batch("s1"))
+    assert world.run(Batch("march", [item("s1", account="DE9")])) == {"s1": "conflict"}
+    assert len(world.gateway.receipts) == 1
+    assert summary(tmp_path, "march")["receipts"] == 1

@@ -68,6 +68,8 @@ class Runner:
         if (paid["account"], paid["amount_cents"]) != wanted:
             if "conflict" not in seen:
                 journal.append({"event": "conflict", "item": item.id})
+            if "receipt_sent" not in seen:
+                self._note_receipt(journal, item, reference)
             return "conflict"
         if "receipt_sent" in seen:
             return "done"
@@ -81,6 +83,15 @@ class Runner:
                 f"mail:{reference}:{item.email}", item.email, reference, body))
         journal.append({"event": "receipt_sent", "item": item.id, "message_id": receipt.message_id})
         return "done"
+
+    def _note_receipt(self, journal, item, reference):
+        """A receipt may have gone out just before a crash: the report must still count it."""
+        try:
+            sent = self._retry(lambda: self.gateway.find_receipts(reference))
+        except TRANSIENT:
+            return  # a later run looks again
+        if sent:
+            journal.append({"event": "receipt_sent", "item": item.id, "message_id": sent[0].message_id})
 
     def _record_paid(self, journal, item, payment):
         record = {"event": "paid", "item": item.id, "amount_cents": payment.amount_cents,
