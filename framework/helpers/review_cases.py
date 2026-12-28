@@ -8,8 +8,7 @@
 A case is one small test and the sentence it comes from. The result (orch_report's) holds them:
 
     {"kind": "review", "outcome": "pass"|"fail", "cases": [
-      {"claim": "C1", "quote": "print `2.0s`", "run": "python3 -m pytest -q review_cases/test_x.py"},
-      {"claim": "C2", "quote": "...", "not_tested": "<why>", "at": "src/a.py:12"}]}
+      {"claim": "C1", "quote": "print `2.0s`", "run": "python3 -m pytest -q review_cases/test_x.py"}]}
 
 The reviewer's test files are in the folder `<review-file>.cases`. The commands run at the root
 of an export of the branch head, with that folder copied in as `review_cases`; exit 0 means the
@@ -20,9 +19,7 @@ ignores `review_cases`, so a plain `pytest` does not collect that folder and sta
                quotes the human's request, the package's objective or contract, or a cited spec
                section word for word (line breaks aside). A rule id case quotes that rule's
                section, and its at names the path:line on the branch that breaks the rule
-  not_tested   needs the reason and the path:line that was read instead; a rule case still needs
-               at: the path:line that breaks the rule
-  pass         every contract row has a case (no rule needs one), and every case passes
+  pass         no case fails; a review that found nothing has no cases at all
   fail         at least one case fails
 
 A case that failed a review (checks_record, `failed`) is run again in every later review of the
@@ -105,11 +102,10 @@ def case_problem(repo, pkg, head, texts, rules, case):
     problem = quote_problem(texts, rules, claim, case.get("quote"), is_rule)
     if problem:
         return problem
-    if _text(case.get("run")) == _text(case.get("not_tested")):
-        return "give either run or not_tested with the reason"
-    if (is_rule or case.get("not_tested")) and not line_exists(repo, head, case.get("at")):
-        needs = "a broken rule needs at: the path:line that breaks it" if is_rule else "not_tested needs at: the path:line you read instead"
-        return f"{needs}, on the branch; got {case.get('at')!r}"
+    if not _text(case.get("run")):
+        return "needs run: the command that shows the problem"
+    if is_rule and not line_exists(repo, head, case.get("at")):
+        return f"a broken rule needs at: the path:line that breaks it, on the branch; got {case.get('at')!r}"
     return None
 
 
@@ -181,13 +177,10 @@ def judge(repo, pkg, review, result):
     problems = [f"case {n}: {why}" for n, why in found if why]
     if problems:
         return problems, []
-    if passing:
-        covered = {case["claim"] for case in cases}
-        problems = [f"{row['id']} has no case" for row in pkg["contract"] if row["id"] not in covered]
 
     folder = review + CASES_SUFFIX
     names = {id(case): called(f"case {n}", case) for n, case in enumerate(cases, 1)}
-    rows = run_cases(repo, head, folder, [case for case in cases if case.get("run")])
+    rows = run_cases(repo, head, folder, cases)
     for case in earlier_failures(repo, pkg):
         names[id(case)] = called("a case of an earlier review", case, f'"{case["quote"]}"')
         rows += run_cases(repo, head, case["folder"], [case])

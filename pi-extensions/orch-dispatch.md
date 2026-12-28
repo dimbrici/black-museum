@@ -291,7 +291,7 @@ wait is not a new prompt, so work done before it still counts.
 While herdr says `idle` or `done`, the relay invokes `lib/session-turn.mjs`:
 
 - fresh result (`mtime > armedAt`) with a terminal outcome (`ready`, `blocked`, `brief_rejected`,
-  `pass`, `fail`, `insufficient`, `match`, `mismatch`, `done`) → `settled` (`ARTIFACT_OR_REPORT`
+  `pass`, `fail`, `insufficient`, `done`) → `settled` (`ARTIFACT_OR_REPORT`
   is `reportPath`, extra carries `OUTCOME=`, `RESULT=`, `SUMMARY=`), exit;
 - fresh result with `outcome: "question"` → `question` (`OUTCOME=question`, `RESULT=`,
   `QUESTION=`), and the relay **keeps watching** while the Orchestrator answers via
@@ -535,7 +535,7 @@ Then it checks the change itself, with the checks listed in `.planning/orch/role
 The list is the human's: delete a line to turn a check off, or change its `then`, which says what a finding leads to:
 
 - `refuse`: the change goes back to the worker.
-- `raise medium-risk` or `raise high-risk`: the change goes on, on at least that route, so `orch_run` starts a reviewer next. A raise is saved in `<id>.checks.json` and never taken back, and the reviewer's brief says what caused it. A raise to high risk brings the full review by another model family. For `use: touches` the same raise is made when the package is opened, if it may change those paths.
+- `raise medium-risk` or `raise high-risk`: the change goes on, on at least that route, so `orch_run` starts a reviewer next. A raise is saved in `<id>.checks.json` and never taken back, and the reviewer's brief says what caused it. A raise to high risk brings a reviewer of another model family. For `use: touches` the same raise is made when the package is opened, if it may change those paths.
 - `note`: the finding is printed and shown to the reviewer.
 
 Two kinds of line can be added. `use: touches` with `paths` finds changed files under those paths. `run: <command>` is the human's own check: it runs in a copy of the finished code, gets the change as JSON on stdin, and exits 0 for nothing found or 1 with one finding per printed line. Its files live in `.planning/checks/`, and the main tree's version of that folder is the one that runs. Before a worker starts, `orch_run` refuses a list with a mistake in it or with a program that is not there.
@@ -552,7 +552,7 @@ The rules stay in the helpers installed in `.planning/orch/roles/`:
 - **Review** (`review_snapshot.py`, `review_cases.py`, `record_review.py`): the tree is compared with the record
   taken at dispatch, and only an unchanged tree lets the verdict count. The reviewer hands in its own cases with
   `orch_report`; they run in a clean copy of the branch, there and again before the verdict is recorded. A PASS
-  needs a case for every contract row and no failing case; a FAIL needs a failing one; every case quotes the
+  needs no case, and none that fails; a FAIL needs a failing one; every case quotes the
   request, the contract or a cited spec section word for word. A case that failed is kept in
   `<id>.checks.json` and runs again in every later review of the package.
 - **Merge** (`merge_package.py`): needs the acceptance, the approval and the check records, a clean main

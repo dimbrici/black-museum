@@ -142,7 +142,7 @@ def test_R1_R2_R3_merge_dry_run_over_all_gate_combinations():
 
 
 def test_R4_review_verdict_over_every_case_combination():
-    """pass ok iff every contract row has a case and none fails; fail ok iff a case fails."""
+    """pass ok iff no case fails, with or without cases; fail ok iff a case fails."""
     tmp = tempfile.mkdtemp(prefix="spec-r4-")
     try:
         repo = make_repo(tmp)
@@ -157,24 +157,19 @@ def test_R4_review_verdict_over_every_case_combination():
         pkg = package_file.load(package_file.find(repo, "T1"))
         review = os.path.join(tmp, "review.md")
         rows = ["C1", "C2"]
-        choices = ["none", "passing", "failing", "not_tested"]
+        choices = ["none", "passing", "failing"]
         for outcome in ("pass", "fail"):
             for picked in itertools.product(choices, repeat=len(rows)):
                 cases = []
                 for row, choice in zip(rows, picked):
                     if choice == "none":
                         continue
-                    if choice == "not_tested":
-                        cases.append({"claim": row, "quote": "do the thing",
-                                      "not_tested": "read it", "at": "src/a.py:1"})
-                    else:
-                        run = "true" if choice == "passing" else "exit 1"
-                        cases.append({"claim": row, "quote": "do the thing", "run": run})
+                    run = "true" if choice == "passing" else "exit 1"
+                    cases.append({"claim": row, "quote": "do the thing", "run": run})
                 result = {"kind": "review", "outcome": outcome, "cases": cases}
                 problems, failing = review_cases.judge(repo, pkg, review, result)
-                has_case = {c["claim"] for c in cases} == set(rows)
-                any_fail = any(c.get("run") == "exit 1" for c in cases)
-                allowed = (has_case and not any_fail) if outcome == "pass" else any_fail
+                any_fail = "failing" in picked
+                allowed = any_fail == (outcome == "fail")
                 case = f"outcome={outcome!r}, rows={picked!r}"
                 assert (not problems) == allowed, (
                     f"{case}: problems={problems!r}, failing={len(failing)}; rule allows={allowed}"

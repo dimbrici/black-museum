@@ -15,7 +15,7 @@ A standalone refactor is an ordinary package with a `refactor` block (`routes/re
 `orch_run` takes a package through the route its risk gives it (`house-rules`, Classify and route, Delivery route) and records that route in the ledger:
 
 - **Low risk:** a worker or the Orchestrator does the task (Finish). No review. The report, linked in the ledger, is the evidence.
-- **Medium risk:** the same, plus one checked review and at most one fix cycle (`routes/review-and-fix.md`).
+- **Medium risk:** the same, plus one review that tries to break the change and at most one fix cycle (`routes/review-and-fix.md`).
 - **High risk:** the whole lifecycle below; code checks the plan's paths and commands first (`routes/high-risk.md`).
 
 ## Plan
@@ -62,7 +62,7 @@ Workers do not read this skill. `orch_run` builds each implementation and review
 
 Code also saves the human's messages word for word beside the package file, and the worker and the reviewer see them above the contract. Where the two differ, the human's words win and the worker reports the difference, so read that part of its report. Code fills in the rest: id, base, branch, report path, claim ids, dates and commits. It tries the commands on the base first and refuses one that can never work. A Planner writes its package files directly and also gives `id`, `base` (the local branch to merge into, such as `main`; never a commit), `branch`, `report`, the claim ids, and `risk`, the tier its `risk_answers` give.
 
-**Spec coverage.** Every executor report has a `Spec coverage` section. For each section named in `specs` it lists the requirements the change touches and the evidence for each (test, command, `path:line`). The handoff check refuses a report whose section does not name every cited spec section, or a cited section that does not exist. The contract rows come from those sections; a requirement in a cited section that no row covers is a brief defect, found by the reviewer on the medium- and high-risk routes (step 6).
+**Spec coverage.** Every executor report has a `Spec coverage` section. For each section named in `specs` it lists the requirements the change touches and the evidence for each (test, command, `path:line`). The handoff check refuses a report whose section does not name every cited spec section, or a cited section that does not exist. The contract rows come from those sections; code that misses a requirement in a cited section is a finding, also when no row covers it (step 6).
 
 **Rules that must keep holding.** `docs/SPEC.md` holds the few rules that every change has to respect, whatever it is about; `.planning/specs` says what to build. Each rule is a heading such as `## R3: Merges need a review` with one sentence that can be proved false. When the file is there, code copies its rules into every implementation and review brief, and the reviewer on the medium- and high-risk routes checks them in the diff and in the unchanged code it calls. A broken rule comes back with its id and the `path:line` that breaks it. Low-risk work has no reviewer, so nobody checks the rules there. When the human asks for a change that alters a rule, add `docs/SPEC.md` to `owned_paths` and a contract row with the new sentence, so that rule and code change together. Never change a rule to make a review pass.
 
@@ -102,7 +102,7 @@ A worker that stops is done, and code checks what that means: an implementation 
 | Kind | Roles | By stopping | With `orch_report` |
 | --- | --- | --- | --- |
 | `implementation` | Executor (`fragments/implementation.md`) | `ready` | `blocked`, `brief_rejected`, `question` |
-| `review` | Reviewer (`fragments/review-cases.md`, then `review-checked.md` or `review.md`) | – | `pass`, `fail` (with `cases`), `insufficient`, `question` |
+| `review` | Reviewer (`fragments/review.md`) | – | `pass`, `fail` (with `cases`), `insufficient`, `question` |
 | `other` | Planner, Researcher (`check-drift`) | `done` | `blocked`, `question` |
 
 If something is missing when a worker stops, its session tells it once what, and it goes on. If it stops again, the session records `no_report` with what is missing; a review without a verdict ends here and never counts as a pass. The relay emits `turn_ended` so the Orchestrator can inspect and follow up.

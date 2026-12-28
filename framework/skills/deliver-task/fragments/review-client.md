@@ -3,10 +3,10 @@
 You have no `orch_report` tool. Where this brief names it, use a command instead. Write your verdict to `{{report}}.verdict.json`, with the same fields:
 
 ```json
-{"outcome": "pass", "cases": [{"claim": "C1", "quote": "the sentence it tests", "run": "python3 -m pytest -q review_cases/test_limits.py"}]}
+{"outcome": "fail", "cases": [{"claim": "C1", "quote": "the sentence it breaks", "run": "python3 -m pytest -q review_cases/test_limits.py"}]}
 ```
 
-Then run this as your last action:
+A pass is `{"outcome": "pass"}`. Then run this as your last action:
 
 ```bash
 cd {{repo}} && bm verdict {{id}} {{report}}.verdict.json

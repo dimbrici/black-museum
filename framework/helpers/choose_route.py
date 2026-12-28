@@ -78,8 +78,8 @@ def current(repo, pkg):
     return raised["route"], f"raised from {route} by {'; '.join(raised['why'])}"
 
 
-def needs_full_review(repo, pkg):
-    """HIGH risk, or its paths or a check ask for the high-risk route."""
+def needs_other_family(repo, pkg):
+    """A reviewer of another model family: HIGH risk, or its paths or a check ask for the high-risk route."""
     raised = checks_record.load(repo, pkg["id"]).get("raised")
     return pkg["risk"] == "HIGH" or bool(raised) and raised["route"] == "high-risk"
 

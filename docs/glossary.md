@@ -125,7 +125,7 @@ Fresh implementation then independent review for recorded blocking findings; at 
 
 ### Finding and case
 
-A case is one small test a reviewer writes, with the sentence it comes from. A finding blocks only when a case shows it; any other concern is a note.
+A case is one small test a reviewer writes to show a finding, with the sentence the finding breaks. A finding blocks only when its case fails; any other concern is a note.
 
 ### Invariant
 

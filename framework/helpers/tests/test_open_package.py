@@ -197,7 +197,7 @@ def test_a_raise_by_a_check_goes_along_through_every_replacement(repo):
     open_package.open_package(repo, {"replaces": "T1", "route": "high-risk"})
     got = open_package.open_package(repo, {"replaces": "T2", "route": "low-risk"})
     assert (got["route"], got["reason"]) == ("high-risk", "raised from low-risk by T2, which this replaces, was on it")
-    assert choose_route.needs_full_review(repo, package_file.load(package_file.find(repo, "T3")))
+    assert choose_route.needs_other_family(repo, package_file.load(package_file.find(repo, "T3")))
 
 
 def test_two_callers_cannot_write_the_same_package(repo, monkeypatch):

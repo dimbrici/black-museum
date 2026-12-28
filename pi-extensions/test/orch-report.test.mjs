@@ -263,13 +263,13 @@ describe("orch-report.ts entry", () => {
     const report = join(dir, "review.md");
     writeFileSync(report, "OK", "utf8");
     const flags = { "orch-result": resultPathFor(report), "orch-kind": "review", "orch-package": "T1" };
-    const pi = fakePi(flags, { code: 1, stdout: "C2 has no case\n", stderr: "" });
+    const pi = fakePi(flags, { code: 1, stdout: "case 1 (C1): `true` exited 1\n", stderr: "" });
     register(pi);
     await pi.handlers.session_start?.({}, { cwd: dir });
     const tool = pi.tools.find((x) => x.name === "orch_report");
     const cases = [{ claim: "C1", quote: "a works", run: "true" }];
     const say = (params) => tool.execute("id", { summary: "", ...params }, undefined, undefined, { cwd: dir });
-    await assert.rejects(say({ outcome: "pass", cases }), /C2 has no case/);
+    await assert.rejects(say({ outcome: "pass", cases }), /`true` exited 1/);
     assert.equal(existsSync(resultPathFor(report)), false);
     const [[cmd, script, repo, id, reviewed, result]] = pi.ran;
     assert.deepEqual([cmd, script, repo, id, reviewed], ["python3", join(dir, ".planning/orch/roles/review_cases.py"), dir, "T1", report]);

@@ -13,8 +13,7 @@ role's fragments from <skills-dir>/deliver-task/fragments
 the sections the role card lists in `brief_sections` (`<skill-id>#<heading>`).
 
 The route (low-risk, medium-risk, high-risk) comes from choose_route.py; it is shown in the header and sets the review
-fragments: review-cases.md, then medium-risk gets review-checked.md, high-risk gets review.md (plus
-review-full.md for risk tier HIGH), low-risk has no reviewer. The medium-risk route
+fragments: medium-risk and high-risk get review.md, low-risk has no reviewer. The medium-risk route
 allows one fix cycle.
 
 `--takes-base` is for an executor that gets a finished branch with the base merged into it,
@@ -267,17 +266,13 @@ def fragment(skills_dir, name, values):
     return PLACEHOLDER_RE.sub(sub, text).strip("\n")
 
 
-def fragment_names(args, pkg, route):
+def fragment_names(args, pkg):
     if args.role == "implementation":
         first = ["implementation-fix.md"] if args.fix else ["implementation-merge.md"] if args.takes_base else []
         return first + ["implementation.md"] + (
             ["implementation-refactor.md"] if "refactor" in pkg else [])
     names = ["review-recheck.md"] if args.findings else []
-    names += ["review-cases.md"]
-    if route == "medium-risk":
-        names += ["review-checked.md"]
-    else:
-        names += ["review.md"] + (["review-full.md"] if choose_route.needs_full_review(args.repo, pkg) else [])
+    names += ["review.md"]
     names += ["review-refactor.md"] if "refactor" in pkg else []
     return names + (["review-client.md"] if args.client else [])
 
@@ -319,7 +314,7 @@ def build(args):
         noted = checks_record.load(args.repo, pkg["id"]).get("handoff", {}).get("notes")
         if noted:
             parts.append("## What the checks noted\n" + bullets(noted))
-    parts += [fragment(args.skills_dir, n, values) for n in fragment_names(args, pkg, route)]
+    parts += [fragment(args.skills_dir, n, values) for n in fragment_names(args, pkg)]
     for skill_id, heading in brief_sections(card_path):
         path, text = skill_text(args.skills_dir, skill_id)
         parts.append(f"<!-- from {skill_id} SKILL.md -->\n" + copy_section(text, heading, path))

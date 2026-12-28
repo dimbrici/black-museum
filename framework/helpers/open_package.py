@@ -338,7 +338,7 @@ def keep_route(repo, pkg, old, commit):
     """A correction never starts on a lower route than the old package had reached, whether its
     risk, its `route` or a check put it there."""
     reached, _ = choose_route.current(repo, old)
-    if choose_route.is_above(reached, choose_route.choose(pkg)[0]) or choose_route.needs_full_review(repo, old):
+    if choose_route.is_above(reached, choose_route.choose(pkg)[0]) or choose_route.needs_other_family(repo, old):
         choose_route.raise_to(repo, pkg, reached, [f"{old['id']}, which this replaces, was on it"], commit)
 
 

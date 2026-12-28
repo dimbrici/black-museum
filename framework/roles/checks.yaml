@@ -5,7 +5,7 @@
 #   Change what a finding leads to: set `then` to
 #     refuse              the change goes back until the finding is gone
 #     raise medium-risk   the change goes on, but a fresh reviewer must pass it first
-#     raise high-risk     the same, with the full review by another model family
+#     raise high-risk     the same, with a reviewer of another model family
 #     note                the finding is printed, and the work goes on
 #   Name the paths where a mistake costs most, so that touching them brings in a reviewer.
 #   A package that may change them starts on that route:
@@ -33,7 +33,7 @@
 commands: []
 
 # Asked about every task before anyone writes code. The highest yes sets the risk: MEDIUM brings a
-# reviewer, HIGH the full review by another model family. Add what goes wrong in this repository.
+# reviewer, HIGH a reviewer of another model family. Add what goes wrong in this repository.
 # Without any yes the risk is LOW only for a task that is shown to be simple, and MEDIUM otherwise.
 questions:
   - name: clock

@@ -15,10 +15,7 @@ FRAGMENTS = {
     "implementation.md": "EXEC {{id}} report={{report}}\n",
     "implementation-fix.md": "FIX cycle {{fix_cycle}} findings={{findings}}\n",
     "implementation-merge.md": "MERGE {{base}} for {{id}}\n",
-    "review-cases.md": "CASES {{id}} in={{report}}.cases\n",
-    "review-checked.md": "CHECKED {{id}} write={{report}}\n",
     "review.md": "REVIEW {{id}} write={{report}}\n",
-    "review-full.md": "FULL review of {{id}}\n",
     "review-recheck.md": "RE-REVIEW {{id}} from {{findings}}\n",
     "implementation-refactor.md": "REFACTOR-IMPL {{id}}\n",
     "review-refactor.md": "REFACTOR-REVIEW {{id}}\n",
@@ -249,50 +246,29 @@ def test_reviewer_brief(env):
     assert "Risk: MEDIUM\nRoute: medium-risk (risk tier MEDIUM)\n" in text
     assert info["route"] == "medium-risk"
     assert f"Executor report: {env.report}" in text
-    assert text.index(f"CASES T1 in={review}.cases") < text.index(f"CHECKED T1 write={review}")
-    assert "REVIEW T1" not in text
-    assert "FULL review" not in text
+    assert f"\nREVIEW T1 write={review}" in text
     assert "RE-REVIEW" not in text
     want = [os.path.join(env.skills, s, "SKILL.md") for s in ("alpha", "gamma")]
     assert info["skills"] == want
 
 
-def test_reviewer_high_and_rereview(env):
+@pytest.mark.parametrize("risk", [MEDIUM, HIGH])
+def test_rereview(env, risk):
     review = os.path.join(env.tmp, "T1-review.md")
-    env.pkg(env.report, **{"risk: LOW": "risk: HIGH"})
+    env.pkg(env.report, **risk)
     text, _ = env.ok("reviewer", "--findings", env.findings, report=review)
-    order = [text.index(s) for s in ("RE-REVIEW T1", "CASES T1", "\nREVIEW T1", "FULL review")]
+    order = [text.index(s) for s in ("RE-REVIEW T1", "\nREVIEW T1")]
     assert order == sorted(order)
     assert f"from {env.findings}" in text
 
 
-def test_medium_rereview(env):
-    review = os.path.join(env.tmp, "T1-review.md")
-    env.pkg(env.report, **MEDIUM)
-    text, _ = env.ok("reviewer", "--findings", env.findings, report=review)
-    assert text.index("RE-REVIEW T1") < text.index("CHECKED T1")
-    assert "\nREVIEW T1" not in text
-    assert "FULL review" not in text
-
-
-def test_high_route_fragments(env):
+def test_high_route_gets_the_same_review(env):
     review = os.path.join(env.tmp, "T1-review.md")
     env.pkg(env.report, **{"risk: LOW": "risk: HIGH"})
     text, info = env.ok("reviewer", report=review)
     assert info["route"] == "high-risk"
     assert "Route: high-risk (risk tier HIGH)" in text
-    assert "CHECKED" not in text
-    assert text.index("REVIEW T1") < text.index("FULL review")
-
-
-def test_plan_is_high_route_without_full_review(env):
-    review = os.path.join(env.tmp, "T1-review.md")
-    env.pkg(env.report, **{"risk: LOW": "risk: LOW\nplan: .planning/plans/p.md"})
-    text, info = env.ok("reviewer", report=review)
-    assert info["route"] == "high-risk"
-    assert "Route: high-risk (one of several packages in plan .planning/plans/p.md)" in text
     assert "REVIEW T1" in text
-    assert "FULL review" not in text
 
 
 def test_low_risk_reviewer_refused(env):
@@ -337,7 +313,6 @@ def test_package_raises_route(env):
     text, info = env.ok("reviewer", report=os.path.join(env.tmp, "T1-review.md"))
     assert info["route"] == "high-risk"
     assert "Route: high-risk (raised by the package (computed low-risk:" in text
-    assert "FULL review" not in text
 
 
 def test_package_lower_route_refused(env):
@@ -385,7 +360,7 @@ def test_section_copy(env):
     assert "### Sub part\n\nkept too" in text
     assert "not copied" not in text
     assert "stop before this" not in text
-    assert text.index("CHECKED T1") < text.index("<!-- from gamma")
+    assert text.index("REVIEW T1") < text.index("<!-- from gamma")
 
 
 def test_section_missing_heading(env):
@@ -521,10 +496,9 @@ def test_implementation_that_sorts_out_a_merge(real):
 
 
 def test_reviewer_medium(real):
-    fragment = os.path.join(real.skills, "deliver-task", "fragments", "review-checked.md")
-    if not os.path.isfile(fragment):
-        pytest.skip("review-checked.md not written yet")
-    assert "## Mode: diff" in real.brief("reviewer", risk="MEDIUM")
+    text = real.brief("reviewer", risk="MEDIUM")
+    assert "## Mode: diff" in text
+    assert "Finding nothing is a valid result" in text
 
 
 def test_a_client_s_reviewer_is_told_the_command_it_has(real):
@@ -541,7 +515,7 @@ def test_implementation_high(real):
 def test_reviewer_high(real):
     text = real.brief("reviewer", risk="HIGH")
     assert "## Mode: diff" in text
-    assert "RC1" in text
+    assert "Finding nothing is a valid result" in text
 
 
 REFACTOR = (
@@ -578,11 +552,8 @@ def test_refactor_review_fragment(env):
     review = os.path.join(env.tmp, "T1-review.md")
     refactor_pkg(env, **MEDIUM)
     text, _ = env.ok("reviewer", report=review)
-    assert text.index("CHECKED T1") < text.index("REFACTOR-REVIEW T1")
+    assert text.index("\nREVIEW T1") < text.index("REFACTOR-REVIEW T1")
     assert "REFACTOR-IMPL" not in text
-    refactor_pkg(env, **HIGH)
-    text, _ = env.ok("reviewer", report=review)
-    assert text.index("FULL review") < text.index("REFACTOR-REVIEW T1")
 
 
 def test_no_refactor_no_fragment_or_block(env):
@@ -646,13 +617,7 @@ def test_a_raised_low_risk_package_gets_a_reviewer_who_sees_why(env):
     assert info["route"] == "medium-risk"
     assert "Route: medium-risk (raised from low-risk by touches: src/a.py)\n" in text
     assert "## What the checks noted\n- touches: src/a.py\n- metrics: none\n" in text
-    assert "CHECKED T1" in text and "FULL review" not in text
-
-
-def test_a_raise_to_high_risk_gets_the_full_review(env):
-    raise_to(env, "high-risk")
-    text, _ = env.ok("reviewer", report=os.path.join(env.tmp, "T1-review.md"))
-    assert "FULL review" in text
+    assert "REVIEW T1" in text
 
 
 def test_a_fix_after_a_raise_to_high_risk_needs_no_plan_check(env):

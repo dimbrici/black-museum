@@ -13,7 +13,7 @@
  * a turn that ends while the worker's own run_command still runs: the knock wakes it, and the
  * work is judged at its next stop.
  *
- * A review's pass or fail comes with the reviewer's own cases. The tool runs them in a clean copy
+ * A review's fail comes with a failing case for each finding. The tool runs them in a clean copy
  * of the branch (review_cases.py) and refuses a verdict they do not bear out, while the reviewer
  * is still there to add or correct one. orch_run runs them again before it records the verdict.
  *
@@ -47,16 +47,13 @@ const CASES = Type.Array(
   Type.Object({
     claim: Type.String({ description: "The contract id this case is about, such as C1, or the id of a rule it shows to be broken, such as R3" }),
     quote: Type.String({ description: "The sentence it tests, copied exactly from the human's words, the contract, a cited spec section or the rule" }),
-    run: Type.Optional(
-      Type.String({
-        description:
-          "Command that exits 0 when the sentence holds. It runs at the root of a clean copy of the branch, with your <report>.cases folder there as review_cases/",
-      }),
-    ),
-    not_tested: Type.Optional(Type.String({ description: "Instead of run: why this cannot be tested" })),
-    at: Type.Optional(Type.String({ description: "With not_tested: the path:line you read instead. For a rule: the path:line that breaks it" })),
+    run: Type.String({
+      description:
+        "Command that exits 0 when the sentence holds. It runs at the root of a clean copy of the branch, with your <report>.cases folder there as review_cases/",
+    }),
+    at: Type.Optional(Type.String({ description: "For a rule: the path:line that breaks it" })),
   }),
-  { description: "For pass and fail: your own cases. A pass needs one for every contract id, all passing; a fail needs one that fails" },
+  { description: "For a fail: one case for each finding, which fails. A pass needs none" },
 );
 
 function git(cwd: string, args: string[]): string | null {

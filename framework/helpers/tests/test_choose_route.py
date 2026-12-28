@@ -112,10 +112,10 @@ def test_a_raise_never_lowers_the_route(repo):
     assert choose_route.current(repo, pkg())[0] == "high-risk"
 
 
-def test_the_full_review_is_for_high_risk_and_for_a_raise_to_it(repo):
-    assert choose_route.needs_full_review(repo, pkg("HIGH"))
-    assert not choose_route.needs_full_review(repo, pkg(plan="p.md"))
+def test_another_model_family_is_for_high_risk_and_for_a_raise_to_it(repo):
+    assert choose_route.needs_other_family(repo, pkg("HIGH"))
+    assert not choose_route.needs_other_family(repo, pkg(plan="p.md"))
     raise_to(repo, "medium-risk")
-    assert not choose_route.needs_full_review(repo, pkg())
+    assert not choose_route.needs_other_family(repo, pkg())
     raise_to(repo, "high-risk")
-    assert choose_route.needs_full_review(repo, pkg(plan="p.md"))
+    assert choose_route.needs_other_family(repo, pkg(plan="p.md"))

@@ -45,7 +45,7 @@ def main(argv):
             sys.stderr.write(f"check_family: {p}\n")
         return 2
     risk = pkg.get("risk")
-    if not choose_route.needs_full_review(repo, pkg):
+    if not choose_route.needs_other_family(repo, pkg):
         print(f"check_family: ok (risk {risk}, same family allowed)")
         return 0
     try:

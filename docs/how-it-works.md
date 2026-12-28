@@ -76,7 +76,7 @@ The risk tier comes from yes/no questions about the task, which are yours to cha
 A task that gets no yes is medium risk, unless it is shown to be simple: it states the exact result it wants, and it changes what the program does in one function or command. Code looks at the finished change once more, and brings in a reviewer when low-risk work changed the program in more than one file.
 A package that may change a path you marked as sensitive in `checks.yaml` starts at least on the route you gave that path.
 Low risk: one worker or the Orchestrator does it, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a reviewer.
-Medium risk: one fresh reviewer writes its own tests from the human's words and the contract, then reads the diff, and answers with findings that each carry a failing test, or OK; one fix cycle at most.
+Medium risk: one fresh reviewer tries to break the change against the human's words and the contract, and answers with findings that each carry a failing test, or OK; one fix cycle at most.
 High risk (risk tier HIGH, several packages, or raised by the human) follows the steps below, and starts with a plan check: code makes sure that the paths and commands the package names exist, before any code is written. No other model has to agree with the plan first.
 The route is never below the risk tier.
 
@@ -93,7 +93,7 @@ Each package file names the spec sections it implements, or says why there are n
 The Executor implements only its brief, records checks and assumptions, and reports its committed work.
 An impossible or contradictory brief stops work; it is not permission to redesign.
 The Orchestrator checks report completeness, commit existence, clean worktree, and worker state before review dispatch.
-The Independent Reviewer writes its own small tests (cases) before it reads the code, each with the sentence it comes from: the human's request, the contract or a cited spec section. Code runs them in a clean copy of the branch and refuses an OK while a contract row has no case or a case fails.
+The Independent Reviewer tries to break the change. Each finding comes with a small test (a case) that fails because of it, and the sentence it breaks: from the human's request, the contract or a cited spec section. Code runs the cases in a clean copy of the branch and drops a finding that does not fail there. Finding nothing is a valid result.
 A reliable verdict is `pass` or `fail`; inability to provide one is `insufficient` (reported via `orch_report`).
 The Orchestrator can make one replacement review assignment within an existing route; a route change returns to the human.
 That limit is an instruction. Code limits fix cycles and returned hand-ins, but not how often a vanished worker is replaced or a void review is started again.

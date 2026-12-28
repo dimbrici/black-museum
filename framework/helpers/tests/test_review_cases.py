@@ -88,9 +88,10 @@ def refused(res, *words):
         assert word in res.stdout + res.stderr
 
 
-def test_ok_needs_a_case_for_every_claim(repo):
-    refused(check(repo, "pass"), "C1 has no case")
-    assert check(repo, "pass", ADD_WORKS).returncode == 0
+def test_finding_nothing_is_a_pass_that_needs_no_case(repo):
+    assert check(repo, "pass").returncode == 0
+    assert record(repo, "pass").returncode == 0
+    assert checks_record.load(repo, "T1")["review"]["result"] == "PASS"
 
 
 def test_ok_is_refused_while_a_case_fails_and_the_output_is_shown(repo):
@@ -119,18 +120,11 @@ def test_a_quote_from_a_cited_spec_section_counts_and_from_another_one_does_not(
     refused(check(repo, "pass", {**ADD_WORKS, "quote": "is green"}), "quote")
 
 
-def test_what_cannot_be_tested_needs_a_reason_and_a_line_that_is_there(repo):
-    read = {"claim": "C1", "quote": "a works", "not_tested": "needs a printer", "at": "src/a.py:2"}
-    assert check(repo, "pass", read).returncode == 0
-    for wrong in ({"at": "src/a.py:99"}, {"at": "src/none.py:1"}, {"at": "src/a.py"}, {"at": None}, {"not_tested": " "}):
-        refused(check(repo, "pass", {**read, **wrong}), "case 1")
-
-
 @pytest.mark.parametrize("case, words", [
     ({**ADD_WORKS, "claim": "C9"}, "C9"),
     ({**ADD_WORKS, "run": "no-such-tool"}, "cannot run"),
-    ({**ADD_WORKS, "not_tested": "why", "at": "src/a.py:1"}, "either run or not_tested"),
-    ({"claim": "C1", "quote": "a works"}, "either run or not_tested"),
+    ({"claim": "C1", "quote": "a works"}, "run"),
+    ({**ADD_WORKS, "run": " "}, "run"),
     ("a string", "case 1"),
 ])
 def test_a_case_that_says_nothing_is_refused(repo, case, words):
@@ -214,7 +208,7 @@ def test_after_a_fail_the_same_case_must_pass_even_if_the_next_reviewer_leaves_i
     assert record(repo, "fail", PRINTS).returncode == 0
     write(os.path.join(repo, "rev2.md"), "fine\n")
     cases(repo, "rev2.md")
-    refused(check(repo, "pass", ADD_WORKS, review="rev2.md"), "earlier review", "prints.py")
+    refused(check(repo, "pass", review="rev2.md"), "earlier review", "prints.py")
     assert check(repo, "fail", ADD_WORKS, review="rev2.md").returncode == 0, "the earlier case is failing case enough"
     fix(repo)
     assert record(repo, "pass", ADD_WORKS, review="rev2.md").returncode == 0
@@ -284,16 +278,9 @@ def write_spec(repo, text=RULE_SPEC):
     write(os.path.join(repo, "docs", "SPEC.md"), text)
 
 
-def test_a_rule_case_passes_with_run_or_not_tested_and_names_a_line(repo):
+def test_a_rule_case_names_a_line(repo):
     write_spec(repo)
     assert check(repo, "pass", ADD_WORKS, RULE_PASS).returncode == 0
-    not_tested = {
-        "claim": "R1",
-        "quote": "Keep the text tidy",
-        "not_tested": "needs a printer",
-        "at": RULE_AT,
-    }
-    assert check(repo, "pass", ADD_WORKS, not_tested).returncode == 0
 
 
 def test_a_rule_case_quote_must_be_in_that_rules_section(repo):
@@ -310,21 +297,13 @@ def test_a_rule_case_quote_must_be_in_that_rules_section(repo):
     )
 
 
-def test_a_rule_case_needs_the_path_line_that_breaks_it_with_run_and_not_tested(repo):
+def test_a_rule_case_needs_the_path_line_that_breaks_it(repo):
     write_spec(repo)
     for at in (None, "src/a.py:99", "src/none.py:1", "src/a.py"):
         missing = {k: v for k, v in RULE_PASS.items() if k != "at"}
         if at is not None:
             missing["at"] = at
         refused(check(repo, "pass", ADD_WORKS, missing), "path:line", "breaks it")
-        not_tested = {
-            "claim": "R1",
-            "quote": RULE_QUOTE,
-            "not_tested": "needs a printer",
-        }
-        if at is not None:
-            not_tested["at"] = at
-        refused(check(repo, "pass", ADD_WORKS, not_tested), "path:line", "breaks it")
     assert check(repo, "pass", ADD_WORKS, RULE_PASS).returncode == 0
 
 
@@ -388,11 +367,6 @@ def test_a_package_cannot_drop_a_failed_rule_case_by_changing_the_rule_itself(re
     write(os.path.join(repo, "rev2.md"), "fine\n")
     cases(repo, "rev2.md")
     refused(check(repo, "pass", ADD_WORKS, review="rev2.md"), "earlier review", "R1")
-
-
-def test_a_pass_needs_no_case_for_any_rule(repo):
-    write_spec(repo)
-    assert check(repo, "pass", ADD_WORKS).returncode == 0
 
 
 def test_a_failing_cases_line_names_its_at_when_it_has_one(repo):
