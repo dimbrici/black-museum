@@ -35,7 +35,8 @@ the new code could not be compared. A check that merely fails today is told in `
 
 Prints {"id", "branch", "base", "commit", "report", "route", "reason", "checks", "checks_from",
 "replaces", "changed", "notes"} (exit 0). Any problem: "open_package: <problem>" lines on stderr,
-exit 2, and nothing is written.
+exit 2, and nothing is written. When a required field is missing, the first line lists all of them
+with "received" or "MISSING".
 """
 
 import glob
@@ -77,6 +78,10 @@ RUNS_TESTS = re.compile(
 # Says more than package_file can: where the field could have come from.
 NO_CHECKS = ("missing required field: checks (name the commands that must pass on the result, such as the test command; "
              f"{change_checks.LIST_RELATIVE} lists no `commands`, and no package was merged yet to take them from)")
+
+
+SPECS = " or ".join(package_file.SPEC_KEYS)
+ASKED_FOR = ("objective", "risk_answers", "owned_paths", "contract", "checks", SPECS)
 
 
 class Refuse(Exception):
@@ -360,6 +365,26 @@ def request_problems(pkg, path, questions, old):
     return found
 
 
+def required_fields(pkg, request):
+    """Every field this request has to hold and whether it does, in one line. None when all are there.
+
+    The caller sends the whole request again after a refusal, so naming only what is missing lets it
+    drop what it had sent before."""
+    there = {name: not package_file.is_blank(pkg.get(name)) for name in ASKED_FOR}
+    # An empty list is an answer for these two.
+    there["contract"] = pkg.get("contract") is not None
+    there["checks"] = pkg.get("checks") is not None
+    there[SPECS] = any(key in pkg for key in package_file.SPEC_KEYS)
+    if package_file.is_small(pkg) and not there["contract"]:
+        del there["contract"]
+    if there["checks"] and request.get("checks") is None:
+        del there["checks"]  # the repository's own commands
+    if all(there.values()):
+        return None
+    states = (f"{name}: {'received' if given else 'MISSING'}" for name, given in there.items())
+    return f"required fields, all of them in one call: {'; '.join(states)}"
+
+
 def raise_by_paths(repo, pkg, listed, commit):
     route, why = change_checks.raised(change_checks.before_work(listed, pkg["owned_paths"]))
     if route:
@@ -380,7 +405,8 @@ def open_package(repo, request):
     path = os.path.join(ledger_dir(repo), pkg["id"] + package_file.SUFFIX)
     problems = request_problems(pkg, path, questions, old)
     if problems:
-        raise Refuse(*problems)
+        fields = None if old else required_fields(pkg, request)
+        raise Refuse(*([fields] if fields else []), *problems)
     problem = package_file.base_problem(repo, pkg["base"])
     if problem:
         raise Refuse(problem)

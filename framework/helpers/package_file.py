@@ -146,12 +146,12 @@ def load(path):
     return check(data, path)
 
 
-def _empty(value):
+def is_blank(value):
     """A field that was left blank; "missing required field" says so already."""
     return value in (None, "", [])
 
 
-def _is_small(data):
+def is_small(data):
     return data.get("risk") == "LOW" and data.get("route") in (None, "low-risk") and not data.get("plan")
 
 
@@ -164,9 +164,9 @@ def _key_problems(data):
     probs = [f"unknown key: {key}" for key in data if key not in allowed]
     # An empty list is an answer: no command of the repository concerns this package, or no choice is open.
     left_out = {key for key in ("checks", "contract") if data.get(key) == []}
-    if _is_small(data):
+    if is_small(data):
         left_out.add("contract")
-    probs += [f"missing required field: {key}{MISSING.get(key, '')}" for key in REQUIRED if _empty(data.get(key)) and key not in left_out]
+    probs += [f"missing required field: {key}{MISSING.get(key, '')}" for key in REQUIRED if is_blank(data.get(key)) and key not in left_out]
     return probs
 
 
@@ -209,7 +209,7 @@ def _list_problems(data):
     probs = [
         f"{key} must be a list of non-empty strings"
         for key in ("owned_paths", "checks")
-        if not _empty(data.get(key)) and not is_str_list(data[key])
+        if not is_blank(data.get(key)) and not is_str_list(data[key])
     ]
     probs += [
         f"{key} must be a list of strings"
@@ -241,7 +241,7 @@ def _contract_item_problems(i, item, seen):
 
 
 def _contract_problems(contract):
-    if _empty(contract):
+    if is_blank(contract):
         return []
     if not isinstance(contract, list):
         return ["contract must be a list"]

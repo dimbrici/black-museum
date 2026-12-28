@@ -158,6 +158,54 @@ def test_without_any_command_the_refusal_says_where_one_can_come_from(repo):
     assert "specs" in res.stderr, "the other problems are named in the same answer"
 
 
+def refusal(repo, request):
+    """The lines a refused opening prints, without the script's name in front."""
+    res = run_script("open_package.py", repo, json.dumps(request))
+    assert res.returncode == 2, res.stdout
+    return [line.removeprefix("open_package: ") for line in res.stderr.splitlines()]
+
+
+def only(*fields):
+    return {k: REQUEST[k] for k in fields}
+
+
+MEDIUM = {**NO, "one_place": {"answer": "no"}}
+
+
+@pytest.mark.parametrize(
+    "request_, states",
+    [
+        ({}, "objective: MISSING; risk_answers: MISSING; owned_paths: MISSING; contract: MISSING; checks: MISSING; specs or specs_none: MISSING"),
+        (
+            {**only("objective", "owned_paths"), "risk_answers": MEDIUM},
+            "objective: received; risk_answers: received; owned_paths: received; contract: MISSING; checks: MISSING; specs or specs_none: MISSING",
+        ),
+        (
+            {**only("objective", "owned_paths", "checks"), "risk_answers": MEDIUM, "contract": []},
+            "objective: received; risk_answers: received; owned_paths: received; contract: received; checks: received; specs or specs_none: MISSING",
+        ),
+        (
+            {**only("objective", "owned_paths", "risk_answers", "specs_none")},
+            "objective: received; risk_answers: received; owned_paths: received; checks: MISSING; specs or specs_none: received",
+        ),
+    ],
+    ids=["nothing", "three missing", "only specs missing", "a small task needs no contract"],
+)
+def test_a_refusal_for_a_missing_field_first_says_the_state_of_every_required_one(repo, request_, states):
+    assert refusal(repo, request_)[0] == f"required fields, all of them in one call: {states}"
+
+
+def test_a_command_the_repository_lists_is_not_asked_for(repo):
+    set_commands(repo, ["true"])
+    first = refusal(repo, only("objective", "owned_paths", "risk_answers"))[0]
+    assert "specs or specs_none: MISSING" in first
+    assert "checks" not in first
+
+
+def test_a_refusal_with_every_required_field_there_names_only_the_problem(repo):
+    assert refusal(repo, {**REQUEST, "on_failure": "one\ntwo"}) == ["on_failure must be one line"]
+
+
 def test_a_mistake_in_the_list_stops_the_opening(repo):
     write(os.path.join(repo, change_checks.LIST_RELATIVE), "commands: true\nchecks: []\n")
     res = run_script("open_package.py", repo, json.dumps(REQUEST))
@@ -302,7 +350,9 @@ def test_without_answers_the_refusal_asks_every_question(repo):
     with pytest.raises(open_package.Refuse) as refused:
         open_package.open_package(repo, {**REQUEST, "risk_answers": None})
     asked = [q.ask for q in risk_answers.QUESTIONS] + list(risk_answers.SIMPLE.values())
-    assert [p.split("yes or no: ")[1] for p in refused.value.problems] == asked
+    fields, *problems = refused.value.problems
+    assert "risk_answers: MISSING" in fields
+    assert [p.split("yes or no: ")[1] for p in problems] == asked
 
 
 @pytest.mark.parametrize("missing", risk_answers.SIMPLE)

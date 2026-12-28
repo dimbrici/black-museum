@@ -438,6 +438,10 @@ leaving labelled human layout panes untouched:
 | when needed | `shape` (which functions or types to add or change, and where), `on_failure` (one line: what happens when an outside call fails or the run stops halfway), `checks` (beyond the repository's own), `refactor`, `tests_may_change`, `protected_paths`, `route`, `plan`, `skills`, `id`, `replaces` |
 | Code fills in | `risk` (from the answers), `id` (next free `T<n>`), claim ids, `base` (the branch checked out in the main tree), `branch` (`pkg/<id>`), `report`, `checks` (the `commands` of `checks.yaml` that concern `owned_paths`, before those the Orchestrator adds; when neither names any, those of the package merged last), and the `READY` ledger section with route, commit and time |
 
+**A missing field.** Nothing is opened, and the answer first lists every required field of this request as `received` or
+`MISSING`, because the whole request has to be sent again. A field the request does not need, such as `contract` at low
+risk or `checks` when the repository lists its own, is left out of that line. The problems follow, one per line.
+
 **The risk** comes from yes/no questions (`risk_answers.py`). The repository's own are the `questions` in `checks.yaml`, each with
 the risk a yes gives; a file without `questions` gets the four shipped ones (`clock`, `same_moment`, `cannot_undo`, `access`).
 The highest yes counts. Without one the risk is low when `exact_result` and `one_place` are both a yes, and medium otherwise.
