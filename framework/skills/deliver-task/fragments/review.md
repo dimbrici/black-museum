@@ -27,7 +27,7 @@ copy=$(mktemp -d) && git archive <branch> | tar -x -C "$copy" && cp -r {{report}
 
 Take the expected value from the sentence, never from the code. Give the test to `orch_report` in `cases` with:
 
-- `claim`: the contract id it is about, or the nearest one; for a broken rule, the rule's id, with `at` as the `path:line` that breaks it.
+- `claim`: the contract id it is about, or `request` when it is about the human's words and no row says it; for a broken rule, the rule's id, with `at` as the `path:line` that breaks it.
 - `quote`: the sentence it breaks, copied exactly from the human's words, the contract, a cited spec section or the rule.
 - `run`: the command, as it runs in that copy, such as `python3 -m pytest -q review_cases/test_limits.py`. It must exit with 0 once the problem is fixed.
 

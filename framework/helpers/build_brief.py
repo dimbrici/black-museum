@@ -59,6 +59,7 @@ HEADING_RE = re.compile(r"^(#+)\s+(.*?)\s*$")
 REQUEST_LIMIT = 12000
 REQUEST_INTRO = ("Every message they wrote before this package was opened, oldest first. The package may cover only "
                  "part of it; the objective and the contract say which part.")
+NO_CONTRACT = f"None: what the human asked for is the whole assignment. Its claim id is `{package_file.REQUEST}`."
 PLACEHOLDER_RE = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
 
 
@@ -229,7 +230,7 @@ def header(pkg, role, route, request, rules=None):
     blocks = request + [
         ("Owned paths", bullets(pkg["owned_paths"])),
         ("Protected paths", bullets(pkg.get("protected_paths") or ["none"])),
-        ("Contract", bullets(rows)),
+        ("Contract", bullets(rows) or NO_CONTRACT),
         ("Checks", bullets([f"`{c}`" for c in pkg["checks"]] or ["none"])),
         ("Spec sections", specs),
     ]

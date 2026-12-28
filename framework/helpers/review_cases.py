@@ -15,7 +15,7 @@ of an export of the branch head, with that folder copied in as `review_cases`; e
 sentence holds. So a case sees committed work only, and leaves nothing behind. `PYTEST_ADDOPTS`
 ignores `review_cases`, so a plain `pytest` does not collect that folder and start itself again.
 
-  every case   names a contract row, or a rule id in docs/SPEC.md. A contract row case
+  every case   names a contract row, `request`, or a rule id in docs/SPEC.md. A case for the first two
                quotes the human's request, the package's objective or contract, or a cited spec
                section word for word (line breaks aside). A rule id case quotes that rule's
                section, and its at names the path:line on the branch that breaks the rule
@@ -95,7 +95,7 @@ def case_problem(repo, pkg, head, texts, rules, case):
     """What is wrong with the case as written, or None."""
     if not isinstance(case, dict):
         return "must be an object with claim, quote and run"
-    ids, claim = [row["id"] for row in pkg["contract"]], case.get("claim")
+    ids, claim = [*(row["id"] for row in pkg["contract"]), package_file.REQUEST], case.get("claim")
     is_rule = claim not in ids and claim in rules
     if claim not in ids and not is_rule:
         return f"claim {claim!r} is not one of {', '.join([*ids, *rules])}"

@@ -26,6 +26,9 @@ what must improve; measure is a shell command whose last non-empty stdout line i
 direction is lower (default) or higher, the better way; golden lists shell commands whose
 stdout and exit code must be identical on base and head. Unknown keys inside it are an error.
 Unknown top-level keys are an error.
+A small task needs no contract: one of LOW risk that is not raised by `route` and not part of a
+`plan`. The human's request is the whole assignment then.
+claim_ids(pkg): what the work has to answer for: the contract ids, or `request` when there are none.
 
 owns(owned_paths, relpath): an entry ending in "/" is a directory prefix; an
 entry with "*" or "?" is a glob on the whole path where wildcards never cross
@@ -61,6 +64,8 @@ OPTIONAL = ("risk_answers", "route", "plan", "replaces", "worktree", "protected_
 REFACTOR_KEYS = ("metric", "measure", "direction", "golden")
 DIRECTIONS = ("lower", "higher")
 SUFFIX = ".package.yaml"
+# The id of a claim about the human's words themselves; no contract id can look like it.
+REQUEST = "request"
 
 
 class PackageError(Exception):
@@ -142,15 +147,22 @@ def _empty(value):
     return value in (None, "", [])
 
 
+def _is_small(data):
+    return data.get("risk") == "LOW" and data.get("route") in (None, "low-risk") and not data.get("plan")
+
+
+def claim_ids(pkg):
+    return [row["id"] for row in pkg["contract"]] or [REQUEST]
+
+
 def _key_problems(data):
     allowed = (*REQUIRED, *OPTIONAL, *SPEC_KEYS)
     probs = [f"unknown key: {key}" for key in data if key not in allowed]
     # An empty list of checks says that no command of the repository concerns this package.
-    probs += [
-        f"missing required field: {key}"
-        for key in REQUIRED
-        if _empty(data.get(key)) and not (key == "checks" and data.get(key) == [])
-    ]
+    left_out = {"checks"} if data.get("checks") == [] else set()
+    if _is_small(data):
+        left_out.add("contract")
+    probs += [f"missing required field: {key}" for key in REQUIRED if _empty(data.get(key)) and key not in left_out]
     return probs
 
 
@@ -242,7 +254,7 @@ def check(data, path):
     probs += _contract_problems(data.get("contract"))
     if probs:
         raise PackageError(probs)
-    return data
+    return {**data, "contract": data.get("contract") or []}
 
 
 def base_problem(repo, base):

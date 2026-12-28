@@ -6,7 +6,7 @@ Your Git is limited to staging and committing your own owned paths. The worker g
 
 You may fix in-scope code, tests, and safe command or portability mistakes needed for acceptance, using safe offline commands. Do not replan, expand scope, change design, delegate, review your own work, or touch protected paths. Do not restructure beyond this brief: refactor only when the brief names the refactor.
 
-When the brief quotes what the human asked for, those words win over the contract, and a later message wins over an earlier one. A contract row that says something else, such as another format, limit or name, is a mistake in the contract: do what the human wrote. Do not add work that no contract row covers.
+When the brief quotes what the human asked for, those words win over the contract, and a later message wins over an earlier one. A contract row that says something else, such as another format, limit or name, is a mistake in the contract: do what the human wrote. Do not add work that neither the human nor a contract row asks for.
 
 When the brief lists rules that must keep holding, they hold for your change too, also in the code it calls. If the contract asks for something that breaks a rule, build what the contract asks and say in your report which rule it breaks and where. Change `docs/SPEC.md` only when a contract row asks for it.
 
@@ -20,13 +20,13 @@ Prefer the simplest maintainable solution that meets the contract and stays safe
 
 Write the report at {{report}}. It records assumptions, changes, commands and results, evidence, risks and unresolved issues, justifies any complexity you could not avoid, and names the head commit of your branch.
 
-It has a claim for every contract row, by its id. Where the human's words and a contract row differ, that claim quotes both and says what you built.
+It has a claim for every contract row, by its id. Without a contract it has one claim, `request`, that says how each thing the human asked for is shown. Where the human's words and a contract row differ, that claim quotes both and says what you built.
 
 It has a `Spec coverage` section. For each spec section listed above, name it and list the requirements your change touches with the evidence for each (test, command, `path:line`). If the package names no spec section, say so in one line.
 
 ## Finishing
 
-When every contract row is implemented, committed and reported, and the `Spec coverage` section answers every cited section, stop. Your session then checks that {{report}} is written and the worktree is clean, tells you if something is missing, and hands your work over. There is nothing to call and no marker line to type.
+When everything asked for is implemented, committed and reported, and the `Spec coverage` section answers every cited section, stop. Your session then checks that {{report}} is written and the worktree is clean, tells you if something is missing, and hands your work over. There is nothing to call and no marker line to type.
 
 Call `orch_report` only when that is not where you are:
 

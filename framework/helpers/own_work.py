@@ -5,7 +5,7 @@
     own_work.py <repo> <ID> <shown>     commit, write the report and its result file
     own_work.py <repo> <ID> --take-base bring the base into the worktree, conflicts included
 
-<shown> is a JSON object that says how each claim was shown: one non-empty entry per contract id,
+<shown> is a JSON object that says how each claim was shown: one non-empty entry per contract id (`request` without a contract),
 and one per spec reference, named as in the package. A key "doubt" may hold an open doubt, and
 after a failed review "fixed" says what was done about each finding. A missing or
 unknown entry is refused before anything is committed. The rest of the report is facts read from Git.
@@ -95,7 +95,7 @@ def commit(repo, pkg, squash=True):
 
 
 def wanted(pkg):
-    return [row["id"] for row in pkg["contract"]] + list(pkg.get("specs") or [])
+    return package_file.claim_ids(pkg) + list(pkg.get("specs") or [])
 
 
 def check_shown(pkg, shown):
@@ -114,7 +114,7 @@ def check_shown(pkg, shown):
 
 
 def report_text(pkg, shown, head, files):
-    claims = {row["id"]: row["claim"] for row in pkg["contract"]}
+    claims = {row["id"]: row["claim"] for row in pkg["contract"]} or {package_file.REQUEST: "what the human asked for"}
     lines = [f"# {pkg['id']}: {' '.join(pkg['objective'].split())}", "",
              f"Done without a worker, commit {head} on {pkg['branch']}.", "", "## Claims", ""]
     lines += [f"- {cid} ({' '.join(claim.split())}): {shown[cid].strip()}" for cid, claim in claims.items()]

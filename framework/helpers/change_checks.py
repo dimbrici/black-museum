@@ -23,7 +23,7 @@ never decides what that leads to; no check reads another's result, so their orde
 The checks that refuse or raise all run, even after one fails. Those marked `note` run only when
 nothing was refused, because a refused change comes back.
 
-  claims    every contract id appears in the report as a whole word
+  claims    every contract id, or `request` without a contract, appears in the report as a whole word
   specs     specs_none is ok. Otherwise each spec ref's file exists in the repo,
             its heading (if given) is a Markdown heading line in that file, and
             the report has a "Spec coverage" heading whose section (up to the
@@ -119,10 +119,11 @@ def git(cwd, *args):
 def check_claims(pkg, report_text):
     if report_text is None:
         return False, "no report"
-    missing = [c["id"] for c in pkg["contract"] if not re.search(rf"\b{re.escape(c['id'])}\b", report_text)]
+    ids = package_file.claim_ids(pkg)
+    missing = [i for i in ids if not re.search(rf"\b{re.escape(i)}\b", report_text)]
     if missing:
         return False, "report does not mention " + ", ".join(missing)
-    return True, f"{len(pkg['contract'])} contract id(s) mentioned"
+    return True, f"{len(ids)} claim id(s) mentioned"
 
 
 def _heading_re(text):

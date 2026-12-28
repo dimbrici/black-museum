@@ -45,7 +45,7 @@ const REVIEW_CASES_MS = 60 * 60_000;
 
 const CASES = Type.Array(
   Type.Object({
-    claim: Type.String({ description: "The contract id this case is about, such as C1, or the id of a rule it shows to be broken, such as R3" }),
+    claim: Type.String({ description: "The contract id this case is about, such as C1; request, when it is about the human's words and no row says it; or the id of a rule it shows to be broken, such as R3" }),
     quote: Type.String({ description: "The sentence it tests, copied exactly from the human's words, the contract, a cited spec section or the rule" }),
     run: Type.String({
       description:

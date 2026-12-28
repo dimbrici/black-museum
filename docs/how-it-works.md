@@ -75,7 +75,7 @@ Settled work runs on one of three delivery routes, named for the risk the delive
 The risk tier comes from yes/no questions about the task, which are yours to change in `checks.yaml`. The four it starts with: does it involve the clock or dates, can two things use the same data at once (medium), can it do something that undoing the code does not bring back, does it change access or keys (high).
 A task that gets no yes is medium risk, unless it is shown to be simple: it states the exact result it wants, and it changes what the program does in one function or command. Code looks at the finished change once more, and brings in a reviewer when low-risk work changed the program in more than one file.
 A package that may change a path you marked as sensitive in `checks.yaml` starts at least on the route you gave that path.
-Low risk: one worker or the Orchestrator does it, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a reviewer.
+Low risk: no plan. One worker or the Orchestrator does it straight from the human's words, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a reviewer.
 Medium risk: one fresh reviewer tries to break the change against the human's words and the contract, and answers with findings that each carry a failing test, or OK; one fix at most, then a recheck of that fix alone.
 High risk (risk tier HIGH, several packages, or raised by the human) follows the steps below, and starts with a plan check: code makes sure that the paths and commands the package names exist, before any code is written. No other model has to agree with the plan first.
 The route is never below the risk tier.

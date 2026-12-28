@@ -434,7 +434,7 @@ leaving labelled human layout panes untouched:
 
 | Who | Fields |
 | --- | --- |
-| The Orchestrator gives | `objective`, `risk_answers`, `owned_paths`, `contract` (`claim`, `evidence`, `regression_test` for a bug fix), `specs` or `specs_none` |
+| The Orchestrator gives | `objective`, `risk_answers`, `owned_paths`, `contract` (`claim`, `evidence`, `regression_test` for a bug fix; not needed at low risk), `specs` or `specs_none` |
 | when needed | `checks` (beyond the repository's own), `refactor`, `tests_may_change`, `protected_paths`, `route`, `plan`, `skills`, `id`, `replaces` |
 | Code fills in | `risk` (from the answers), `id` (next free `T<n>`), claim ids, `base` (the branch checked out in the main tree), `branch` (`pkg/<id>`), `report`, `checks` (the `commands` of `checks.yaml` that concern `owned_paths`, before those the Orchestrator adds; when neither names any, those of the package merged last), and the `READY` ledger section with route, commit and time |
 
@@ -530,7 +530,7 @@ so the handoff check and the reviewer find every claim answered in one file.
 
 **The handoff check** (`check_report.py`) first asks whether the work is finished, and that part is fixed: a `ready` result (`<report>.result.json`), its `head_sha` matching the branch head, clean worktree, executor idle or gone.
 
-Then it checks the change itself, with the checks listed in `.planning/orch/roles/checks.yaml`. As shipped: a claim per contract row, every cited spec section existing and named in the report's Spec coverage section, no test weakened, each `regression_test` failing before and passing after, a refactor's baseline, only owned paths changed, no secrets added, and for low-risk work the program changed in one file at most, apart from tests and notes (`one-file`, which raises to medium risk).
+Then it checks the change itself, with the checks listed in `.planning/orch/roles/checks.yaml`. As shipped: a claim per contract row (one claim, `request`, without a contract), every cited spec section existing and named in the report's Spec coverage section, no test weakened, each `regression_test` failing before and passing after, a refactor's baseline, only owned paths changed, no secrets added, and for low-risk work the program changed in one file at most, apart from tests and notes (`one-file`, which raises to medium risk).
 
 The list is the human's: delete a line to turn a check off, or change its `then`, which says what a finding leads to:
 

@@ -14,7 +14,7 @@ A standalone refactor is an ordinary package with a `refactor` block (`routes/re
 
 `orch_run` takes a package through the route its risk gives it (`house-rules`, Classify and route, Delivery route) and records that route in the ledger:
 
-- **Low risk:** a worker or the Orchestrator does the task (Finish). No review. The report, linked in the ledger, is the evidence.
+- **Low risk:** a worker or the Orchestrator does the task (Finish), straight from the human's words. No plan, no contract rows and no review. The report, linked in the ledger, is the evidence.
 - **Medium risk:** the same, plus one review that tries to break the change and at most one fix cycle (`routes/review-and-fix.md`).
 - **High risk:** the whole lifecycle below; code checks the plan's paths and commands first (`routes/high-risk.md`).
 
@@ -40,7 +40,7 @@ The planner partitions the settled specification (`.planning/specs`, produced by
 
 Workers do not read this skill. `orch_run` builds each implementation and review brief from the package file, the human's own messages and the worker text in `fragments/`. Nobody hand-writes one. The Planner brief has its own template (`templates/plan-brief.md`), and decision-side briefs are written by hand.
 
-**Authorship.** When the trigger in `house-rules`, Classify and route holds, the Planner authors the package files, one per package, with the plan report. Otherwise the Orchestrator opens the package itself with `orch_open`, and may still call a Planner when the contract is hard to get right. Short duration or small effort never overrides the trigger.
+**Authorship.** When the trigger in `house-rules`, Classify and route holds, the Planner authors the package files, one per package, with the plan report. Otherwise the Orchestrator opens the package itself with `orch_open`, without contract rows when the risk is low, and may still call a Planner when the contract is hard to get right. Short duration or small effort never overrides the trigger.
 
 **Gate.** Code checks a package file's fields and spec references when it is created and again when a brief is built. The Orchestrator still reads a Planner-authored package's objective and contract rows against the settled spec and passes it or rejects it back with a reason; it never rewrites it. For its own package, the same reading is a self-check before dispatch, not acceptance of the work.
 

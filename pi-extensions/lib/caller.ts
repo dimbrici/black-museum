@@ -49,7 +49,7 @@ export const CLIENT: Caller = {
   writesCode: true,
   opened: (id, route) => (route === "high-risk" ? HIGH_RISK : `NEXT: run \`bm next ${id}\`.`),
   goOn: (id) => `run \`bm next ${id}\``,
-  handIn: (id) => `run \`bm next ${id} --done shown.json\`, a file that says for each contract id and spec reference how it was shown, such as {"C1": "test_x.py covers it"}`,
+  handIn: (id) => `run \`bm next ${id} --done shown.json\`, a file that says for each contract id and spec reference how it was shown, such as {"C1": "test_x.py covers it"} (the id is request when the package has no contract)`,
   approve: (id) => `run \`bm next ${id} --approved "their words"\``,
   afterStart: (id) => `start a fresh agent that did not write the code, and give it that brief as its task. When it has handed in its verdict, run \`bm next ${id}\``,
   sameReviewer: (id, report) => `let the reviewer finish, or start a fresh agent with the same brief, ${briefOf(report)}. It hands in with \`bm verdict ${id} <file>\`; then run \`bm next ${id}\``,

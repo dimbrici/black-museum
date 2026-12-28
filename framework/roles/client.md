@@ -34,7 +34,7 @@ Save the human's own words in a file, unchanged, and describe the work in anothe
   - `exact_result`: does the task state the exact result it wants?
   - `one_place`: does it change what the program does in only one function or one command?
 - `owned_paths`: the only files that may change, tests included.
-- `contract`: what will be true when it is done, and what shows it. For a bug fix, add `regression_test`: a command that fails before the fix and passes after it.
+- `contract`: what will be true when it is done, and what shows it. Leave it out for a small task (low risk): the human's words are the whole assignment, and the claim id for `shown.json` is `request`. For a bug fix, add `regression_test`: a command that fails before the fix and passes after it.
 - `checks`: commands that must pass, besides those the repository lists itself.
 - `specs`: the spec sections it implements, as `<file>#<heading>`; or `specs_none` with the reason.
 

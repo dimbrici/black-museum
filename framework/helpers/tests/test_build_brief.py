@@ -217,6 +217,14 @@ def test_optional_header_parts(env):
     assert "## Tests that may change\n- t/**" in text
 
 
+def test_a_brief_without_a_contract_points_at_the_request(env):
+    env.pkg(env.report, **{'contract:\n  - {id: C1, claim: "a works", evidence: "make test"}\n': ""})
+    said(env, "add numbers")
+    text, _ = env.ok("implementation")
+    assert "## Contract\nNone: what the human asked for is the whole assignment." in text
+    assert "`request`" in text
+
+
 def test_header_is_not_substituted(env):
     env.pkg(env.report, **{"do the thing": "keep {{id}} raw"})
     text, _ = env.ok("implementation")

@@ -138,6 +138,17 @@ describe("own work, from opening to merge", () => {
     assert.equal((await run(id, { mergeApproval: APPROVAL })).outcome, "integrated");
   });
 
+  test("a small task goes from the request straight to the code, with no contract", async () => {
+    const { contract, ...small } = JOB;
+    const { id } = await open(small);
+    assert.equal((await run(id, { self: true })).outcome, "own_work");
+    put("calc.py", GOOD, ownFolders(repo)[0]);
+    const silent = await finish(id, { shown: {} });
+    assert.match(silent.text, /shown does not say how these were shown: request/);
+    const done = await finish(id, { shown: { request: "test_calc.py adds 1, 2 and 3" } });
+    assert.equal(done.outcome, "integrated", done.text);
+  });
+
   test("a second package reuses the checks and takes the next number", async () => {
     const { id, folder } = await begin();
     put("calc.py", GOOD, folder);
@@ -302,7 +313,7 @@ describe("opening", () => {
     assert.match((await open({ ...JOB, checks: ["false"] })).text, /fails on main today: false/);
   });
   test("every problem of a bad request is named at once", async () => {
-    await assert.rejects(open({ objective: "x", risk_answers: NO }), (e) => /owned_paths/.test(e.message) && /contract/.test(e.message) && /specs/.test(e.message));
+    await assert.rejects(open({ objective: "x", risk_answers: NO }), (e) => /owned_paths/.test(e.message) && /specs/.test(e.message));
     nothingWritten();
   });
   test("a task counts as simple only on words the human wrote or a cited spec holds", async () => {

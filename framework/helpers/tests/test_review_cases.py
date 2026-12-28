@@ -197,6 +197,10 @@ def test_options_already_in_pytest_addopts_still_apply(repo):
     assert res.returncode == 0, res.stdout
 
 
+def test_a_case_may_be_about_the_request_itself(repo):
+    assert check(repo, "fail", {**PRINTS, "claim": "request"}).returncode == 0
+
+
 def test_the_record_is_made_only_when_the_cases_agree_with_the_verdict(repo):
     refused(record(repo, "pass", ADD_WORKS, PRINTS), "nothing recorded")
     assert checks_record.load(repo, "T1") == {}

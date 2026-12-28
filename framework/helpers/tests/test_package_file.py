@@ -46,15 +46,33 @@ def test_valid_loads(repo):
 
 
 def test_each_required_field_missing(repo):
-    required = ["id", "objective", "risk", "base", "branch", "owned_paths", "contract", "checks", "report"]
+    required = ["id", "objective", "risk", "base", "branch", "owned_paths", "checks", "report"]
     for field in required:
         lines = BASE_PKG.format(id="T1", report="/tmp/r.md")
-        if field == "contract":
-            kept = [l for l in lines.splitlines() if not l.startswith("contract:") and not l.startswith("  - {")]
-        else:
-            kept = [l for l in lines.splitlines() if not l.startswith(field + ":")]
+        kept = [l for l in lines.splitlines() if not l.startswith(field + ":")]
         probs = problems(repo, "\n".join(kept) + "\n")
         assert any(field in p for p in probs), (field, probs)
+
+
+def without_contract(extra=""):
+    lines = BASE_PKG.format(id="T1", report="/tmp/r.md").splitlines()
+    kept = [l for l in lines if not l.startswith("contract:") and not l.startswith("  - {")]
+    return "\n".join(kept) + "\n" + extra
+
+
+def test_low_risk_work_needs_no_contract(repo):
+    pkg = package_file.load(path(repo, text=without_contract()))
+    assert pkg["contract"] == []
+    assert package_file.claim_ids(pkg) == ["request"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda t: t.replace("risk: LOW", "risk: MEDIUM"),
+    lambda t: t + "route: medium-risk\n",
+    lambda t: t + "plan: .planning/plans/p.md\n",
+])
+def test_work_above_low_risk_needs_a_contract(repo, change):
+    assert "missing required field: contract" in problems(repo, change(without_contract()))
 
 
 def test_bad_risk(repo):
