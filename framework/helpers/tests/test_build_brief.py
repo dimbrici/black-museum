@@ -534,6 +534,12 @@ def test_reviewer_medium(real):
     assert "Finding nothing is a valid result" in text
 
 
+def test_the_reviewer_tries_a_failed_call_and_a_stop_halfway(real):
+    text = real.brief("reviewer", risk="MEDIUM")
+    assert "**A failed call:**" in text
+    assert "**A stop halfway:**" in text
+
+
 def test_a_client_s_reviewer_is_told_the_command_it_has(real):
     text = real.brief("reviewer", "--client", risk="MEDIUM")
     assert "bm verdict T1 " in text

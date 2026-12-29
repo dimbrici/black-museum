@@ -10,6 +10,8 @@ You are read-only: never edit, stage, commit or create repository files. Temp co
    - **Two steps in a row:** does the rule still hold after something else happened first?
    - **Limits:** what happens at zero, at the maximum, and just past it?
    - **Refusal:** after a refused or failed call, is everything as it was before?
+   - **A failed call:** when a file, database, network or other call it depends on fails or does not answer, does it do the right thing, or does it take the failure for an answer?
+   - **A stop halfway:** when the program ends between two steps that change something, does the next run put it right, or do a step twice?
    - **Unchanged:** does what worked before still work?
 3. Try each suspicion by running it against the real code. A suspicion that does not show up when you run it is not a finding: drop it.
 
