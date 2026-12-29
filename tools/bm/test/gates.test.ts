@@ -157,7 +157,7 @@ describe('a client agent without an orchestrator', { skip }, () => {
     assert.equal(verdict({ outcome: 'fail', cases: [CASE] }).code, 0);
 
     code(GOOD);
-    for (const answer of [handIn({ ...SHOWN, fixed: 'now it adds' }), next()]) assert.match(answer, /still fails after 1 fix cycle/);
+    for (const answer of [handIn({ ...SHOWN, fixed: 'now it adds' }), next()]) assert.match(answer, /still fails after one fix/);
     assert.equal(git('log', '--format=%s', 'main'), 'init');
   });
 
