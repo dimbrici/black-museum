@@ -58,6 +58,7 @@
     "framework/helpers/record_review.py",
     "framework/helpers/review_cases.py",
     "framework/helpers/plan_findings.py",
+    "framework/helpers/record_goldfish.py",
     "framework/helpers/spec_rules.py",
     "framework/helpers/open_package.py",
     "framework/helpers/own_work.py",

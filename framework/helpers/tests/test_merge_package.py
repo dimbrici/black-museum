@@ -512,6 +512,7 @@ def test_status_reports_what_the_merge_would_check_and_changes_nothing(env):
         "route": "low-risk",
         "reason": got["reason"],
         "report": env.report,
+        "plan_read": False,
         "replaced_by": None,
     }
     assert env.head() == before

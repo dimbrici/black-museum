@@ -2,7 +2,7 @@
  * The engine of orch_run and `bm next`: read what the record says about a package, carry out the
  * one step that is open, and go on until a worker is busy or someone has to decide.
  *
- *   implementation -> handoff check -> review -> fix cycles -> ACCEPTED -> human approval
+ *   goldfish (high risk) -> implementation -> handoff check -> review -> fix cycles -> ACCEPTED -> human approval
  *   -> merge -> INTEGRATED
  *
  * nextStep decides which step is open; the helpers (check_report.py, review_snapshot.py,
@@ -25,13 +25,14 @@ import type { FixLoop } from "./ledger-update.ts";
 import { nextStep } from "./next-step.ts";
 import type { LaneName, PackageFacts, Route, Step } from "./next-step.ts";
 
-export type HelperStep = "status" | "handoff" | "compareReview" | "recordReview" | "merge" | "prepareFolder" | "ownWork";
+export type HelperStep = "status" | "recordGoldfish" | "handoff" | "compareReview" | "recordReview" | "merge" | "prepareFolder" | "ownWork";
 
 export type RunOutcome =
   | "started"
   | "own_work"
   | "waiting"
   | "question"
+  | "plan_findings"
   | "handoff_returned"
   | "handoff_failed"
   | "review_failed"
@@ -88,6 +89,7 @@ interface Status {
   route: Route | null;
   reason: string;
   report: string;
+  plan_read: boolean;
   /** The package that corrects this one, which closes it. */
   replaced_by?: string | null;
 }
@@ -207,6 +209,8 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       case "decide":
         if (step.work === "implementation" && ownWork(workers)) return workOn(ownWork(workers)!, `${step.why}.`);
         return { outcome: "blocked", text: `${id} needs a decision: ${step.why}.${step.work ? `\n${howToGoOn(step.work)}` : caller.writesCode ? `\nNEXT: ${caller.giveUp}.` : ""}` };
+      case "record_goldfish":
+        return recordGoldfish();
       case "check_handoff":
         return checkHandoff();
       case "record_review":
@@ -272,7 +276,8 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     if (state && status.state !== state) {
       ledger.append(state, `route: ${status.route} (${status.reason})\nworker: ${agent}${status.head ? `\ncommit: ${status.head}` : ""}`);
     }
-    return { outcome: "started", text: `${note}\nNEXT: ${caller.afterStart(id, agent)}.` };
+    const next = work === "goldfish" ? `call orch_wait. ${agent} has about four minutes. Then ${caller.goOn(id)} again: it shows what ${agent} found in the plan` : caller.afterStart(id, agent);
+    return { outcome: "started", text: `${note}\nNEXT: ${next}.` };
   }
 
   /** Record that a fix cycle starts, and return its findings; null when no review file is known. */
@@ -455,6 +460,17 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     return { outcome: "handoff_returned", text: `${failed}\nSent back to ${worker.agent}. NEXT: call orch_wait.` };
   }
 
+  /** What it found goes on record and is shown once. Nothing it says, or fails to say, holds the package up. */
+  async function recordGoldfish(): Promise<RunResult | null> {
+    const { agent, report } = world.workers.goldfish!;
+    const findings = (await must("recordGoldfish", [report])).trim();
+    if (!findings) return null;
+    return {
+      outcome: "plan_findings",
+      text: `${agent} read the plan before the code and found this. It cannot reject the plan, and there is no second round.\n\n${findings}\n\nNEXT: judge each one against what the human asked. If one is right, correct the plan in a package that replaces ${id}, and go on with that one. If none is, ${caller.goOn(id)} again: the executor starts.`,
+    };
+  }
+
   /** A verdict counts only for the tree the reviewer saw, so that is proved first. */
   async function recordReview(): Promise<RunResult | null> {
     const worker = world.workers.review!;
@@ -500,6 +516,8 @@ function gather(status: Status, loop: FixLoop, workers: Dispatches, seen: World[
     route: status.route,
     routeReason: status.reason,
     ledgerState: status.state,
+    planRead: status.plan_read,
+    codeStarted: workers.implementation !== undefined || handoffReady || loop.cycles > 0,
     head: status.head,
     handoffReady,
     verdict: status.review,
@@ -508,6 +526,7 @@ function gather(status: Status, loop: FixLoop, workers: Dispatches, seen: World[
     merged: status.merged !== null,
     mergeAuthorized: status.authorized,
     loopOpen: loop.open,
+    goldfish: lane("goldfish"),
     implementation,
     review: lane("review"),
   };

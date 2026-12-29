@@ -4,7 +4,9 @@ The extra steps of the high-risk route, moved out of `SKILL.md` so a low or medi
 
 ## High-risk plan check
 
-On the high-risk route code checks the plan before the first executor starts. `orch_run` refuses when an owned path's directory, a protected path, a check command or a `regression_test` command does not exist. Such a package goes back to whoever wrote it, and a corrected contract is a new package (Briefs, Defective packages). Fix cycles skip the check. No other model has to agree with the plan first: the executor builds from the human's own words and reports a contract it cannot build as `brief_rejected`, and the reviewer tests the code against those words.
+On the high-risk route code checks the plan before the first executor starts. `orch_run` refuses when an owned path's directory, a protected path, a check command or a `regression_test` command does not exist. Such a package goes back to whoever wrote it, and a corrected contract is a new package (Briefs, Defective packages). Fix cycles skip the check. The executor builds from the human's own words and reports a contract it cannot build as `brief_rejected`, and the reviewer tests the code against those words.
+
+**The goldfish.** Before the first executor, `orch_run` starts a fresh reader (`fragments/goldfish.md`) with the human's words and the plan. It walks four cases through the code, odd input, a failed call, a stop halfway and a second run, and reports only where the plan leads to a wrong result or gives no answer. It has one round and about three minutes, and it cannot reject the plan. When it found something, the next `orch_run` shows that once. Judge each finding against what the human asked: in the test on 12 plans, 7 of 24 were useless. Correct the plan where one is right, in a package that replaces this one, which is not read again. Otherwise call `orch_run` again and the executor starts. A goldfish that finds nothing, runs out of time or vanishes changes nothing. Its findings are kept, and `bm findings` lists them beside those of the reviews.
 
 ## Worktree-isolated execution
 

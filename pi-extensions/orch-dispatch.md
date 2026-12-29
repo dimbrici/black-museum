@@ -275,7 +275,7 @@ The inbox path comes from the generated script, not from the library.
 ### The worker's result is the completion signal
 
 Every orchestrated worker is started with `--orch-result <reportPath>.result.json` and
-`--orch-kind <implementation|review|other>`. Only in those sessions does
+`--orch-kind <implementation|review|goldfish|other>`. Only in those sessions does
 `orch-report.ts` (rules in `lib/orch-report.mjs`) do anything. When the worker stops,
 `agent_before_settle` writes `<reportPath>.result.json` atomically: `ready` for an
 implementation whose report is written and whose worktree is clean, `done` for another role
@@ -481,7 +481,7 @@ Whether a package was replaced is read from the package files (`replaces`), so t
 
 ```mermaid
 flowchart LR
-  E[executor] --> H[handoff check]
+  G["goldfish<br/>(high risk, once)"] --> E[executor] --> H[handoff check]
   H -->|fails: back to the executor, twice at most| E
   H --> R{route}
   R -->|medium, high| V[review] -->|PASS| A[ACCEPTED]
@@ -514,7 +514,7 @@ nothing that is done, so it is also how a new session picks a package up.
 
 **The record.** The ledger holds the states, the fix cycles (`commit:` and `findings:` lines) and the approval.
 `<id>.checks.json` holds what the checks said, and at which commit. `<id>.lanes.json` holds the last worker of
-each kind: implementation, review. All sit in `.planning/ledger/`, and the guard refuses the
+each kind: goldfish, implementation, review. All sit in `.planning/ledger/`, and the guard refuses the
 Orchestrator's hand edits of them; workers are only told not to. A worker's result counts only when it is newer than its start or its last message.
 
 **Own work** (`own_work.py`) takes the same path as a worker's. `self: true` prepares the same worktree and
@@ -525,7 +525,7 @@ result file. The handoff check then runs the package's `checks`, as it does for 
 `git archive` export, so checks that need untracked or ignored files (installed dependencies, build output)
 must set them up themselves. On a merge conflict the base is merged into the folder, markers included.
 
-**Workers** are named `<id>_executor` and `<id>_review`, with a number from the second one on. A review goes to
+**Workers** are named `<id>_goldfish`, `<id>_executor` and `<id>_review`, with a number from the second one on. A review goes to
 `<report>-review<n>.md`. A worker that vanished without a result is replaced.
 
 **The report in a fix cycle** (`lib/earlier-report.ts`). The fixing worker writes only about its fix. When it starts, the

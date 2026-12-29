@@ -16,7 +16,7 @@ import { dirname } from "node:path";
 export const RESULT_SUFFIX = ".result.json";
 
 /** What a worker was dispatched to do. orch_dispatch passes it as `--orch-kind`. */
-export const KINDS = Object.freeze(["implementation", "review", "other"]);
+export const KINDS = Object.freeze(["implementation", "review", "goldfish", "other"]);
 
 /**
  * The outcomes each kind may have. One table, so an outcome can't land on the wrong kind.
@@ -26,15 +26,16 @@ export const KINDS = Object.freeze(["implementation", "review", "other"]);
 export const OUTCOMES = Object.freeze({
   implementation: Object.freeze(["ready", "blocked", "brief_rejected", "question"]),
   review: Object.freeze(["pass", "fail", "insufficient", "question"]),
+  goldfish: Object.freeze(["done", "timeout"]),
   other: Object.freeze(["done", "blocked", "question"]),
 });
 
 /** What a stop with finished work counts as, for the kinds where code can tell. */
 const FINISHED = Object.freeze({ implementation: "ready", other: "done" });
 
-/** The outcomes a worker may give itself: the judgments. FINISHED and `no_report` come only from judgeStop. */
+/** The outcomes a worker may give itself: the judgments. FINISHED and `no_report` come only from judgeStop, `timeout` from the clock. */
 export const TOOL_OUTCOMES = Object.freeze(
-  Object.fromEntries(KINDS.map((kind) => [kind, Object.freeze(OUTCOMES[kind].filter((o) => o !== FINISHED[kind]))])),
+  Object.fromEntries(KINDS.map((kind) => [kind, Object.freeze(OUTCOMES[kind].filter((o) => o !== FINISHED[kind] && o !== "timeout"))])),
 );
 
 /** Outcomes that need a reason; for a question, the reason is the question. */
@@ -62,7 +63,7 @@ export function reportPathFor(resultPath) {
  * Decide whether a worker's `orch_report` call can be accepted.
  *
  * @param {string} kind one of KINDS
- * @param {{outcome: string, reason?: string, summary?: string, cases?: object[]}} params the tool arguments
+ * @param {{outcome: string, reason?: string, summary?: string, cases?: object[], findings?: object[]}} params the tool arguments
  * @param {{reportExists: boolean}} facts read from disk
  * @returns {{ok: true, result: object} | {ok: false, problem: string}}
  */
@@ -73,7 +74,8 @@ export function checkReport(kind, params, facts) {
   if (!allowed.includes(outcome)) {
     return { ok: false, problem: `outcome must be one of ${allowed.join(", ")} for ${kind} work, not '${outcome}'` };
   }
-  if (outcome !== "question" && !facts.reportExists) {
+  // A goldfish writes no file: its findings are all it has to say.
+  if (outcome !== "question" && kind !== "goldfish" && !facts.reportExists) {
     return { ok: false, problem: "the report file does not exist; write the report first, then call orch_report" };
   }
   const reason = params.reason?.trim() || null;
@@ -86,6 +88,7 @@ export function checkReport(kind, params, facts) {
     result: {
       kind, outcome, head_sha: null, reason, summary: params.summary?.trim() ?? "", by: "orch_report",
       ...(isVerdict(kind, outcome) ? { cases: params.cases ?? [] } : {}),
+      ...(kind === "goldfish" ? { findings: params.findings ?? [] } : {}),
     },
   };
 }

@@ -44,7 +44,7 @@ describe("resultPathFor and reportPathFor", () => {
 
 describe("OUTCOMES", () => {
   test("names the outcomes each kind may report", () => {
-    assert.deepEqual(KINDS, ["implementation", "review", "other"]);
+    assert.deepEqual(KINDS, ["implementation", "review", "goldfish", "other"]);
     assert.deepEqual(OUTCOMES.implementation, ["ready", "blocked", "brief_rejected", "question"]);
     assert.deepEqual(OUTCOMES.review, ["pass", "fail", "insufficient", "question"]);
     assert.deepEqual(OUTCOMES.other, ["done", "blocked", "question"]);
@@ -53,6 +53,7 @@ describe("OUTCOMES", () => {
     assert.deepEqual(TOOL_OUTCOMES.implementation, ["blocked", "brief_rejected", "question"]);
     assert.deepEqual(TOOL_OUTCOMES.other, ["blocked", "question"]);
     assert.deepEqual(TOOL_OUTCOMES.review, OUTCOMES.review);
+    assert.deepEqual(TOOL_OUTCOMES.goldfish, ["done"], "the clock gives timeout, and it has no way to say no");
   });
 });
 
@@ -103,6 +104,13 @@ describe("checkReport", () => {
     const r = checkReport("implementation", { outcome: "question", reason: "Which API version?", summary: "" }, facts({ reportExists: false }));
     assert.equal(r.ok, true);
     assert.equal(r.result.reason, "Which API version?");
+  });
+
+  test("a goldfish hands in findings and needs no report file", () => {
+    const findings = [{ plan: "missing", case: "twice", leads_to: "paid twice", quote: "once" }];
+    const r = checkReport("goldfish", { outcome: "done", summary: "", findings }, facts({ reportExists: false }));
+    assert.deepEqual(r.result.findings, findings);
+    assert.deepEqual(checkReport("goldfish", { outcome: "done", summary: "" }, facts()).result.findings, []);
   });
 
   test("an unknown kind is refused", () => {
@@ -378,6 +386,37 @@ describe("orch-report.ts entry", () => {
     await call({ outcome: "question", reason: "Which schema?" });
     assert.equal(readResult(result).outcome, "question");
     rmSync(result);
+  });
+
+  test("a goldfish is asked to finish after three minutes and stopped after four", async (t) => {
+    const register = await load();
+    if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const start = async () => {
+      const result = join(makeTemp(), "g.md.result.json");
+      const pi = fakePi({ "orch-result": result, "orch-kind": "goldfish" });
+      const seen = { asked: [], stopped: 0 };
+      pi.sendUserMessage = (text, options) => seen.asked.push([text, options]);
+      register(pi);
+      const ctx = { cwd: dirname(result), abort: () => (seen.stopped += 1) };
+      await pi.handlers.session_start({}, ctx);
+      await pi.handlers.before_agent_start({ prompt: "the brief" }, ctx);
+      return { result, seen, ctx, tool: pi.tools[0], pi };
+    };
+    const slow = await start();
+    t.mock.timers.tick(3 * 60_000);
+    assert.match(slow.seen.asked[0][0], /time is up[^]*orch_report/i);
+    assert.deepEqual(slow.seen.asked[0][1], { deliverAs: "steer" });
+    await slow.pi.handlers.before_agent_start({ prompt: slow.seen.asked[0][0] }, slow.ctx);
+    t.mock.timers.tick(60_000);
+    assert.equal(slow.seen.stopped, 1);
+    assert.equal(readResult(slow.result).outcome, "timeout");
+
+    const quick = await start();
+    await quick.tool.execute("id", { outcome: "done", summary: "" }, undefined, undefined, quick.ctx);
+    t.mock.timers.tick(5 * 60_000);
+    assert.deepEqual(quick.seen, { asked: [], stopped: 0 });
+    assert.equal(readResult(quick.result).outcome, "done");
   });
 
   test("a knock does not answer the question a worker asked", async (t) => {

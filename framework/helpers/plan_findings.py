@@ -9,6 +9,9 @@ A reviewer says for each bug it proved what the plan did about it (`plan` of the
 fragments/review.md): `missing`, `wrong`, or `right`, which the coder then missed. The label
 decides nothing about the package. A bug without one is listed as such. A package that replaces
 another takes its failed cases over (review_cases.py); such a bug is listed once.
+
+The goldfish, which reads a high-risk plan before the code, uses the same labels
+(fragments/goldfish.md). Its findings are marked "before the code": nothing proved them.
 """
 
 import glob
@@ -71,16 +74,30 @@ def bugs(repo, found):
     return lines
 
 
+def goldfish_findings(found):
+    """{label: [line]} of what the goldfish found."""
+    lines = {label: [] for label in LABELS}
+    for pkg_id, data in found:
+        for finding in data.get("goldfish", {}).get("findings") or []:
+            lines[label_of(finding)].append(f"- {pkg_id}, before the code: {finding['case']}\n  leads to: {finding['leads_to']}")
+    return lines
+
+
 def count(number, noun):
     return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
 def report(repo):
     found = list(records(repo))
-    by_label = bugs(repo, found)
+    proved, asked = bugs(repo, found), goldfish_findings(found)
     reviewed = sum("review" in data for _, data in found)
-    total = sum(len(lines) for lines in by_label.values())
-    parts = [f"# What the plans missed\n\n{count(reviewed, 'package')} reviewed, {count(total, 'bug')} proved."]
+    total = sum(len(lines) for lines in proved.values())
+    read = sum("goldfish" in data for _, data in found)
+    questions = sum(len(lines) for lines in asked.values())
+    by_label = {label: proved[label] + asked[label] for label in LABELS}
+    counts = (f"{count(reviewed, 'package')} reviewed, {count(total, 'bug')} proved. "
+              f"{count(read, 'plan')} read by the goldfish, {count(questions, 'finding')}.")
+    parts = [f"# What the plans missed\n\n{counts}"]
     parts += [f"## {title} ({len(by_label[label])})\n" + "\n".join(by_label[label])
               for label, title in LABELS.items() if by_label[label]]
     return "\n\n".join(parts)

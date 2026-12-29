@@ -26,7 +26,10 @@ interface State {
   risk: number;
   route: number;
   hasWork: boolean;
+  planRead: boolean;
+  codeStarted: boolean;
   /** "absent", "running", "lost", or the outcome it reported. */
+  goldfish: string;
   executor: string;
   reviewer: string;
   executorHere: boolean;
@@ -79,7 +82,7 @@ export const AS_BUILT: Design = {
 type Move = SearchMove<State>;
 
 const opened = (risk: number): State => ({
-  package: 1, risk, route: risk, hasWork: false, executor: "absent", reviewer: "absent",
+  package: 1, risk, route: risk, hasWork: false, planRead: false, codeStarted: false, goldfish: "absent", executor: "absent", reviewer: "absent",
   executorHere: false, hasFindingsSection: false, checked: false, verdict: null, failedTestKept: false, fixes: 0, fixingThis: false,
   loopOpen: false, ledger: "READY", approval: "none", conflict: false, merged: false, accepted: false,
   highestRoute: risk, failedTestStillFails: false, approvedInAdvance: false, approvedThisCode: false,
@@ -93,24 +96,27 @@ function lane(is: string): Lane {
 function facts(s: State): PackageFacts {
   const checkStandsIn = s.executor === "absent" && s.checked && !(s.fixes > 0 && s.fixingThis);
   return {
-    route: ROUTES[s.route], routeReason: "", ledgerState: s.ledger, head: s.hasWork ? "now" : null,
+    route: ROUTES[s.route], routeReason: "", ledgerState: s.ledger, planRead: s.planRead, codeStarted: s.codeStarted, head: s.hasWork ? "now" : null,
     handoffReady: s.checked, verdict: s.verdict, fixCycles: s.fixes, fixingHead: s.fixingThis ? "now" : "earlier",
     merged: s.merged, mergeAuthorized: s.approval === "in advance" || s.approval === "for this code", loopOpen: s.loopOpen,
-    implementation: lane(checkStandsIn ? "ready" : s.executor), review: lane(s.reviewer),
+    goldfish: lane(s.goldfish), implementation: lane(checkStandsIn ? "ready" : s.executor), review: lane(s.reviewer),
   };
 }
 
 /** What orch_run does with the open step (run-package.ts carryOut, and the helper it calls). */
 function orchRun(s: State, step: Step, design: Design): Move[] {
   const go = (does: string, change: Partial<State>): Move => ({ does, to: { ...s, ...change } });
-  const executorStarts = { executor: "running", executorHere: true, ledger: "IMPLEMENTING" };
+  const executorStarts = { executor: "running", codeStarted: true, executorHere: true, ledger: "IMPLEMENTING" };
   switch (step.do) {
     case "start":
+      if (step.work === "goldfish") return [go("the goldfish starts", { goldfish: "running" })];
       if (step.work === "implementation") return [go("an executor starts", { ...executorStarts, hasFindingsSection: false })];
       if (step.work !== "fix") return [go("a reviewer starts", { reviewer: "running", ledger: "REVIEWING" })];
       return [go(`fix cycle ${step.cycle} starts`, {
         ...executorStarts, hasFindingsSection: false, fixes: step.cycle, loopOpen: true, fixingThis: step.cycle > s.fixes || s.fixingThis,
       })];
+    case "record_goldfish":
+      return [go("what the goldfish found is recorded", { planRead: true })];
     case "check_handoff":
       if (s.fixes > 0 && !s.hasFindingsSection) return [go("the hand-in is refused: no 'Addressed findings' section", { executor: "running" })];
       return ROUTES.map((name, route) => ({ name, route })).slice(s.route).map(({ name, route }) =>
@@ -133,6 +139,7 @@ function orchRun(s: State, step: Step, design: Design): Move[] {
 function workers(s: State, design: Design): Move[] {
   const go = (does: string, change: Partial<State>, maybe = false): Move => ({ does, to: { ...s, ...change }, maybe });
   const out: Move[] = [];
+  if (s.goldfish === "running") out.push(...["done", "timeout", "lost"].map((end) => go(`the goldfish ends: ${end}`, { goldfish: end })));
   if (s.reviewer === "running") out.push(go("the reviewer says pass", { reviewer: "pass" }), go("the reviewer says fail", { reviewer: "fail" }));
   if (s.executor === "running") {
     const ready = { executor: "ready", hasFindingsSection: s.fixes > 0 && design.fixReportHasSection };
@@ -163,11 +170,11 @@ function people(s: State, step: Step, design: Design): Move[] {
   const reads = ["check_handoff", "ask_approval", "merge"].includes(step.do) || (step.do === "decide" && step.work === "implementation");
   if (reads && s.executorHere) go("a message sends the executor back to work", { executor: "running" });
 
-  if (s.package < MAX_PACKAGES && ![s.executor, s.reviewer].includes("running")) {
+  if (s.package < MAX_PACKAGES && ![s.goldfish, s.executor, s.reviewer].includes("running")) {
     for (let asked = s.risk; asked < ROUTES.length; asked++) {
       const route = design.replacementKeepsRoute ? Math.max(asked, s.route) : asked;
       go(`a new package on ${ROUTES[route]} replaces it`, {
-        ...opened(s.risk), package: s.package + 1, route, hasWork: s.hasWork, conflict: s.conflict,
+        ...opened(s.risk), package: s.package + 1, route, hasWork: s.hasWork, planRead: s.planRead, conflict: s.conflict,
         failedTestKept: s.failedTestKept && design.replacementKeepsFailedTests,
         highestRoute: Math.max(s.highestRoute, route), failedTestStillFails: s.failedTestStillFails,
       }, true);

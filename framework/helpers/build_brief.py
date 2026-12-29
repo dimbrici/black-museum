@@ -2,7 +2,7 @@
 """Build a worker brief for one package from its package file, fragments and skills.
 
     build_brief.py <repo> <package-id> <implementation|reviewer> --report PATH --out PATH
-                   [--fix N] [--findings PATH] [--takes-base] [--client]
+                   [--fix N] [--findings PATH] [--takes-base] [--goldfish] [--client]
                    [--roles-dir DIR] [--skills-dir DIR]
 
 The brief is a header written from the package fields (no placeholder
@@ -21,6 +21,9 @@ because the two did not go together: implementation-merge.md comes first.
 
 High-risk implementation (not a --fix cycle or --takes-base) is refused until check_plan.problems is
 empty: the paths and commands the package names have to exist.
+
+`--goldfish` (reviewer, high-risk only) builds the brief of the fresh reader that looks at the plan
+before the code instead of a review brief: header and goldfish.md, no skills and no brief_sections.
 
 `--client` is for a reviewer that a client agent starts: it has no `orch_report` tool, so
 review-client.md comes last and names `bm verdict` instead.
@@ -78,9 +81,13 @@ def read(path):
 def check_route(args, route):
     if args.role == "reviewer" and route == "low-risk":
         raise Refuse(f"package {args.package} is on the low-risk route, which has no reviewer: accept it on the handoff check")
+    if args.goldfish and route != "high-risk":
+        raise Refuse("the goldfish reads high-risk plans only")
 
 
 def check_flags(args, pkg):
+    if args.goldfish and (args.role != "reviewer" or args.findings):
+        raise Refuse("--goldfish is for the reviewer role, without --findings")
     same = os.path.normpath(os.path.join(args.repo, args.report)) == os.path.normpath(os.path.join(args.repo, pkg["report"]))
     if args.role == "implementation" and not same:
         raise Refuse(f"--report {args.report} is not the package report {pkg['report']}")
@@ -212,13 +219,12 @@ def rule_section(section):
     return heading + (sep + body if sep else "")
 
 
-def header(pkg, role, route, request, rules=None):
-    kind = "implementation" if role == "implementation" else "review"
+def header(pkg, kind, route, request, rules=None):
     lines = [f"# Package {pkg['id']}: {kind} brief", ""]
     lines += [f"Objective: {pkg['objective']}", f"Risk: {pkg['risk']}", f"Route: {route}", f"Base: {pkg['base']}", f"Branch: {pkg['branch']}"]
     if pkg.get("worktree"):
         lines.append(f"Worktree: {pkg['worktree']}")
-    if role == "reviewer":
+    if kind == "review":
         lines.append(f"Executor report: {pkg['report']}")
     rows = []
     for c in pkg["contract"]:
@@ -268,6 +274,8 @@ def fragment(skills_dir, name, values):
 
 
 def fragment_names(args, pkg):
+    if args.goldfish:
+        return ["goldfish.md"]
     if args.role == "implementation":
         first = ["implementation-fix.md"] if args.fix else ["implementation-merge.md"] if args.takes_base else []
         return first + ["implementation.md"] + (
@@ -287,21 +295,22 @@ def build(args):
     except package_file.PackageError as exc:
         raise Refuse("; ".join(exc.problems))
     check_flags(args, pkg)
-    if args.role == "implementation" and args.fix is None:
+    before_code = args.goldfish or (args.role == "implementation" and args.fix is None)
+    if before_code:
         check_list_works(args.repo)
     try:
         route, reason = choose_route.current(args.repo, pkg)
     except choose_route.RouteError as exc:
         raise Refuse(str(exc))
     check_route(args, route)
-    if args.role == "implementation" and route == "high-risk" and not args.fix and not args.takes_base:
+    if before_code and route == "high-risk" and not args.takes_base:
         check_plan_works(args, pkg)
 
     cards = resolve_skills.load_role_cards(args.roles_dir)
     if args.role not in cards:
         raise Refuse(f"no role card for {args.role} in {args.roles_dir}")
     card_path, allowed = cards[args.role]
-    skills = pick_skills(args.role, pkg, allowed, args.skills_dir)
+    skills = [] if args.goldfish else pick_skills(args.role, pkg, allowed, args.skills_dir)
 
     try:
         rules = spec_rules.load(args.repo, pkg)
@@ -310,13 +319,14 @@ def build(args):
 
     values = {"id": pkg["id"], "base": pkg["base"], "report": args.report, "repo": args.repo, "findings": args.findings,
               "fix_cycle": None if args.fix is None else str(args.fix)}
-    parts = [header(pkg, args.role, f"{route} ({reason})", request, rules)]
-    if args.role == "reviewer":
+    kind = "goldfish" if args.goldfish else "review" if args.role == "reviewer" else "implementation"
+    parts = [header(pkg, kind, f"{route} ({reason})", request, rules)]
+    if kind == "review":
         noted = checks_record.load(args.repo, pkg["id"]).get("handoff", {}).get("notes")
         if noted:
             parts.append("## What the checks noted\n" + bullets(noted))
     parts += [fragment(args.skills_dir, n, values) for n in fragment_names(args, pkg)]
-    for skill_id, heading in brief_sections(card_path):
+    for skill_id, heading in [] if args.goldfish else brief_sections(card_path):
         path, text = skill_text(args.skills_dir, skill_id)
         parts.append(f"<!-- from {skill_id} SKILL.md -->\n" + copy_section(text, heading, path))
     return "\n\n".join(parts) + "\n", [os.path.abspath(p) for p in skills], route
@@ -332,6 +342,7 @@ def main(argv):
     ap.add_argument("--fix", type=int)
     ap.add_argument("--findings")
     ap.add_argument("--takes-base", action="store_true")
+    ap.add_argument("--goldfish", action="store_true")
     ap.add_argument("--client", action="store_true")
     ap.add_argument("--roles-dir", default=HERE)
     ap.add_argument("--skills-dir", default=os.path.join(HERE, "..", "skills"))

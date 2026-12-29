@@ -19,7 +19,7 @@ beforeEach(() => {
   const root = mkdtempSync(join(tmpdir(), "run-package-test-"));
   made.push(root);
   mkdirSync(join(root, ".planning", "ledger"), { recursive: true });
-  w = { root, route: "low-risk", head: null, handoff: null, review: null, merged: null, calls: [], started: [], told: [], workers: {}, answers: {} };
+  w = { root, route: "low-risk", head: null, handoff: null, review: null, merged: null, planRead: true, calls: [], started: [], told: [], workers: {}, answers: {} };
 });
 after(() => {
   for (const dir of made) rmSync(dir, { recursive: true, force: true });
@@ -44,9 +44,13 @@ const helpers = {
         state: headings().filter((h) => /^[A-Z_]+$/.test(h)).at(-1) ?? null,
         authorized: approvals().some((c) => c === null || c === w.head),
         lapsed: approvals().length > 0 && approvals().every((c) => c !== null && c !== w.head),
-        scope: "pkg/T1 -> main", head: w.head, route: w.route, reason: "risk tier X", report: "r/T1.md", review: w.review, missing, merged: w.merged,
+        scope: "pkg/T1 -> main", head: w.head, route: w.route, reason: "risk tier X", report: "r/T1.md", review: w.review, missing, merged: w.merged, plan_read: w.planRead,
       }),
     );
+  },
+  recordGoldfish() {
+    w.planRead = true;
+    return w.answers.recordGoldfish ?? ok("\n");
   },
   handoff() {
     const answer = w.answers.handoff ?? ok("ok result: x\ncheck_report: ready");
@@ -220,11 +224,44 @@ describe("a delivery, one call after each report", () => {
     assert.match(ledger(), /## Loop stopped\n\nreason: completed/);
   });
 
-  test("high risk: the executor starts at once", async () => {
+  test("high risk: the goldfish reads the plan first; what it found is shown once, and then the executor starts", async () => {
     w.route = "high-risk";
+    w.planRead = false;
+    assert.match((await call()).text, /call orch_wait/);
+    assert.deepEqual(agents(), ["t1_goldfish"]);
+    reports("done", { commit: false });
+    w.answers.recordGoldfish = ok("1. The plan is missing here: refund twice\n");
+    const { outcome, text } = await call();
+    assert.equal(outcome, "plan_findings");
+    assert.match(text, /refund twice[^]*cannot reject|cannot reject[^]*refund twice/);
+    assert.deepEqual(agents(), ["t1_goldfish"]);
     await call();
-    assert.deepEqual(agents(), ["t1_executor"]);
+    assert.deepEqual(agents(), ["t1_goldfish", "t1_executor"]);
     assert.deepEqual(headings(), ["IMPLEMENTING"]);
+  });
+
+  for (const [name, happens] of [
+    ["finds nothing", () => reports("done", { commit: false })],
+    ["runs out of time", () => reports("timeout", { commit: false })],
+    ["vanishes", () => delete w.workers.t1_goldfish],
+  ]) {
+    test(`high risk: a goldfish that ${name} does not hold the package up`, async () => {
+      w.route = "high-risk";
+      w.planRead = false;
+      await call();
+      happens();
+      assert.equal((await call()).outcome, "started");
+      assert.deepEqual(agents(), ["t1_goldfish", "t1_executor"]);
+      assert.deepEqual(w.calls, ["recordGoldfish r/T1-goldfish1.md"]);
+    });
+  }
+
+  test("a route that a check raised to high risk brings no goldfish: the code is there already", async () => {
+    await ready("low-risk");
+    w.route = "high-risk";
+    w.planRead = false;
+    await call();
+    assert.deepEqual(agents(), ["t1_executor", "t1_review"]);
   });
 });
 

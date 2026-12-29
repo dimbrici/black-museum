@@ -211,6 +211,23 @@ function putPackage(id, risk = "MEDIUM") {
   return { src, reportPath, head };
 }
 
+/** The goldfish is started for real, and what it found is shown once and recorded. */
+async function goldfishReads(id, reportPath, call) {
+  const agent = `${id.toLowerCase()}_goldfish`;
+  const started = await call();
+  assert.match(started.text, new RegExp(`dispatched ${agent} role=reviewer`));
+  assert.match(readFileSync(fake("last-start"), "utf8"), /--orch-kind goldfish/);
+  const own = reportPath.replace(/\.md$/, "-goldfish1.md");
+  assert.match(readFileSync(own.replace(/\.md$/, ".brief.md"), "utf8"), /goldfish brief[^]*with fresh eyes/);
+  const findings = [{ plan: "missing", case: "it runs twice", leads_to: "v is written twice", quote: `do ${id}` }];
+  report(agent, own, "", { kind: "goldfish", outcome: "done", findings });
+  const shown = await call();
+  assert.equal(shown.outcome, "plan_findings", shown.text);
+  assert.match(shown.text, /it runs twice[^]*NEXT/);
+  const record = JSON.parse(readFileSync(join(repo, `.planning/ledger/${id}.checks.json`), "utf8"));
+  assert.deepEqual(record.goldfish, { answered: true, findings });
+}
+
 /** A package whose implementation is reported ready, so the next orch_run call starts the reviewer. */
 async function packageReadyForReview(id, risk) {
   const { src, reportPath, head } = putPackage(id, risk);
@@ -220,6 +237,7 @@ async function packageReadyForReview(id, risk) {
     return { outcome: result.details.outcome, text: result.content[0].text };
   };
   trouble = {};
+  if (risk === "HIGH") await goldfishReads(id, reportPath, call);
   const started = await call();
   assert.equal(started.outcome, "started", started.text);
   report(`${id.toLowerCase()}_executor`, reportPath, `# Report\n\nC1: done\n\n## Spec coverage\n\nFeature A: ${src}:1\n`, {

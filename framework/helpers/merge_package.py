@@ -4,8 +4,8 @@
     merge_package.py <repo> <ID> [--dry-run | --status]
 
 --status changes nothing: it prints what steps 2 and 3 below would read, as one JSON object
-(state, authorized, lapsed, scope, head, missing, merged, review, route, reason, report, replaced_by),
-for orch_run.
+(state, authorized, lapsed, scope, head, missing, merged, review, route, reason, report, plan_read, replaced_by),
+for orch_run. `plan_read` says that the goldfish read this plan or one it corrects.
 `lapsed` says that an approval is on record, but for an earlier commit. `missing` is the check the gate still refuses on (handoff, route, review or null); `merged` is
 the commit of an earlier merge of the branch head, or null.
 
@@ -147,6 +147,15 @@ def merged_commit(repo, pkg, head):
     return None
 
 
+def plan_read(repo, pkg):
+    """Whether the goldfish read this plan, or one that it corrects: it has one round."""
+    while "goldfish" not in checks_record.load(repo, pkg["id"]):
+        if not pkg.get("replaces"):
+            return False
+        pkg = package_file.load(package_file.find(repo, pkg["replaces"]))
+    return True
+
+
 def status(repo, pkg):
     """What the merge would find in Git, the ledger and the check records. Changes nothing."""
     state, approvals, scope = ledger_state_and_approvals(repo, pkg)
@@ -168,6 +177,7 @@ def status(repo, pkg):
         "route": route,
         "reason": reason,
         "report": pkg["report"],
+        "plan_read": plan_read(repo, pkg),
         "replaced_by": package_file.replaced_by(repo, pkg["id"]),
     }
 

@@ -2,7 +2,7 @@
  * How an orchestrated worker hands its work back.
  *
  * orch_run and orch_dispatch start each worker with `--orch-result <report>.result.json` and
- * `--orch-kind <implementation|review|other>`. Only then does this extension do
+ * `--orch-kind <implementation|review|goldfish|other>`. Only then does this extension do
  * anything; every other pi session sees nothing.
  *
  * When the worker stops, the `agent_before_settle` hook decides what that means
@@ -16,6 +16,9 @@
  * A review's fail comes with a failing case for each finding. The tool runs them in a clean copy
  * of the branch (review_cases.py) and refuses a verdict they do not bear out, while the reviewer
  * is still there to add or correct one. orch_run runs them again before it records the verdict.
+ *
+ * The goldfish, which reads a high-risk plan before the code, has a time limit: it is told when
+ * its time is up, and stopped a minute later, so a slow one never holds a package up.
  *
  * The `orch_report` tool is for what code cannot know: a verdict, a question, a block. It
  * writes the same result file and ends the run (`terminate: true`).
@@ -60,6 +63,20 @@ const CASES = Type.Array(
   }),
   { description: "For a fail: one case for each finding, which fails. A pass needs none" },
 );
+
+const FINDINGS = Type.Array(
+  Type.Object({
+    plan: Type.Union([Type.Literal("missing"), Type.Literal("wrong")], { description: "missing: the plan gives no answer; wrong: it gives one that goes against the request" }),
+    case: Type.String({ description: "The concrete steps or input, with the file or function" }),
+    leads_to: Type.String({ description: "The result when the developer follows the plan" }),
+    quote: Type.String({ description: "The sentence it goes against, copied from the human's words or a cited spec section" }),
+  }),
+  { description: "The most harmful first; leave it out when you found nothing" },
+);
+
+/** The goldfish is asked to finish at the first and stopped at the second. */
+const GOLDFISH_ASK_MS = 3 * 60_000;
+const GOLDFISH_STOP_MS = 4 * 60_000;
 
 function git(cwd: string, args: string[]): string | null {
   try {
@@ -117,7 +134,7 @@ export default function (pi: ExtensionAPI) {
     default: "",
   });
   pi.registerFlag("orch-kind", {
-    description: "What the orchestrated worker was dispatched to do: implementation, review or other",
+    description: "What the orchestrated worker was dispatched to do: implementation, review, goldfish or other",
     type: "string",
     default: "",
   });
@@ -158,13 +175,15 @@ export default function (pi: ExtensionAPI) {
       description:
         stopIsEnough
           ? "Tell the Orchestrator that you cannot finish, or ask it a question. Finished work needs no call: write your report, commit any code, and stop."
-          : "Finish your assignment: hand your outcome to the Orchestrator. Write your report file first. It does not read the outcome from your final message.",
+          : kind === "goldfish"
+            ? "Finish your assignment: hand what you found in the plan to the Orchestrator. You write no file."
+            : "Finish your assignment: hand your outcome to the Orchestrator. Write your report file first. It does not read the outcome from your final message.",
       promptSnippet: stopIsEnough ? "Report a block or a question to the Orchestrator" : "Finish the assignment by reporting the outcome to the Orchestrator",
       promptGuidelines: [
         stopIsEnough
           ? "Call orch_report only when you cannot finish or have a question. When the work is finished and reported, and any code committed, just stop."
           : "When your assigned work is finished, or you cannot finish it, call orch_report as your last action.",
-        "Write the report file before you call orch_report (outcome question needs no report file yet).",
+        ...(kind === "goldfish" ? [] : ["Write the report file before you call orch_report (outcome question needs no report file yet)."]),
       ],
       parameters: Type.Object({
         outcome: Type.Union(allowedOutcomes.map((o: string) => Type.Literal(o)), {
@@ -173,6 +192,7 @@ export default function (pi: ExtensionAPI) {
         reason: Type.Optional(Type.String({ description: "Why (for blocked, brief_rejected or insufficient), or the question itself (for question)" })),
         summary: Type.String({ description: "Two or three sentences for the Orchestrator" }),
         ...(kind === "review" ? { cases: Type.Optional(CASES) } : {}),
+        ...(kind === "goldfish" ? { findings: Type.Optional(FINDINGS) } : {}),
       }),
       async execute(_id: string, params: any, _signal: any, _onUpdate: any, ctx: any) {
         const checked = checkReport(kind, params, { reportExists: reportWrittenAt(resultPath) !== null });
@@ -192,6 +212,24 @@ export default function (pi: ExtensionAPI) {
     } as any);
   });
 
+  let clocks: ReturnType<typeof setTimeout>[] | null = null;
+
+  /** Starts with the brief, once: a goldfish has one round. */
+  function startClock(ctx: any): void {
+    if (clocks) return;
+    const ask = setTimeout(() => {
+      if (!reported) pi.sendUserMessage("The time is up. Call orch_report now with what you have found so far.", { deliverAs: "steer" });
+    }, GOLDFISH_ASK_MS);
+    const stop = setTimeout(() => {
+      if (reported) return;
+      reported = true;
+      writeResult(resultPath, { kind, outcome: "timeout", head_sha: null, reason: "the time was up", summary: "", by: "clock" });
+      ctx.abort();
+    }, GOLDFISH_STOP_MS);
+    clocks = [ask, stop];
+  }
+  pi.on("session_shutdown", async () => clocks?.forEach(clearTimeout));
+
   // A new top-level prompt (the Orchestrator prompted again) must report again. Use
   // `before_agent_start` (fired once per prompt) rather than `agent_start` (which Pi also
   // fires on `agent.continue()` after a reminder, which would wipe `reminded` and loop forever).
@@ -201,6 +239,7 @@ export default function (pi: ExtensionAPI) {
     if (event?.prompt?.startsWith(KNOCK_PREFIX)) return;
     reported = false;
     reminded = false;
+    if (kind === "goldfish") startClock(ctx);
     if (resultPath) {
       prompted = { at: Date.now(), head: git(ctx?.cwd ?? process.cwd(), ["rev-parse", "HEAD"]) };
       const prior = readResult(resultPath);

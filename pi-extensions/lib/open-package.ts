@@ -96,6 +96,8 @@ async function refuseLiveWorkers(cwd: string, id: string, deps: OpenDeps): Promi
   const workers = Object.entries(readDispatches(cwd, id)) as [LaneName, Dispatch][];
   for (const [work, worker] of workers) {
     if (worker.own || worker.void) continue;
+    // Its findings are why the plan is corrected now, and it writes nothing.
+    if (work === "goldfish") continue;
     // It started this reviewer itself, and a reviewer writes no code.
     if (deps.caller.writesCode && work === "review") continue;
     if ((await deps.see(worker)).agent !== "gone") {

@@ -11,13 +11,13 @@ export const BUILT_ROLES = ["implementation", "reviewer"];
  */
 function workKind(p) {
   if (p.role === "implementation") return "implementation";
-  if (p.role === "reviewer") return "review";
+  if (p.role === "reviewer") return p.goldfish ? "goldfish" : "review";
   return "other";
 }
 
 /**
  * @param {{role: string, package?: string, briefPath?: string, reportPath: string,
- *          fixCycle?: number, findings?: string, takesBase?: boolean, client?: boolean}} p
+ *          fixCycle?: number, findings?: string, takesBase?: boolean, goldfish?: boolean, client?: boolean}} p
  * @returns {{error: string} | {build: false, kind: string} | {build: true, kind: string, out: string, args: string[]}}
  */
 export function briefPlan(p) {
@@ -39,6 +39,7 @@ export function briefPlan(p) {
   if (p.fixCycle !== undefined) args.push("--fix", String(p.fixCycle));
   if (p.findings !== undefined) args.push("--findings", p.findings);
   if (p.takesBase) args.push("--takes-base");
+  if (p.goldfish) args.push("--goldfish");
   if (p.client) args.push("--client");
   return { build: true, kind: workKind(p), out, args };
 }

@@ -47,6 +47,7 @@ export function openWork(cwd: string, words: string[], judgments: Record<string,
 function helperSteps(cwd: string, id: string, helper: Helper): Record<HelperStep, (args: string[]) => Promise<HelperResult>> {
   return {
     status: () => helper("merge_package.py", [id, "--status"]),
+    recordGoldfish: ([report]) => helper("record_goldfish.py", [id, report]),
     handoff: (args) => helper("check_report.py", [id, ...args], CHECKS_MS),
     compareReview: ([task]) => helper("review_snapshot.py", [id, "compare", snapshotPath(cwd, task)]),
     recordReview: ([reviewFile]) => helper("record_review.py", [id, reviewFile], CHECKS_MS),

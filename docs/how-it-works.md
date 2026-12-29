@@ -77,7 +77,7 @@ A task that gets no yes is medium risk, unless it is shown to be simple: it stat
 A package that may change a path you marked as sensitive in `checks.yaml` starts at least on the route you gave that path.
 Low risk: no plan. One worker or the Orchestrator does it straight from the human's words, tests plus the repository checks are the proof, and the Orchestrator accepts it on that report without a reviewer.
 Medium risk: one fresh reviewer tries to break the change against the human's words and the contract, and answers with findings that each carry a failing test, or OK; one fix at most, then a recheck of that fix alone.
-High risk (risk tier HIGH, several packages, or raised by the human) follows the steps below, and starts with a plan check: code makes sure that the paths and commands the package names exist, before any code is written. No other model has to agree with the plan first.
+High risk (risk tier HIGH, several packages, or raised by the human) follows the steps below, and starts with a plan check: code makes sure that the paths and commands the package names exist, before any code is written, and a goldfish, a fresh reader with about three minutes, looks for cases where the plan gives a wrong result or no answer. It has one round and cannot reject the plan.
 The route is never below the risk tier.
 
 A Planner is required only when the work must be split into multiple acceptance packages.
@@ -170,7 +170,7 @@ Settlement is weaker than verified completion: the Orchestrator must inspect the
 Only verified `idle` or `done` supports completion; blocked, unknown, disappearance, silence, or a timeout does not.
 A relay cannot approve work, update the board, retry the assignment, or kill its worker.
 
-Structured outcomes (`ready` / `blocked` / `brief_rejected` for implementation, `pass` / `fail` / `insufficient` for review, `done` / `blocked` for other roles, plus `question` for any role) replace hand-typed text markers; `HANDOFF_FAILED` remains the Orchestrator's stop class for terminal inability to meet acceptance safely.
+Structured outcomes (`ready` / `blocked` / `brief_rejected` for implementation, `pass` / `fail` / `insufficient` for review, `done` for the goldfish, `done` / `blocked` for other roles, plus `question` for any role) replace hand-typed text markers; `HANDOFF_FAILED` remains the Orchestrator's stop class for terminal inability to meet acceptance safely.
 Orchestrated workers settle through the Orchestrator-owned relay with no manual callback; where a decision-side brief configures a direct callback instead, it prompts the registered Orchestrator without waiting.
 Callback submission and `RELAY_EVENT` both trigger verification; neither establishes completion.
 The [inbox implementation](../pi-extensions/lib/orch-events.mjs) retains event files, but claims them before live delivery.

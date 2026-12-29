@@ -17,6 +17,7 @@ FRAGMENTS = {
     "implementation-merge.md": "MERGE {{base}} for {{id}}\n",
     "review.md": "REVIEW {{id}} write={{report}}\n",
     "review-recheck.md": "RE-REVIEW {{id}} from {{findings}}\n",
+    "goldfish.md": "GOLDFISH {{id}}\n",
     "implementation-refactor.md": "REFACTOR-IMPL {{id}}\n",
     "review-refactor.md": "REFACTOR-REVIEW {{id}}\n",
 }
@@ -294,6 +295,25 @@ def test_high_route_gets_the_same_review(env):
     assert info["route"] == "high-risk"
     assert "Route: high-risk (risk tier HIGH)" in text
     assert "REVIEW T1" in text
+
+
+def test_goldfish_brief_is_the_plan_and_its_own_text(env):
+    env.pkg(env.report, **HIGH)
+    text, info = env.ok("reviewer", "--goldfish", report=os.path.join(env.tmp, "T1-goldfish1.md"))
+    assert text.startswith("# Package T1: goldfish brief\n")
+    assert "GOLDFISH T1" in text and "## Contract" in text
+    for no in ("REVIEW T1", "Executor report", "<!-- from"):
+        assert no not in text
+    assert info["skills"] == []
+
+
+def test_goldfish_refusals(env):
+    review = os.path.join(env.tmp, "T1-goldfish1.md")
+    env.pkg(env.report, **MEDIUM)
+    env.refused("reviewer", "--goldfish", expect="high-risk plans only", report=review)
+    env.pkg(env.report, **HIGH)
+    env.refused("implementation", "--goldfish", expect="--goldfish is for the reviewer role")
+    env.refused("reviewer", "--goldfish", "--findings", env.findings, expect="--goldfish", report=review)
 
 
 def test_low_risk_reviewer_refused(env):

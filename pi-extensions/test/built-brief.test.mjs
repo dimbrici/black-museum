@@ -68,13 +68,15 @@ describe("briefPlan", () => {
     const kind = (p) => briefPlan({ ...base, package: "P1", ...p }).kind;
     assert.equal(kind({ role: "implementation" }), "implementation");
     assert.equal(kind({ role: "reviewer" }), "review");
+    assert.equal(kind({ role: "reviewer", goldfish: true }), "goldfish");
+    assert.equal(briefPlan({ ...base, role: "reviewer", package: "P1", goldfish: true }).args.at(-1), "--goldfish");
     assert.equal(briefPlan({ ...handWritten, role: "research" }).kind, "other");
   });
 
   test("every worker fragment names orch_report and carries no old text marker", () => {
     const dir = join(import.meta.dirname, "..", "..", "framework", "skills", "deliver-task", "fragments");
     const oldMarker = /\b(IMPLEMENTATION_READY_FOR_REVIEW|IMPLEMENTATION_BLOCKED|BRIEF_REJECTED|REVIEW_COMPLETE|REVIEW_INSUFFICIENT)\b/;
-    for (const name of ["implementation.md", "review.md"]) {
+    for (const name of ["implementation.md", "review.md", "goldfish.md"]) {
       const text = readFileSync(join(dir, name), "utf8");
       assert.match(text, /\borch_report\b/, `${name} must instruct the worker to finish with orch_report`);
       assert.doesNotMatch(text, oldMarker, `${name} still carries an old text marker`);

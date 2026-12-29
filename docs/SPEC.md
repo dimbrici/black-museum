@@ -153,3 +153,11 @@ When a worker stands still, a watcher will wake it or the Orchestrator has been 
 Kept in: `pi-extensions/lib/relay-script.mjs`, `pi-extensions/lib/run-relay.mjs`
 
 Test: `pi-extensions/test/worker-idle.test.mjs`
+
+## R18: The goldfish cannot hold a plan up
+
+On the high-risk route a fresh reader looks at a plan at most once, before anyone writes code, and the next call goes on to the code whatever the reader found, and also when it gave no answer.
+
+Kept in: `pi-extensions/lib/next-step.ts`, `framework/helpers/record_goldfish.py`, `pi-extensions/orch-report.ts`
+
+Test: `pi-extensions/test/next-step.test.mjs`, `pi-extensions/test/run-package.test.mjs`

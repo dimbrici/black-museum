@@ -33,6 +33,7 @@ const absolute = (path) => (path.startsWith("/") ? path : join(repo, path));
 function deps(id) {
   const steps = {
     status: () => helper("merge_package.py", id, "--status"),
+    recordGoldfish: ([report]) => helper("record_goldfish.py", id, report),
     handoff: (args) => helper("check_report.py", id, ...args),
     merge: () => helper("merge_package.py", id),
     prepareFolder: () => helper("prepare_worktree.py", id),
@@ -374,6 +375,22 @@ describe("replacing a package", () => {
     const again = await run(next.id, { self: true });
     assert.equal(again.outcome, "blocked");
     assert.match(again.text, /medium-risk route \(raised from low-risk by may touch: calc\.py\)/);
+  });
+
+  test("a plan is corrected while its goldfish is still open, and the corrected plan is not read again", async () => {
+    const { id } = await open({ ...JOB, risk_answers: { ...NO, cannot_undo: { answer: "yes", quote: "three numbers" } } });
+    const started = [];
+    const go = (pkg) => runPackage({ cwd: repo, id: pkg }, { ...deps(pkg), see: async (w) => ({ ...(await deps(pkg).see(w)), agent: "idle" }), start: async (a) => (started.push(a), "dispatched") });
+    await go(id);
+    const findings = [{ plan: "missing", case: "add(1)", leads_to: "a TypeError", quote: "three numbers" }];
+    mkdirSync(dirname(started[0].report), { recursive: true });
+    await new Promise((later) => setTimeout(later, 20)); // a result counts only when it is newer than the start
+    writeFileSync(`${absolute(started[0].report)}.result.json`, JSON.stringify({ kind: "goldfish", outcome: "done", findings }));
+    assert.match((await go(id)).text, /add\(1\)[^]*replaces T1/);
+    const idle = { caller: ORCHESTRATOR, run: async (json) => helper("open_package.py", json), see: async () => ({ agent: "idle", result: null }) };
+    const next = await openPackage({ cwd: repo, reportDir: join(dirname(repo), "reports"), words: WORDS, replaces: id, shape: "refuse fewer than two numbers" }, idle);
+    await go(next.id);
+    assert.deepEqual(started.map((a) => a.agent), ["t1_goldfish", "t2_executor"]);
   });
 
   test("edits not yet handed in go along too", async () => {

@@ -1,7 +1,7 @@
 /**
  * The workers of one package: what they are called, and what became of them.
  *
- * A package has two lanes (implementation, review). Each keeps the last worker
+ * A package has three lanes (goldfish, implementation, review). Each keeps the last worker
  * started for it in `.planning/ledger/<ID>.lanes.json`, beside the check records, so a new
  * session can pick a package up. Names and report paths are derived, never asked for.
  */
@@ -56,7 +56,7 @@ export interface Sighting {
   result: { outcome: string; reason?: string | null } | null;
 }
 
-const ROLE_WORD: Record<LaneName, string> = { implementation: "executor", review: "review" };
+const ROLE_WORD: Record<LaneName, string> = { goldfish: "goldfish", implementation: "executor", review: "review" };
 
 /** Outcomes after which the same worker can still go on, once it gets what it needs. */
 const RESUMABLE = ["question", "no_report", "blocked", "insufficient"];

@@ -499,6 +499,7 @@ interface LaunchParams {
   fixCycle?: number;
   findings?: string;
   takesBase?: boolean;
+  goldfish?: boolean;
   pane?: string;
   tabLabel?: string;
   tabCwd?: string;
@@ -737,7 +738,7 @@ async function launchWorker(pi: ExtensionAPI, ctx: ExtensionContext, params: Lau
   const resultPath = resultPathFor(reportPath);
   const { briefPath, brief, briefBytes, skills, deliveryRoute } = await prepareBrief(pi, ctx, params, plan, reportPath);
   const { route, reviewRole, backupNote, refusedPrimary } = await chooseReadyRoute(pi, cwd, params.role, primaryRoute);
-  if (params.role === "reviewer") {
+  if (plan.kind === "review") {
     const instead = refusedPrimary
       ? `; the reviewer model '${refusedPrimary.route.provider}/${refusedPrimary.route.model}' was refused (${refusedPrimary.reason})`
       : "";
@@ -827,6 +828,7 @@ function hands(pi: ExtensionAPI, ctx: ExtensionContext): Hands {
     async start(id, a) {
       const started = await launchWorker(pi, ctx, {
         role: a.work === "implementation" ? "implementation" : "reviewer",
+        goldfish: a.work === "goldfish" || undefined,
         package: id,
         agent: a.agent,
         relayTask: a.task,
@@ -1294,7 +1296,7 @@ function registerTools(pi: ExtensionAPI) {
     name: "orch_run",
     label: "Run package",
     description:
-      "Take a package to its next stop. One call reads the package's record and does every step that is open: start the executor, " +
+      "Take a package to its next stop. One call reads the package's record and does every step that is open: start the goldfish (high risk only: a fresh reader of the plan), executor, " +
       "reviewer or fix cycle; run the handoff check; record the reviewer's verdict; write the ledger sections; merge into the base once the human approved it. " +
       "It works out the names, paths, cycle number and findings itself. It returns when a worker is busy or a decision is needed, and says what to do next. " +
       "With self: true you do low-risk work yourself instead of a worker, and shown hands it in; the checks are the same. " +

@@ -27,6 +27,10 @@ export interface PackageFacts {
   routeReason: string;
   /** The last state section in the ledger. */
   ledgerState: string | null;
+  /** The goldfish read this plan, or one it corrects. It has one round, and this only says it is over. */
+  planRead: boolean;
+  /** Someone was set to write the code, so reading the plan comes too late. */
+  codeStarted: boolean;
   /** The package branch's head commit. The next two fields hold only for this commit. */
   head: string | null;
   handoffReady: boolean;
@@ -38,26 +42,28 @@ export interface PackageFacts {
   mergeAuthorized: boolean;
   /** A fix cycle was recorded and nothing says yet that the loop stopped. */
   loopOpen: boolean;
+  /** The fresh reader of a high-risk plan. */
+  goldfish: Lane;
   /** The implementation in the current fix cycle; the work of an earlier cycle is "absent". */
   implementation: Lane;
   /** The review of the current head; a review of an older commit is "absent". */
   review: Lane;
 }
 
-export type LaneName = "implementation" | "review";
+export type LaneName = "goldfish" | "implementation" | "review";
 
 export type Step =
   | { do: "start"; work: LaneName | "recheck" }
   | { do: "start"; work: "fix"; cycle: number }
   | { do: "wait"; work: LaneName }
   | { do: "answer"; work: LaneName; question: string }
-  | { do: "check_handoff" | "record_review" }
+  | { do: "record_goldfish" | "check_handoff" | "record_review" }
   | { do: "accept" | "ask_approval" | "merge" | "record_merge" | "nothing" }
   /** The record allows no step: someone has to choose, and `why` says about what. `work` names a worker that stopped. */
   | { do: "decide"; why: string; work?: LaneName };
 
 const MAX_FIX_CYCLES: Record<Route, number> = { "low-risk": 0, "medium-risk": 1, "high-risk": 1 };
-const LANES: LaneName[] = ["implementation", "review"];
+const LANES: LaneName[] = ["goldfish", "implementation", "review"];
 
 const decide = (why: string, work?: LaneName): Step => ({ do: "decide", why, ...(work ? { work } : {}) });
 
@@ -70,6 +76,7 @@ export function nextStep(facts: PackageFacts): Step {
   if (!facts.route) return decide(`the route is unknown: ${facts.routeReason}`);
   return (
     openLane(facts) ??
+    goldfish(facts) ??
     fix(facts, facts.route) ??
     implementation(facts) ??
     review(facts) ??
@@ -85,6 +92,12 @@ function openLane(facts: PackageFacts): Step | null {
     if (lane.state === "reported" && lane.outcome === "question") return { do: "answer", work, question: lane.reason ?? "" };
   }
   return null;
+}
+
+/** It cannot say no: whatever became of it is recorded, and the code comes next. */
+function goldfish({ route, planRead, codeStarted, goldfish: lane }: PackageFacts): Step | null {
+  if (route !== "high-risk" || planRead || codeStarted) return null;
+  return lane.state === "absent" ? { do: "start", work: "goldfish" } : { do: "record_goldfish" };
 }
 
 function fix({ verdict, fixCycles, fixingHead, head, implementation: lane }: PackageFacts, route: Route): Step | null {
