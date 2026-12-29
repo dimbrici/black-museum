@@ -33,9 +33,17 @@ Take the expected value from the sentence, never from the code. Give the test to
 
 `orch_report` runs each one again in a fresh copy. Only a case that fails there counts, so leave out cases that pass.
 
+**Then say what the plan did about it**, in `plan`. Decide this only after the test fails. The plan is what stands above under Shape of the code, Contract and When an outside call fails:
+
+- `missing`: it does not mention this case. A developer had to think of it alone.
+- `wrong`: it does, and code that follows it has this bug.
+- `right`: it says what should happen, and the coder did not do it.
+
+This changes nothing about your verdict or this package. It is kept, so that the next plans get better.
+
 ## Your findings file
 
-Write {{report}} with the reviewed commit (from your own `git rev-parse <branch>`), then either `OK` or each finding: the sentence it breaks, the command, what it printed, what the sentence requires, and the smallest fix. A concern you could not make fail goes last, in one line under `Notes`; notes never start a fix. Nothing else.
+Write {{report}} with the reviewed commit (from your own `git rev-parse <branch>`), then either `OK` or each finding: the sentence it breaks, the command, what it printed, what the sentence requires, and the smallest fix, and for `missing` or `wrong` the sentence the plan needed. A concern you could not make fail goes last, in one line under `Notes`; notes never start a fix. Nothing else.
 
 ## Finishing
 

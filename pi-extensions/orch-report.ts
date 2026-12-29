@@ -52,6 +52,11 @@ const CASES = Type.Array(
         "Command that exits 0 when the sentence holds. It runs at the root of a clean copy of the branch, with your <report>.cases folder there as review_cases/",
     }),
     at: Type.Optional(Type.String({ description: "For a rule: the path:line that breaks it" })),
+    plan: Type.Optional(
+      Type.Union([Type.Literal("missing"), Type.Literal("wrong"), Type.Literal("right")], {
+        description: "What the plan did about it: missing (it does not mention this case), wrong (code that follows it has the bug) or right (it had it right and the coder missed it). It never changes the verdict",
+      }),
+    ),
   }),
   { description: "For a fail: one case for each finding, which fails. A pass needs none" },
 );

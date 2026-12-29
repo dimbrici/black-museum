@@ -63,6 +63,14 @@ def test_fail_is_recorded_as_fail(repo):
     assert checks_record.load(repo, "T1")["review"]["result"] == "FAIL"
 
 
+@pytest.mark.parametrize("label", [{"plan": "missing"}, {"plan": "wrong"}, {"plan": "right"}, {}, {"plan": 7}])
+def test_what_the_plan_said_is_kept_and_never_stops_a_verdict(repo, label):
+    res = review(repo, "finding\n", {"kind": "review", "outcome": "fail", "summary": "", "cases": [{**case("false"), **label}]})
+    assert res.returncode == 0, res.stderr
+    [failed] = checks_record.load(repo, "T1")["review"]["failed"]
+    assert failed.get("plan") == label.get("plan")
+
+
 @pytest.mark.parametrize("result", [
     None,
     "{not json",

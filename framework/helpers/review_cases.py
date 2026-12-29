@@ -19,6 +19,8 @@ ignores `review_cases`, so a plain `pytest` does not collect that folder and sta
                quotes the human's request, the package's objective or contract, or a cited spec
                section word for word (line breaks aside). A rule id case quotes that rule's
                section, and its at names the path:line on the branch that breaks the rule
+               `plan` (missing, wrong or right) says what the plan did about the bug. It is
+               recorded for `bm findings` and never checked here
   pass         no case fails; a review that found nothing has no cases at all
   fail         at least one case fails
 

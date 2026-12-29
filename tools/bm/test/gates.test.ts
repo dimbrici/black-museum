@@ -119,8 +119,11 @@ describe('a client agent without an orchestrator', { skip }, () => {
     const refused = verdict({ outcome: 'pass', cases: [CASE] });
     assert.notEqual(refused.code, 0);
     assert.match(refused.out, /case 1/);
-    assert.equal(verdict({ outcome: 'fail', cases: [CASE] }).code, 0);
+    assert.equal(verdict({ outcome: 'fail', cases: [{ ...CASE, plan: 'right' }] }).code, 0);
     assert.match(verdict({ outcome: 'pass', cases: [EASY] }).out, /already in/);
+    const learned = bm(['findings']);
+    assert.equal(learned.code, 0, learned.out);
+    assert.match(learned.out, /1 package reviewed, 1 bug proved[^]*Right in the plan[^]*- T1: handle three numbers/);
 
     const fix = next();
     assert.match(fix, /fix cycle 1/);
