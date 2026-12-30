@@ -11,7 +11,9 @@ Files that make up this extension:
 graph TD
   E["orch-dispatch.ts<br/><i>the seven tools + the guards</i>"]
   E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
-  E --> PC["lib/package-commands.ts<br/><i>orch_open and orch_run, and bm open and bm next</i>"]
+  E --> PC["lib/package-commands.ts<br/><i>orch_run, and bm open and bm next</i>"]
+  E --> PL["lib/plan.ts<br/><i>orch_open: the plan as a form,<br/>and opening from it</i>"]
+  PL --> PC
   PC --> OP["lib/open-package.ts<br/><i>judgments -> open package</i>"]
   PC --> RP["lib/run-package.ts<br/><i>carries out the open step</i>"]
   OP --> LA
@@ -430,13 +432,24 @@ leaving labelled human layout panes untouched:
 
 ## Tool 5 — `orch_open`
 
-> Open a package from judgments; code fills in the facts (`open_package.py`).
+> Write a plan as a form (`plan_file.py`). The first `orch_run` opens the package from it (`open_package.py`).
+
+| Parameter | Description |
+| --- | --- |
+| `type` | `task`, `refactor` (adds a heading) or `correction` (filled in from the package it replaces). |
+| `replaces` | For a correction only: the id of the open package it corrects. |
+
+It takes the next free `T<n>`, writes `.planning/ledger/<id>.plan.md` and returns its text. The Orchestrator fills it in
+with its edit or write tool; the guard allows that until the package is open. Then `orch_run` reads it. A plan with a gap,
+a missing heading or a line it cannot read is refused with all its problems at once, and the same text is not tried
+again (`<id>.plan-refused.json`). A refusal the repository caused, such as a base on no branch, may be tried again.
+`<id>.package.yaml` is the fixed copy the work starts from. `bm open` takes the same judgments as JSON.
 
 | Who | Fields |
 | --- | --- |
-| The Orchestrator gives | `objective`, `risk_answers`, `owned_paths`, `contract` (`claim`, `evidence`, `regression_test` for a bug fix), `specs` or `specs_none` |
-| when needed | `checks` (beyond the repository's own), `refactor`, `tests_may_change`, `protected_paths`, `route`, `plan`, `skills`, `id`, `replaces` |
-| Code fills in | `risk` (from the answers), `id` (next free `T<n>`), claim ids, `base` (the branch checked out in the main tree), `branch` (`pkg/<id>`), `report`, `checks` (the `commands` of `checks.yaml` that concern `owned_paths`, before those the Orchestrator adds; when neither names any, those of the package merged last), and the `READY` ledger section with route, commit and time |
+| The plan gives | `objective`, `risk_answers`, `owned_paths`, `contract` (`claim`, `evidence`, `regression_test` for a bug fix), `specs` or `specs_none` |
+| when needed | `checks` (beyond the repository's own), `refactor`, `tests_may_change`, `protected_paths`, `route`, `plan`, `skills` |
+| Code fills in | `risk` (from the answers), `specs_none` where the repository has no specs, claim ids, `base` (the branch checked out in the main tree), `branch` (`pkg/<id>`), `report`, `checks` (the `commands` of `checks.yaml` that concern `owned_paths`, before those the Orchestrator adds; when neither names any, those of the package merged last), and the `READY` ledger section with route, commit and time |
 
 **The risk** comes from yes/no questions (`risk_answers.py`). The repository's own are the `questions` in `checks.yaml`, each with
 the risk a yes gives; a file without `questions` gets the four shipped ones (`clock`, `same_moment`, `cannot_undo`, `access`).
@@ -451,7 +464,7 @@ Before it writes anything it tries the commands in an export of the base, which 
 run at all is refused, also a `git` command that finds no repository there, and for a refactor so is any command
 that fails, since old and new could not be compared. A check that only fails today is told in the answer.
 
-`replaces: <id>` corrects an open package. The other fields are copied, the new branch starts from the old
+`replaces: <id>` corrects an open package. What the new plan leaves as it was is copied, the new branch starts from the old
 one's work, the old file stays as it is, and the old package is closed: `orch_run` and the merge refuse it.
 The correction starts at least on the route the old package had reached, so own work that a check raised goes
 on with a worker. The fix cycles the old package used count toward the correction's limit.
@@ -469,7 +482,7 @@ Whether a package was replaced is read from the package files (`replaces`), so t
 
 | Parameter | Default | Description |
 | --- | --- | --- |
-| `id` | — | Package id; reads `.planning/ledger/<id>.package.yaml`, which `orch_open` or a Planner wrote. |
+| `id` | — | Package id. Opens the package from the plan first when that waits; else reads `.planning/ledger/<id>.package.yaml`, also one a Planner wrote. |
 | `mergeApproval` | none | The human's own words that approve this merge. They are recorded in the ledger. Given early, they cover whatever the package becomes; given for an accepted package, they cover that commit only. When its code changes after that, only words passed once the new code is accepted count. |
 | `message` | none | For the package's worker that asked something or stopped: the answer or instruction. |
 | `self` | none | `true`: the Orchestrator does this low-risk work itself. `false`: hand work it started to a worker. |

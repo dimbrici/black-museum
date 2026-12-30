@@ -357,7 +357,7 @@ describe("pi started from a shell", () => {
 });
 
 describe("decide: the orchestrator", () => {
-  const orch = (toolName, input, ownFolder) => decide({ role: "orchestrator", toolName, input, ownFolder });
+  const orch = (toolName, input, mayEdit) => decide({ role: "orchestrator", toolName, input, mayEdit });
   const bash = (command) => ({ command });
 
   test("edits and writes only in the folder of its own package", () => {
@@ -375,6 +375,17 @@ describe("decide: the orchestrator", () => {
     }
     assert.match(orch("bash", bash("git add -A && git commit -m x")).reason, /orch_run commits and merges/);
     assert.match(orch("bash", bash("git commit -m x; git push")).reason, /only the human pushes/);
+  });
+
+  test("does not run the scripts behind its tools, but may read them", () => {
+    const script = ".planning/orch/roles/open_package.py";
+    for (const command of [`python3 ${script} . '{}'`, `./${script} .`, `cd x && python3 /repo/${script} .`, `bash -c "python3 ${script} ."`]) {
+      const out = orch("bash", bash(command));
+      assert.equal(out?.block, true, command);
+      assert.match(out.reason, /orch_open and orch_run/);
+    }
+    for (const command of [`cat ${script}`, `grep -n risk ${script}`, "python3 tools/open_package.py"]) assert.equal(orch("bash", bash(command)), null, command);
+    assert.equal(decide({ role: "implementation", toolName: "bash", input: bash(`python3 ${script}`) }), null);
   });
 
   test("reads and other commands are never blocked", () => {
@@ -408,15 +419,15 @@ describe("decide: the orchestrator", () => {
     const caseGen = gen.record({
       toolName: gen.pick(["edit", "write"]),
       path: pathGen,
-      ownFolder: gen.bool(),
+      mayEdit: gen.bool(),
     });
-    forAll(caseGen, ({ toolName, path, ownFolder }) => {
-      const blocked = Boolean(decide({ role: "orchestrator", toolName, input: { path }, ownFolder }));
-      const expected = !ownFolder || refCheckList(path);
+    forAll(caseGen, ({ toolName, path, mayEdit }) => {
+      const blocked = Boolean(decide({ role: "orchestrator", toolName, input: { path }, mayEdit }));
+      const expected = !mayEdit || refCheckList(path);
       assert.equal(
         blocked,
         expected,
-        `orchestrator ${toolName} path=${path} ownFolder=${ownFolder}: blocked=${blocked}, rule says ${expected}`,
+        `orchestrator ${toolName} path=${path} mayEdit=${mayEdit}: blocked=${blocked}, rule says ${expected}`,
       );
     }, { runs: 300, seed: 5150 });
   });
@@ -469,6 +480,20 @@ describe("inOwnFolder", () => {
     assert.equal(inOwnFolder(repo, join(own, "src", "a.py")), false);
   });
 
+  test("a plan is open to edits until its package is opened", async (t) => {
+    if (!needs(t)) return;
+    const { handlers } = await load("", "orchestrator");
+    const ledger = join(repo, ".planning", "ledger");
+    const edit = (path) => handlers.tool_call({ toolName: "edit", input: { path } }, { cwd: repo });
+    writeFileSync(join(ledger, "T7.plan.md"), "");
+    assert.equal(await edit(".planning/ledger/T7.plan.md"), undefined);
+    for (const path of ["T8.plan.md", "T7.md", "T7.package.yaml", "sub/T7.plan.md"]) assert.equal((await edit(join(ledger, path))).block, true, path);
+    symlinkSync(join(repo, "src", "a.py"), join(ledger, "T9.plan.md"));
+    assert.equal((await edit(join(ledger, "T9.plan.md"))).block, true);
+    writeFileSync(join(ledger, "T7.package.yaml"), "");
+    assert.equal((await edit(join(ledger, "T7.plan.md"))).block, true);
+  });
+
   test("the extension asks it on every edit of the orchestrator", async (t) => {
     if (!needs(t)) return;
     const { handlers } = await load("", "orchestrator");
@@ -505,7 +530,7 @@ describe("the list of checks", () => {
     for (const role of ["orchestrator", "implementation", "reviewer"]) {
       for (const toolName of ["edit", "write"]) {
         for (const path of [LIST, `/repo/${LIST}`, "./.planning//orch/x/../roles/checks.yaml", ".planning/orch/roles/Checks.yaml", ".planning/checks/own.py", "/repo/.planning/checks/lib/x.sh"]) {
-          const res = decide({ role, toolName, input: { path }, ownFolder: true });
+          const res = decide({ role, toolName, input: { path }, mayEdit: true });
           assert.equal(res?.block, true, `${role} ${toolName} ${path}`);
           assert.match(res.reason, /only the human changes/);
         }
@@ -544,7 +569,7 @@ describe("the list of checks", () => {
     }
     let index = 0;
     forAll(() => cases[index++], ({ role, toolName, path }) => {
-      const res = decide({ role, toolName, input: { path }, ownFolder: true });
+      const res = decide({ role, toolName, input: { path }, mayEdit: true });
       assert.equal(res?.block, true, `${role} ${toolName} ${path}: not refused`);
       assert.match(res.reason, /only the human changes/);
     }, { runs: cases.length, seed: 31 });

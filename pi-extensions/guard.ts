@@ -14,6 +14,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { decide } from "./lib/guard.mjs";
 import { inOwnFolder } from "./lib/own-folder.ts";
+import { isWaitingPlan } from "./lib/plan.ts";
 import { isOrchestrator } from "./lib/run-identity.mjs";
 
 export default function (pi: ExtensionAPI) {
@@ -42,7 +43,8 @@ export default function (pi: ExtensionAPI) {
     if (!role) return undefined;
     const input = event.input as { path?: unknown; file_path?: unknown };
     const writes = event.toolName === "edit" || event.toolName === "write";
-    const ownFolder = role === "orchestrator" && writes && inOwnFolder(ctx.cwd, String(input?.path ?? input?.file_path ?? ""));
-    return decide({ role, toolName: event.toolName, input, ownFolder }) ?? undefined;
+    const path = String(input?.path ?? input?.file_path ?? "");
+    const mayEdit = role === "orchestrator" && writes && (inOwnFolder(ctx.cwd, path) || isWaitingPlan(ctx.cwd, path));
+    return decide({ role, toolName: event.toolName, input, mayEdit }) ?? undefined;
   });
 }

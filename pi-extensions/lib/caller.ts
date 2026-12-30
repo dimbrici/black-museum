@@ -12,8 +12,6 @@ export interface Caller {
   name: string;
   /** It always writes the code itself and starts its own reviewer, so it has no workers to steer. */
   writesCode: boolean;
-  /** The last line after a package was opened. */
-  opened(id: string, route: Route): string;
   /** The rest are what to do next, written to follow "NEXT:" or "then". */
   goOn(id: string): string;
   handIn(id: string): string;
@@ -29,7 +27,6 @@ export interface Caller {
 export const ORCHESTRATOR: Caller = {
   name: "the Orchestrator",
   writesCode: false,
-  opened: (id, route) => `NEXT: call orch_run for ${id} to start a worker${route === "low-risk" ? ", or with self: true to do the work yourself" : ""}.`,
   goOn: (id) => `call orch_run for ${id}`,
   handIn: (id) => `call orch_run for ${id} with shown saying how each claim was shown`,
   approve: () => "call orch_run with mergeApproval set to their words",
@@ -43,11 +40,13 @@ export const ORCHESTRATOR: Caller = {
 export const briefOf = (report: string) => report.replace(/\.md$/, ".brief.md");
 const HIGH_RISK = "This package needs the orchestrator: high risk asks for a plan read-back and a reviewer of another model family. Tell the human.";
 
+/** The last line after `bm open`. */
+export const clientOpened = (id: string, route: Route) => (route === "high-risk" ? HIGH_RISK : `NEXT: run \`bm next ${id}\`.`);
+
 /** Any other agent, such as Claude Code, with the `bm` command. */
 export const CLIENT: Caller = {
   name: "the client agent",
   writesCode: true,
-  opened: (id, route) => (route === "high-risk" ? HIGH_RISK : `NEXT: run \`bm next ${id}\`.`),
   goOn: (id) => `run \`bm next ${id}\``,
   handIn: (id) => `run \`bm next ${id} --done shown.json\`, a file that says for each contract id and spec reference how it was shown, such as {"C1": "test_x.py covers it"}`,
   approve: (id) => `run \`bm next ${id} --approved "their words"\``,

@@ -59,6 +59,7 @@
     "framework/helpers/review_cases.py",
     "framework/helpers/spec_rules.py",
     "framework/helpers/open_package.py",
+    "framework/helpers/plan_file.py",
     "framework/helpers/own_work.py",
     "framework/helpers/prepare_worktree.py",
     "framework/helpers/check_plan.py",

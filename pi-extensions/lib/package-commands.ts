@@ -1,5 +1,5 @@
 /**
- * Open a package, and take it further: what orch_open and orch_run do in a Pi session, and
+ * Open a package, and take it further: what orch_run does in a Pi session, and
  * `bm open` and `bm next` in a terminal. The caller brings its hands: how to run a helper script
  * and how to look at, start and prompt a worker. Everything else is here, so both do the same.
  */
@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { Caller } from "./caller.ts";
 import type { Assignment, Dispatch, Sighting } from "./lanes.ts";
 import { openPackage } from "./open-package.ts";
+import type { Route } from "./next-step.ts";
 import { orchHome, relayDir } from "./orch-home.mjs";
 import { runPackage } from "./run-package.ts";
 import type { HelperStep, RunRequest, RunResult } from "./run-package.ts";
@@ -37,7 +38,7 @@ const MERGE_MS = 30 * 60_000;
 
 const snapshotPath = (cwd: string, task: string) => join(relayDir(cwd), `${task}.snapshot.json`);
 
-export function openWork(cwd: string, words: string[], judgments: Record<string, unknown>, hands: Hands): Promise<{ id: string; text: string }> {
+export function openWork(cwd: string, words: string[], judgments: Record<string, unknown>, hands: Hands): Promise<{ id: string; route: Route; text: string }> {
   return openPackage(
     { ...judgments, cwd, words, reportDir: join(orchHome(cwd), "reports") },
     { caller: hands.caller, see: hands.see, run: (request) => hands.helper("open_package.py", [request], CHECKS_MS) },

@@ -410,21 +410,36 @@ test("a medium-risk package goes from its package file to the merge, one call pe
   assert.deepEqual(states, ["## IMPLEMENTING", "## REVIEWING", "## ACCEPTED", "## AWAITING_INTEGRATION", "## Merge authorized", "## INTEGRATED"]);
 });
 
-test("the orchestrator opens a package and does the work itself, in three calls", async (t) => {
+/** Fill in the plan, as the Orchestrator does: text under a heading, the rest of the file stays. */
+function fillPlan(path, sections) {
+  let text = readFileSync(join(repo, path), "utf8");
+  for (const [heading, body] of Object.entries(sections)) {
+    assert.ok(text.includes(`\n## ${heading}\n`), heading);
+    text = text.replace(new RegExp(`(\n## ${heading}\n)[^]*?(?=\n## |$)`), (_, head) => `${head}\n${body}\n`);
+  }
+  put(path, text);
+}
+
+const ADD_B = {
+  Goal: "add b",
+  "Risk answers": '- clock: no\n- same_moment: no\n- cannot_undo: no\n- access: no\n- exact_result: yes "add b"\n- one_place: yes "add b"',
+  Files: "- src/b.py",
+  "What must be true": "- b is there\n  shown by: test -f src/b.py",
+  Specs: "none: no spec covers it",
+  Checks: "- true",
+};
+
+test("the orchestrator fills in a plan and does the work itself", async (t) => {
   if (missing) return t.skip(`UNVERIFIED: ${missing}`);
   const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed("add b") }];
-  const opened = await openTool.execute("id", {
-    objective: "add b",
-    risk_answers: { clock: { answer: "no" }, same_moment: { answer: "no" }, cannot_undo: { answer: "no" }, access: { answer: "no" }, exact_result: { answer: "yes", quote: "add b" }, one_place: { answer: "yes", quote: "add b" } },
-    owned_paths: ["src/b.py"],
-    contract: [{ claim: "b is there", evidence: "test -f src/b.py" }],
-    checks: ["true"],
-    specs_none: "no spec covers it",
-  }, ...ctx);
-  const { id } = opened.details;
-  assert.deepEqual(readRequest(repo, id), ["add b"]);
+  const planned = await openTool.execute("id", { type: "task" }, ...ctx);
+  const { id, path } = planned.details;
+  assert.ok(planned.content[0].text.includes(readFileSync(join(repo, path), "utf8")));
+  fillPlan(path, ADD_B);
   const began = await tool.execute("id", { id, self: true }, ...ctx);
   assert.equal(began.details.outcome, "own_work", began.content[0].text);
+  assert.match(began.content[0].text, new RegExp(`${id} is open: branch pkg/${id}`));
+  assert.deepEqual(readRequest(repo, id), ["add b"]);
   const { own } = JSON.parse(readFileSync(join(repo, ".planning", "ledger", `${id}.lanes.json`), "utf8")).implementation;
   writeFileSync(join(own, "src", "b.py"), "b = 1\n");
   const done = await tool.execute("id", { id, shown: { C1: "the file is there" }, mergeApproval: "add b and merge it" }, ...ctx);
@@ -433,18 +448,45 @@ test("the orchestrator opens a package and does the work itself, in three calls"
   assert.ok(existsSync(join(root, "home", "reports", `${id}.md`)));
 });
 
-test("orch_open and the package check ask the same two questions about simple work", (t) => {
+test("a refused plan names everything at once, and is not tried again until it changes", async (t) => {
   if (missing) return t.skip(`UNVERIFIED: ${missing}`);
-  const print = "import json, risk_answers; print(json.dumps(risk_answers.SIMPLE))";
-  const simple = JSON.parse(execFileSync("python3", ["-c", print], { cwd: HELPERS, encoding: "utf8" }));
-  assert.deepEqual(Object.keys(simple), ["exact_result", "one_place"]);
-  const { description } = openTool.parameters.properties.risk_answers;
-  for (const [name, ask] of Object.entries(simple)) assert.ok(description.includes(`${name}: ${ask}`), name);
+  const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed("add c") }];
+  const { id, path } = (await openTool.execute("id", { type: "task" }, ...ctx)).details;
+  const run = () => tool.execute("id", { id, self: true }, ...ctx);
+  fillPlan(path, { ...ADD_B, Goal: "...", Files: "src/c.py and its test" });
+  await assert.rejects(run(), (error) => {
+    for (const words of [/## Goal is empty/, /src\/c\.py and its test/, /the quote for exact_result is not in the human's messages/, new RegExp(`call orch_run for ${id} again`)]) assert.match(error.message, words);
+    return true;
+  });
+  await assert.rejects(run(), /the same as when it was refused[^]*## Goal is empty/);
+  assert.equal(existsSync(join(repo, ".planning", "ledger", `${id}.package.yaml`)), false);
+  fillPlan(path, { ...ADD_B, Goal: "add c", Files: "- src/c.py", "Risk answers": ADD_B["Risk answers"].replaceAll("add b", "add c") });
+  assert.equal((await run()).details.outcome, "own_work");
 });
 
-test("orch_open does not press for golden commands", (t) => {
+test("a refusal that the repository caused is tried again with the same plan", async (t) => {
   if (missing) return t.skip(`UNVERIFIED: ${missing}`);
-  assert.deepEqual([...openTool.parameters.properties.refactor.required].sort(), ["measure", "metric"]);
+  const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed("add b") }];
+  const { id, path } = (await openTool.execute("id", { type: "task" }, ...ctx)).details;
+  fillPlan(path, ADD_B);
+  const run = () => tool.execute("id", { id, self: true }, ...ctx);
+  git("checkout", "-q", "--detach");
+  await assert.rejects(run(), /on no branch/);
+  git("checkout", "-q", "main");
+  assert.equal((await run()).details.outcome, "own_work");
+});
+
+test("a correction carries on from the plan of the package it replaces", async (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed("add b") }];
+  const first = (await openTool.execute("id", { type: "task" }, ...ctx)).details;
+  fillPlan(first.path, ADD_B);
+  await tool.execute("id", { id: first.id, self: true }, ...ctx);
+  const second = (await openTool.execute("id", { type: "correction", replaces: first.id }, ...ctx)).details;
+  fillPlan(second.path, { Files: "- src/b.py\n- src/d.py" });
+  const got = await tool.execute("id", { id: second.id, self: true }, ...ctx);
+  assert.match(got.content[0].text, new RegExp(`It replaces ${first.id}`));
+  assert.match(readFileSync(join(repo, ".planning", "ledger", `${second.id}.md`), "utf8"), /changed: owned_paths/);
 });
 
 test("a dispatch refused because the name is taken opens no tab", async (t) => {

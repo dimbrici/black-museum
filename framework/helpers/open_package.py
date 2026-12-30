@@ -35,7 +35,9 @@ the new code could not be compared. A check that merely fails today is told in `
 
 Prints {"id", "branch", "base", "commit", "report", "route", "reason", "checks", "checks_from",
 "replaces", "changed", "notes"} (exit 0). Any problem: "open_package: <problem>" lines on stderr,
-exit 2, and nothing is written.
+exit 2, and nothing is written. A request read from a plan has `from_plan`, the lines
+there that make no sense. Then the problems name the plan's headings, and exit 3 says that only
+another text in the plan can help.
 """
 
 import glob
@@ -63,7 +65,11 @@ USAGE = "usage: open_package.py <repo> <request json>"
 # In the order they are written.
 JUDGMENTS = ("objective", "risk_answers", "route", "owned_paths", "protected_paths", "tests_may_change", "contract",
              "checks", "specs", "specs_none", "refactor", "plan", "skills")
-CALL_FIELDS = ("id", "replaces", "report_dir")
+CALL_FIELDS = ("id", "replaces", "report_dir", "from_plan")
+# Where the plan holds a field, for the refusal of a missing one.
+PLAN_HEADINGS = {
+    "objective": "Goal", "owned_paths": "Files", "contract": "What must be true", "checks": "Checks",
+}
 NUMBERED = re.compile(r"^T(\d+)")
 CANNOT_RUN = (126, 127)
 # git's own exit codes when it is run where there is no repository.
@@ -83,6 +89,10 @@ class Refuse(Exception):
     def __init__(self, *problems):
         self.problems = problems
         super().__init__("; ".join(problems))
+
+
+class PlanRefused(Refuse):
+    """What the plan says cannot make a package, wherever and whenever it is tried."""
 
 
 def ledger_dir(repo):
@@ -142,7 +152,7 @@ def checks_for(repo, owned, named, inherited):
             return named or [], None  # package_file.check says what is wrong with it
     known = [c.run for c in listed]
     checks = [c.run for c in listed if c.paths is None or change_checks.may_touch(c.paths, owned or [])]
-    checks += named or [c for c in inherited or [] if c not in known]
+    checks += [c for c in inherited or [] if c not in known] if named is None else named
     if checks or listed:
         return list(dict.fromkeys(checks)), None
     source = last_merged(repo)
@@ -360,6 +370,16 @@ def request_problems(pkg, path, questions, old):
     return found
 
 
+def in_plan(problem):
+    """The problem in the plan's words: its headings instead of the package's fields."""
+    if problem.startswith("name the spec sections in specs"):
+        return "## Specs is empty: name the sections this work implements, or write `none: <why no section covers it>`"
+    for field, heading in PLAN_HEADINGS.items():
+        if problem.startswith(f"missing required field: {field}"):
+            return f"## {heading} is empty{problem.removeprefix(f'missing required field: {field}')}"
+    return problem
+
+
 def raise_by_paths(repo, pkg, listed, commit):
     route, why = change_checks.raised(change_checks.before_work(listed, pkg["owned_paths"]))
     if route:
@@ -379,6 +399,9 @@ def open_package(repo, request):
     pkg, checks_from, changed, old = compose(repo, request, questions)
     path = os.path.join(ledger_dir(repo), pkg["id"] + package_file.SUFFIX)
     problems = request_problems(pkg, path, questions, old)
+    from_plan = request.get("from_plan")
+    if from_plan is not None and (from_plan or problems):
+        raise PlanRefused(*from_plan, *map(in_plan, problems))
     if problems:
         raise Refuse(*problems)
     problem = package_file.base_problem(repo, pkg["base"])
@@ -420,7 +443,7 @@ def main(argv):
     except (package_file.PackageError, Refuse) as exc:
         for p in exc.problems:
             sys.stderr.write(f"open_package: {p}\n")
-        return 2
+        return 3 if isinstance(exc, PlanRefused) else 2
     except (ValueError, own_work.Refuse, own_work.CannotRun, choose_route.RouteError) as exc:
         sys.stderr.write(f"open_package: {exc}\n")
         return 2

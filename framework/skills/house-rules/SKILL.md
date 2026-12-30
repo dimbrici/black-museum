@@ -23,9 +23,9 @@ These rules are shared by every role. Roles are named by id (`orchestrator`, `pl
 
 ## Risk
 
-Yes/no questions about the change the task asks for set the risk tier. Nobody picks a tier by feel. `orch_open` takes the answers as `risk_answers`, by name:
+Yes/no questions about the change the task asks for set the risk tier. Nobody picks a tier by feel. The plan has them under Risk answers, by name:
 
-- **The repository's risk questions** are a list the human keeps; `orch_open` says where it is. Read it before you open a package. The highest yes sets the tier.
+- **The repository's risk questions** are a list the human keeps; the plan shows each question above its answer. The highest yes sets the tier.
 - **Two questions about simple work** are the same everywhere: `exact_result` (does the task state the exact result it wants, such as an example input with its output, or an exact rule for every case it mentions?) and `one_place` (does the task change what the program does in only one function or one command?).
 
 Without a yes to a risk question, the tier is LOW when both simple answers are a yes, and MEDIUM otherwise: a task that no question foresaw gets a reviewer.

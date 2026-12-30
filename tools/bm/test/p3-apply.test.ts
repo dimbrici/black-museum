@@ -56,6 +56,7 @@ const EXPECTED_INSTALL = [
   `${ORCH}/roles/review_cases.py`,
   `${ORCH}/roles/spec_rules.py`,
   `${ORCH}/roles/package_file.py`,
+  `${ORCH}/roles/plan_file.py`,
   `${ORCH}/roles/prepare_worktree.py`,
   `${ORCH}/roles/resolve_skills.py`,
   `${ORCH}/roles/review_snapshot.py`,

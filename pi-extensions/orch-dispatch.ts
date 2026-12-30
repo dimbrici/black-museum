@@ -45,7 +45,8 @@ import { readResult, resultPathFor } from "./lib/orch-report.mjs";
 import { inboxDir, orchHome, relayDir, runsDir } from "./lib/orch-home.mjs";
 import { isOrchestratorName, sessionIdentity, whenOrchestrator } from "./lib/run-identity.mjs";
 import { ORCHESTRATOR } from "./lib/caller.ts";
-import { continuePackage, openWork, prepareReview, type Helper, type Hands } from "./lib/package-commands.ts";
+import { continuePackage, prepareReview, type Helper, type Hands } from "./lib/package-commands.ts";
+import { openFromPlan, planWaits, startPlan } from "./lib/plan.ts";
 import { saveRequest, wordsOf } from "./lib/request.ts";
 import { agentLookup, isWaitingForCommand, markTold, relayAlive, relayIndex, sh, type HerdrAgent } from "./lib/live-workers.ts";
 import type { Dispatch, Sighting } from "./lib/lanes.ts";
@@ -1187,75 +1188,27 @@ function registerTools(pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "orch_open",
-    label: "Open package",
+    label: "Open plan",
     description:
-      "Open a package of work. You give what needs judgment; code fills in the id, base, branch, report path, dates and commits, " +
-      "and adds the repository's own commands that concern owned_paths. It tries the commands on the base branch first, so a command " +
-      "that can never work is refused before any work starts. It writes the package file and the first ledger section, and says which route the package gets. " +
-      "To correct an open package, set replaces to its id and give only the fields that change: the work done so far goes along and the old package is closed.",
-    promptSnippet: "Open a package from its goal, risk answers, files and claims; code fills in the rest",
+      "Start a piece of work: writes its plan, .planning/ledger/<id>.plan.md, as a form with a heading for everything that needs your judgment, and returns it. " +
+      "Fill in the file with your edit or write tool, then call orch_run with the id: it checks the plan, names everything that is missing, " +
+      "fills in the facts code can know, and starts the work. To correct an open package, use type correction: the form holds its plan already, " +
+      "so change only what was wrong; the work done so far goes along and the old package is closed.",
+    promptSnippet: "Start a piece of work: writes its plan as a form for you to fill in",
     promptGuidelines: [
-      "Open every piece of work with orch_open, also work you will do yourself, then call orch_run with the id it returns.",
-      "A contract row says one thing that will be true when the work is done, and what will show it.",
-      "Give orch_open regression_test only for a bug fix: a command that fails on the code as it is now and passes once it is fixed. Inline python or node code that passes on base is refused; other passing commands are noted.",
+      "Open every piece of work with orch_open, also work you will do yourself. Fill in the plan file it names, then call orch_run with its id.",
+      "Under What must be true, an entry says one thing that will be true when the work is done, and what will show it.",
+      "Add `fails today` to an entry of a plan only for a bug fix: a command that fails on the code as it is now and passes once it is fixed. Inline python or node code that passes on base is refused; other passing commands are noted.",
     ],
     parameters: Type.Object({
-      objective: Type.Optional(Type.String({ description: "What the work is for, in one sentence" })),
-      risk_answers: Type.Optional(
-        Type.Record(
-          Type.String(),
-          Type.Object({
-            answer: StringEnum(["yes", "no"]),
-            quote: Type.Optional(Type.String({ description: "For a yes: one short piece of the task, copied word for word, that makes it a yes" })),
-          }),
-          {
-            description:
-              "One answer, by name, to each of this repository's risk questions (`questions` in .planning/orch/roles/checks.yaml: read them first) and to these two. " +
-              "exact_result: Does the task state the exact result it wants, such as an example input with its output, or an exact rule for every case it mentions? " +
-              "one_place: Does the task change what the program does in only one function or one command? " +
-              "Code sets the risk from the answers. Answer about the work the task describes, not about programs in general",
-          },
-        ),
-      ),
-      owned_paths: Type.Optional(Type.Array(Type.String(), { description: "Files or folders this work may change, tests included" })),
-      contract: Type.Optional(
-        Type.Array(
-          Type.Object({
-            id: Type.Optional(Type.String({ description: "Leave out: C1, C2, ... are filled in" })),
-            claim: Type.String({ description: "What will be true when the work is done" }),
-            evidence: Type.String({ description: "What will show it: a test, a command or an output" }),
-            regression_test: Type.Optional(Type.String({ description: "Bug fix only: a command that fails before the fix and passes after it; inline python or node code that passes on base is refused" })),
-          }),
-        ),
-      ),
-      specs: Type.Optional(Type.Array(Type.String(), { description: "Spec sections this work implements, as <file>#<heading>. Give either this or specs_none" })),
-      specs_none: Type.Optional(Type.String({ description: "Needed when you give no specs: why no spec section covers this work" })),
-      checks: Type.Optional(Type.Array(Type.String(), { description: "Commands that must pass on the result, besides the `commands` in .planning/orch/roles/checks.yaml that concern owned_paths. Needed when that file lists none and no package was merged yet" })),
-      refactor: Type.Optional(
-        Type.Object(
-          {
-            metric: Type.String({ description: "What gets better, such as lines" }),
-            measure: Type.String({ description: "Command that prints that number" }),
-            direction: Type.Optional(StringEnum(["lower", "higher"], { description: "Which way is better; lower when left out" })),
-            golden: Type.Optional(Type.Array(Type.String(), { description: "Commands whose output must be the same before and after. Not test commands, whose output changes with every added test: those go in checks" })),
-          },
-          { description: "Only when behaviour must stay the same" },
-        ),
-      ),
-      replaces: Type.Optional(Type.String({ description: "Id of the open package this one corrects; its other fields are copied" })),
-      id: Type.Optional(Type.String({ description: "Only when the task already has an id; otherwise the next free one is used" })),
-      route: Type.Optional(StringEnum(["low-risk", "medium-risk", "high-risk"], { description: "Only to ask for a stricter route than the answers give" })),
-      plan: Type.Optional(Type.String({ description: "Path of the plan this package is one part of" })),
-      protected_paths: Type.Optional(Type.Array(Type.String(), { description: "Files inside owned_paths that must not change" })),
-      tests_may_change: Type.Optional(Type.Array(Type.String(), { description: "Existing test files that may lose or change assertions" })),
-      skills: Type.Optional(Type.Array(Type.String(), { description: "Extra skills for the worker" })),
+      type: StringEnum(["task", "refactor", "correction"], { description: "refactor: behaviour must stay the same. correction: of an open package. Everything else is a task" }),
+      replaces: Type.Optional(Type.String({ description: "For a correction only: the id of the open package it corrects" })),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx: ExtensionContext) {
       const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
-      const words = wordsOf(ctx.sessionManager.getBranch());
-      const { id, text } = await openWork(ctx.cwd, words, params, hands(pi, ctx));
-      return { content: [{ type: "text", text }], details: { id } };
+      const { id, path, text } = await startPlan(params, hands(pi, ctx));
+      return { content: [{ type: "text", text: `NEXT: fill in ${path}, then call orch_run for ${id}. It holds:\n\n${text}` }], details: { id, path } };
     },
   });
 
@@ -1291,21 +1244,21 @@ function registerTools(pi: ExtensionAPI) {
     name: "orch_run",
     label: "Run package",
     description:
-      "Take a package to its next stop. One call reads the package's record and does every step that is open: start the read-back, executor, " +
+      "Take a package to its next stop. The first call opens it from the plan orch_open wrote and you filled in. Each call reads the package's record and does every step that is open: start the read-back, executor, " +
       "reviewer or fix cycle; run the handoff check; record the reviewer's verdict; write the ledger sections; merge into the base once the human approved it. " +
       "It works out the names, paths, cycle number and findings itself. It returns when a worker is busy or a decision is needed, and says what to do next. " +
       "With self: true you do low-risk work yourself instead of a worker, and shown hands it in; the checks are the same. " +
       "It never pushes, and it never merges without the human's approval. Safe to call again: finished steps are not repeated.",
     promptSnippet: "Start or continue a package: workers, checks, fix cycles, ledger and merge in one call",
     promptGuidelines: [
-      "Call orch_run with the package id once the package is open, and again each time one of its workers reports. Do not run those checks, write those ledger sections, commit or merge by hand.",
-      "To do low-risk work yourself, call orch_run with self: true. It names the folder to edit in. When the work is done, call it again with shown: for each contract id and spec reference, how it was shown.",
+      "Call orch_run with the package id once its plan is filled in, and again each time one of its workers reports. Do not run those checks, write those ledger sections, commit or merge by hand.",
+      "To do low-risk work yourself, call orch_run with self: true, on the first call too. It names the folder to edit in. When the work is done, call it again with shown: for each contract id and spec reference, how it was shown.",
       "Calling orch_run accepts what the worker reported if the checks pass, so read the report, read-back or review first.",
       "Pass orch_run mergeApproval only with the human's own words that approve this merge, from the task or a later message. If they have not approved it, leave it out: the package is accepted and waits. When orch_run says the code changed after their approval, tell them what changed and wait for new words.",
       "Pass orch_run message to answer a worker's question or to tell a stopped worker how to go on. On a merge CONFLICT, tell the executor to resolve it; never resolve it by discarding a side.",
     ],
     parameters: Type.Object({
-      id: Type.String({ description: "Package id, as in .planning/ledger/<id>.package.yaml" }),
+      id: Type.String({ description: "Package id, as orch_open gave it, or as in .planning/ledger/<id>.package.yaml" }),
       mergeApproval: Type.Optional(Type.String({ description: "The human's own words that approve this merge; recorded in the ledger" })),
       message: Type.Optional(Type.String({ description: "For the package's worker that asked something or stopped: the answer or instruction" })),
       self: Type.Optional(Type.Boolean({ description: "true: you do this low-risk work yourself. false: hand work you started yourself to a worker" })),
@@ -1319,12 +1272,19 @@ function registerTools(pi: ExtensionAPI) {
       if (signal?.aborted) throw new Error("cancelled before it started");
       const refusal = orchestratorOnly(pi);
       if (refusal) throw new Error(refusal);
-      // A package file the Planner wrote did not come through orch_open.
+      const words = wordsOf(ctx.sessionManager.getBranch());
+      const opened = planWaits(ctx.cwd, params.id) ? await openFromPlan(ctx.cwd, params.id, words, hands(pi, ctx)) : "";
+      // A package file the Planner wrote did not come from a plan of orch_open.
       if (existsSync(join(ctx.cwd, ".planning", "ledger", `${params.id}.package.yaml`))) {
-        saveRequest(ctx.cwd, params.id, wordsOf(ctx.sessionManager.getBranch()));
+        saveRequest(ctx.cwd, params.id, words);
       }
-      const { outcome, text } = await continuePackage({ cwd: ctx.cwd, ...params }, hands(pi, ctx));
-      return { content: [{ type: "text", text: `${outcome}: ${text}` }], details: { outcome } };
+      const say = (text: string) => (opened ? `${opened}\n${text}` : text);
+      try {
+        const { outcome, text } = await continuePackage({ cwd: ctx.cwd, ...params }, hands(pi, ctx));
+        return { content: [{ type: "text", text: say(`${outcome}: ${text}`) }], details: { outcome } };
+      } catch (error) {
+        throw opened ? new Error(say((error as Error).message)) : error;
+      }
     },
   });
 }

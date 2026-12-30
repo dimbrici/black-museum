@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { briefPlan } from '../../pi-extensions/lib/built-brief.mjs';
-import { briefOf, CLIENT } from '../../pi-extensions/lib/caller.ts';
+import { briefOf, CLIENT, clientOpened } from '../../pi-extensions/lib/caller.ts';
 import { readDispatches, type Assignment, type Dispatch } from '../../pi-extensions/lib/lanes.ts';
 import { repoRoot } from '../../pi-extensions/lib/orch-home.mjs';
 import { checkReport, freshResult, isVerdict, resultPathFor, writeResult } from '../../pi-extensions/lib/orch-report.mjs';
@@ -92,7 +92,8 @@ function readJson(file: string): Record<string, unknown> {
 }
 
 async function open(cwd: string, work: Record<string, unknown>, request: string): Promise<string> {
-  return (await openWork(cwd, [request], work, hands(cwd))).text;
+  const { id, route, text } = await openWork(cwd, [request], work, hands(cwd));
+  return `${text}\n${clientOpened(id, route)}`;
 }
 
 async function next(cwd: string, id: string, mergeApproval?: string, shown?: Record<string, string>): Promise<string> {

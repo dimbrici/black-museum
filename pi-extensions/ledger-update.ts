@@ -23,7 +23,7 @@ function registerTool(pi: ExtensionAPI) {
       "Write to the task/decision ledger in .planning/ledger/. Two operations only: " +
       "'create' makes a new file from body and is refused if the file exists; " +
       "'append' adds a '## heading' section and body to the end of an existing file and is refused if it does not exist. " +
-      "Existing content is never modified. File is a plain .md name, not a path. Each section gets the date and time by itself. Package files are not written here: orch_open writes them. " +
+      "Existing content is never modified. File is a plain .md name, not a path. Each section gets the date and time by itself. Package files are not written here: orch_run writes them from the plan orch_open gives. " +
       "To correct an earlier section, append a new one with supersedes set to the earlier heading (without the ##); the earlier section stays. " +
       "A fix loop is capped at three live 'Fix cycle' sections; then append 'Loop stopped' with a 'reason:' line and escalate. " +
       "Bodies and headings that contain context-guard markers are refused.",

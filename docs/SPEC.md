@@ -120,11 +120,11 @@ Test: `framework/helpers/tests/test_spec_properties.py`
 
 ## R14: The Orchestrator edits only its own package
 
-The guard refuses every `edit` and `write` of the Orchestrator outside the folder of a low-risk package it does itself.
+The guard refuses every `edit` and `write` of the Orchestrator outside the folder of a low-risk package it does itself and the plan of a package that is not open yet.
 
 Known gap: a shell command can write a file. The guard stops mistakes, not intent.
 
-Kept in: `pi-extensions/lib/guard.mjs`, `pi-extensions/guard.ts`
+Kept in: `pi-extensions/lib/guard.mjs`, `pi-extensions/guard.ts`, `pi-extensions/lib/plan.ts`
 
 Test: `pi-extensions/test/guard.test.mjs`
 

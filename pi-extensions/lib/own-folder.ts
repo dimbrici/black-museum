@@ -10,7 +10,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { ownFolders } from "./lanes.ts";
 
 /** The file a write to `path` would really change. Throws on a link that leads nowhere. */
-function landing(path: string): string {
+export function landing(path: string): string {
   if (lstatSync(path, { throwIfNoEntry: false })) return realpathSync(path);
   const parent = dirname(path);
   return parent === path ? path : join(landing(parent), basename(path));

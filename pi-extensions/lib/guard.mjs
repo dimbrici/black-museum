@@ -4,14 +4,18 @@
 //   1. an executor (role `implementation`) does not move history or the working tree;
 //   2. no worker reads secret files;
 //   3. no role edits the list of checks (.planning/orch/roles/checks.yaml) or its scripts (.planning/checks/);
-//   4. the Orchestrator edits only in the folder of a package it does itself, and never changes Git;
-//   5. nobody starts pi from a shell: pi takes an unknown word as a prompt, so `pi providers` is a paid session.
+//   4. the Orchestrator edits only the plan of a package that is not open yet and the folder of a package
+//      it does itself, and never changes Git;
+//   5. the Orchestrator does not run bm's own scripts, which its tools call with the right order and checks;
+//   6. nobody starts pi from a shell: pi takes an unknown word as a prompt, so `pi providers` is a paid session.
 // Shell text is split into commands by a small quote-aware scanner, not one regex.
 
 import { posix } from "node:path";
 
 // Case-insensitive, because macOS opens the same file under either spelling.
 const CHECK_LIST_RE = /(^|\/)\.planning\/(orch\/roles\/checks\.yaml$|checks(\/|$))/i;
+
+const OWN_SCRIPT_RE = /(^|\/)\.planning\/orch\/roles\/[^/]+\.py$/i;
 
 export const GIT_REFUSED = Object.freeze(["push", "pull", "merge", "rebase", "reset", "checkout", "switch", "stash"]);
 
@@ -235,6 +239,16 @@ export function piSessions(command) {
   return found;
 }
 
+/** bm's own scripts that a bash command string runs. Reading one is fine. */
+export function ownScripts(command) {
+  const found = [];
+  walk(command, (words) => {
+    const runs = /^(python[\d.]*|bash|sh|zsh|uv)$/.test(base(words[0])) ? words.slice(1) : words.slice(0, 1);
+    found.push(...runs.filter((word) => OWN_SCRIPT_RE.test(posix.normalize(word))));
+  });
+  return found;
+}
+
 /** True for files that hold credentials. */
 export function isSecretPath(path) {
   if (typeof path !== "string") return false;
@@ -265,18 +279,18 @@ function refuseOrchestrator(what, why) {
 }
 
 const DO_INSTEAD =
-  "Do this instead: open a package with orch_open, then call orch_run with its id. For low-risk work you do " +
+  "Do this instead: open a plan with orch_open, fill in the file it names, then call orch_run with its id. For low-risk work you do " +
   "yourself, pass self: true and edit in the folder it names; otherwise a worker does it. Do not search the machine for another way.";
 
 /**
- * The Orchestrator's rule. It edits only in the folder of a package it does itself, and never
- * changes Git itself: orch_run commits and merges, and only the human pushes.
+ * The Orchestrator's rule. It edits only a plan that waits to be opened and the folder of a package it
+ * does itself, and never changes Git itself: orch_run commits and merges, and only the human pushes.
  */
-function decideOrchestrator({ toolName, args, ownFolder }) {
+function decideOrchestrator({ toolName, args, mayEdit }) {
   if (toolName === "edit" || toolName === "write") {
-    if (ownFolder) return null;
+    if (mayEdit) return null;
     const path = String(args.path ?? args.file_path ?? "");
-    return refuseOrchestrator(`\`${toolName}\` on \`${path}\``, `the orchestrator edits only in the folder of a package it does itself. ${DO_INSTEAD}`);
+    return refuseOrchestrator(`\`${toolName}\` on \`${path}\``, `the orchestrator edits only the plan of a package that is not open yet, and the folder of a package it does itself. ${DO_INSTEAD}`);
   }
   if (toolName === "bash" && typeof args.command === "string") {
     const verbs = gitMutations(args.command, ORCHESTRATOR_GIT_REFUSED, true);
@@ -284,15 +298,20 @@ function decideOrchestrator({ toolName, args, ownFolder }) {
       return refuseOrchestrator("`git push`", "only the human pushes. Tell the human which branch needs pushing; do not retry.");
     }
     if (verbs.length) return refuseOrchestrator(`\`git ${verbs[0]}\``, `orch_run commits and merges. ${DO_INSTEAD}`);
+    const [script] = ownScripts(args.command);
+    if (script) {
+      return refuseOrchestrator(`\`${script}\``, "this script is a part of orch_open and orch_run, and running it by hand skips their checks. " +
+        "Call the tool; when it refuses, correct what it names, or tell the human.");
+    }
   }
   return null;
 }
 
 /**
- * Allow (null) or refuse ({ block, reason }) one tool call. `ownFolder` says whether an edit or
- * write lands in the folder of a package the Orchestrator does itself.
+ * Allow (null) or refuse ({ block, reason }) one tool call. `mayEdit` says whether an edit or
+ * write lands where the Orchestrator may edit: a waiting plan, or the folder of a package it does itself.
  */
-export function decide({ role, toolName, input, ownFolder = false } = {}) {
+export function decide({ role, toolName, input, mayEdit = false } = {}) {
   if (!role) return null;
   const args = input ?? {};
   if (toolName === "read" || toolName === "grep" || toolName === "edit") {
@@ -320,7 +339,7 @@ export function decide({ role, toolName, input, ownFolder = false } = {}) {
       }
     }
   }
-  if (role === "orchestrator") return decideOrchestrator({ toolName, args, ownFolder });
+  if (role === "orchestrator") return decideOrchestrator({ toolName, args, mayEdit });
   return null;
 }
 
