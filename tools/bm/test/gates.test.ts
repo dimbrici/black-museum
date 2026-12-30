@@ -110,7 +110,7 @@ beforeEach(() => {
   put('task.md', TASK);
   // The judge asks a model through Pi. No test may reach a real one.
   fs.mkdirSync(path.join(root, 'bin'));
-  fs.writeFileSync(path.join(root, 'bin', 'pi'), `#!/bin/sh\ncat > ${path.join(root, 'asked.md')}\necho '{"verdicts": [{"finding": 1, "verdict": "real", "why": "the task asked for three"}]}'\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(root, 'bin', 'pi'), `#!/bin/sh\ncat > ${path.join(root, 'asked.md')}\necho '{"verdicts": [{"finding": 1, "verdict": "real", "why": "the task asked for three", "plan": "yes", "plan_why": "the plan did not say"}]}'\n`, { mode: 0o755 });
   git('add', '-A');
   git('commit', '-qm', 'init');
   const orch = path.join(repo, '.planning/orch');
@@ -184,7 +184,7 @@ describe('a client agent without an orchestrator', { skip }, () => {
     assert.ok(!fs.existsSync(path.join(repo, '.planning/lessons')), 'nothing before the merge');
     next();
     const merged = next('--approved', 'yes, merge it');
-    assert.match(merged, /integrated: T1 is merged[^]*lessons: 1 new bug saved; the judge called 1 real and rejected 0\./);
+    assert.match(merged, /integrated: T1 is merged[^]*lessons: 1 new bug saved; the judge passed 1 on to become a lesson and kept 0 aside\./);
     const [bug] = fs.readdirSync(path.join(repo, '.planning/lessons/bugs'));
     assert.match(fs.readFileSync(path.join(repo, '.planning/lessons/verdicts', bug), 'utf8'), /^verdict: real$/m);
     assert.match(fs.readFileSync(path.join(root, 'asked.md'), 'utf8'), /Make `add` handle three numbers[^]*return a \+ b\n[^]*Finding 1/);

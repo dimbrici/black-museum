@@ -4,7 +4,8 @@
  * A failed review leaves each failing case in `.planning/ledger/<ID>.checks.json`, and the
  * package merges only once a later review ran those cases again and they passed. So after a
  * merge they are bugs that were proven and fixed. Each is saved with no lesson, and the judge
- * model (`judge` in models.yaml) says whether it is a real problem.
+ * model (`judge` in models.yaml) says whether it is a real problem and whether a better plan could
+ * have prevented it. Only a bug that is both goes on to become a lesson.
  *
  * Nothing here may stop or undo a merge: every failure ends as a note. The record is read
  * again each time, so whatever could not be saved or judged is done on the next run.
@@ -59,7 +60,10 @@ const CODE_LIMIT = 200_000;
 const IN_PLAN: Record<string, string> = { missing: "no", right: "yes", wrong: "wrong" };
 const ROLES = ".planning/orch/roles";
 
-/** The text that was tested on known findings before it was put here. */
+/**
+ * The three verdicts and their words were tested on known findings. The question about the plan
+ * was added afterwards and was not part of that test.
+ */
 const BRIEF = `You check the findings of a code review. You get what the person asked for, the code that was
 reviewed, and the findings. Each finding is a sentence that the reviewer says the code breaks, a test
 that fails on this code, and the test's output.
@@ -75,8 +79,14 @@ For each finding give exactly one verdict:
 
 Judge each finding on its own. All of them may be real, and none of them may be.
 
+You also get the plan the code was written from. For each finding, say too whether a better plan
+could have prevented it:
+- yes: the plan should have said what happens in this case and did not, or said it wrongly.
+- no: the plan said it and the code did not follow, or it is a slip that no plan would list, such
+  as a forgotten setting, or that a test or a linter catches.
+
 Answer with JSON only, no other text:
-{"verdicts": [{"finding": 1, "verdict": "real" | "far-fetched" | "wrong", "why": "one line"}]}`;
+{"verdicts": [{"finding": 1, "verdict": "real" | "far-fetched" | "wrong", "why": "one line", "plan": "yes" | "no", "plan_why": "one line"}]}`;
 
 const run = (file: string, args: string[], options: { cwd?: string; input?: string; env?: NodeJS.ProcessEnv; timeout?: number } = {}) =>
   new Promise<{ code: number; stdout: string; stderr: string }>((done) => {
@@ -345,6 +355,9 @@ async function promptFor(repo: string, { id, base, findings }: Package): Promise
   const rules = findings.some(({ claim }) => /^R\d+$/.test(claim)) && existsSync(spec) ? [`# Rules of this repository, which every change must keep like the request\n\n${readFileSync(spec, "utf8")}`] : [];
   const tests = [];
   for (const { test } of findings) tests.push(await forJudge(test));
+  const planFile = join(repo, ".planning", "ledger", `${id}.package.yaml`);
+  if (!existsSync(planFile)) throw new Error(`the plan of ${id} is not on record`);
+  const plan = `# The plan the code was written from\n\n\`\`\`yaml\n${readFileSync(planFile, "utf8").trimEnd()}\n\`\`\``;
   const listed = findings.map(({ quote, claim, at, failedAt, printed }, n) =>
     [
       `## Finding ${n + 1}`,
@@ -354,11 +367,11 @@ async function promptFor(repo: string, { id, base, findings }: Package): Promise
       `Output:\n\`\`\`\n${printed}\n\`\`\``,
     ].join("\n\n"),
   );
-  return [BRIEF, `# What the person asked for\n\n${request.join("\n\n")}`, ...rules, ...code, "# The findings", ...listed, `Give one verdict for each of the ${findings.length} findings.\n`].join("\n\n");
+  return [BRIEF, `# What the person asked for\n\n${request.join("\n\n")}`, plan, ...rules, ...code, "# The findings", ...listed, `Give one verdict for each of the ${findings.length} findings.\n`].join("\n\n");
 }
 
 /** One verdict per finding in order, or an error: half an answer records nothing. */
-function parse(answer: string, count: number): { verdict: string; why: string }[] {
+function parse(answer: string, count: number): { verdict: string; why: string; plan?: string; planWhy?: string }[] {
   let given: unknown;
   try {
     given = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1)).verdicts;
@@ -368,7 +381,9 @@ function parse(answer: string, count: number): { verdict: string; why: string }[
   return Array.from({ length: count }, (_, n) => {
     const one = Array.isArray(given) ? given.find((entry) => Number(entry?.finding) === n + 1) : undefined;
     if (!one || !VERDICTS.includes(one.verdict)) throw new Error(`the answer gives no verdict for finding ${n + 1}`);
-    return { verdict: one.verdict, why: String(one.why ?? "") };
+    const plan = one.plan === "yes" || one.plan === "no" ? one.plan : undefined;
+    if (one.verdict === "real" && !plan) throw new Error(`the answer does not say whether a better plan could have prevented finding ${n + 1}`);
+    return { verdict: one.verdict, why: String(one.why ?? ""), plan, planWhy: String(one.plan_why ?? "") };
   });
 }
 
@@ -386,8 +401,8 @@ export async function collect(repo: string, { ask = askPi, date = new Date().toI
     const notes: string[] = packages.filter((pkg) => pkg.problem).map((pkg) => `lessons: the record of ${pkg.id} cannot be read: ${pkg.problem}`);
     if (open.length === 0) return notes;
     const route = await judgeRoute(repo);
-    let real = 0;
-    let rejected = 0;
+    let passed = 0;
+    let aside = 0;
     if (!route) {
       const waiting = new Set(open.flatMap((pkg) => pkg.findings.map(({ bug }) => bug))).size;
       notes.push(`lessons: ${count(waiting, "bug")} saved and not judged, because ${ROLES}/models.yaml assigns no judge. Add a \`judge\` role with provider, model and thinking.`);
@@ -406,11 +421,11 @@ export async function collect(repo: string, { ask = askPi, date = new Date().toI
         const verdicts = parse(answer, pkg.findings.length);
         for (const bug of new Set(pkg.findings.map((finding) => finding.bug))) {
           const own = verdicts.filter((_, n) => pkg.findings[n].bug === bug);
-          // Real on any of its sentences is real.
-          const verdict = own.find((one) => one.verdict === "real") ?? own[0];
+          // One sentence that is real, and that a plan could have prevented, is enough.
+          const verdict = own.find((one) => one.verdict === "real" && one.plan === "yes") ?? own.find((one) => one.verdict === "real") ?? own[0];
           recordVerdict(repo, bug, { ...verdict, model: `${route.provider}/${route.model}` }, date);
-          if (verdict.verdict === "real") real += 1;
-          else rejected += 1;
+          if (verdict.verdict === "real" && verdict.plan === "yes") passed += 1;
+          else aside += 1;
         }
       } catch (error) {
         notes.push(`lessons: the bugs of ${pkg.id} are saved but not judged, and are tried again with the next package: ${(error as Error).message}`);
@@ -418,7 +433,7 @@ export async function collect(repo: string, { ask = askPi, date = new Date().toI
         if (reached) break;
       }
     }
-    if (real + rejected > 0) notes.unshift(`lessons: ${count(saved, "new bug")} saved; the judge called ${real} real and rejected ${rejected}.`);
+    if (passed + aside > 0) notes.unshift(`lessons: ${count(saved, "new bug")} saved; the judge passed ${passed} on to become a lesson and kept ${aside} aside.`);
     return notes;
   } catch (error) {
     return [`lessons: the proven bugs could not be saved: ${(error as Error).message}`];

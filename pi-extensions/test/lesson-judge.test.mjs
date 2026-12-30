@@ -20,11 +20,11 @@ describe("after a merge", { skip }, () => {
     const id = bug.slice(0, -3);
     assert.match(read(`bugs/${bug}`), /should have: add takes three numbers \(sum\)\ndid: its test failed: 1 failed\nfix: merged in [0-9a-f]{7} \(T1\)\nin the plan: unknown\nplanner had the lesson: none\n/);
     assert.ok(read(`bugs/${bug}`).includes("assert add(1, 2, 3) == 6  # sum"), "the test itself is kept");
-    assert.match(read(`verdicts/${bug}`), /^<!-- markdownlint-disable -->\n[^]*\nverdict: real\nwhy: because of this\nmodel: fake\/judge-1\ndate: 2026-12-30\n/);
+    assert.match(read(`verdicts/${bug}`), /^<!-- markdownlint-disable -->\n[^]*\nverdict: real\nwhy: because of this\nmodel: fake\/judge-1\nplan: yes\nplan why: the plan says nothing of it\ndate: 2026-12-30\n/);
     assert.match(read("index.md"), new RegExp(`## Waiting for a lesson\\n\\n${id} \\(judged real\\)\\n`));
     assert.deepEqual(files("rules"), []);
     assert.deepEqual(checkLessons(repo), []);
-    assert.equal(notes.join("\n"), "lessons: 1 new bug saved; the judge called 1 real and rejected 0.");
+    assert.equal(notes.join("\n"), "lessons: 1 new bug saved; the judge passed 1 on to become a lesson and kept 0 aside.");
     assert.deepEqual(prompts[0].route, { provider: "fake", model: "judge-1", thinking: "high" });
   });
 
@@ -95,6 +95,39 @@ describe("after a merge", { skip }, () => {
     await run(ask);
     assert.equal(prompts.length, 1);
     assert.equal(files("verdicts").length, 1);
+  });
+
+  test("a real bug that no plan would have prevented is kept aside with the reason, not passed on", async () => {
+    merged("T1", ["sum"]);
+    const { ask, prompts } = judge(() => "real", () => "no");
+    const notes = await run(ask);
+    const id = files("bugs")[0].slice(0, -3);
+    assert.ok(prompts[0].prompt.includes("add three numbers (plan of T1)"), "the judge reads the plan");
+    assert.match(read("index.md"), new RegExp(`## Real, but a better plan would not have prevented it\\n\\n${id} \\| the plan says nothing of it\\n`));
+    assert.doesNotMatch(read("index.md"), /Waiting|Rejected/);
+    assert.deepEqual(notInLessons(repo), { waiting: 0, rejected: 1 });
+    assert.match(notes.join("\n"), /passed 0 on to become a lesson and kept 1 aside/);
+    const file = `.planning/lessons/verdicts/${files("verdicts")[0]}`;
+    put(file, fs.readFileSync(path.join(repo, file), "utf8").replace("plan: no", "plan: yes"));
+    assert.deepEqual(notInLessons(repo), { waiting: 1, rejected: 0 });
+    put(file, fs.readFileSync(path.join(repo, file), "utf8").replace("plan: yes", "plan: perhaps"));
+    assert.match(checkLessons(repo).join("\n"), /plan must be yes or no/);
+  });
+
+  test("one bug on two sentences passes when either is real and a plan could have prevented it", async () => {
+    merged("T1", ["sum"]);
+    const record = JSON.parse(fs.readFileSync(path.join(repo, ".planning/ledger/T1.checks.json"), "utf8"));
+    record.review.failed.push({ ...record.review.failed[0], quote: "a second sentence" });
+    put(".planning/ledger/T1.checks.json", JSON.stringify(record));
+    await run(judge(() => "real", (i) => ["no", "yes"][i]).ask);
+    assert.deepEqual(notInLessons(repo), { waiting: 1, rejected: 0 });
+  });
+
+  test("a real verdict without the plan answer records nothing", async () => {
+    merged("T1", ["sum"]);
+    const notes = await run(async () => '{"verdicts": [{"finding": 1, "verdict": "real", "why": "x"}]}');
+    assert.deepEqual(files("verdicts"), []);
+    assert.match(notes.join("\n"), /does not say whether a better plan/);
   });
 
   for (const verdict of ["wrong", "far-fetched"]) {

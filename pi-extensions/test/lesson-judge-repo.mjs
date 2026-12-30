@@ -57,17 +57,18 @@ export function merged(id, names, { integrated = true, extra = {} } = {}) {
     return { folder, claim: "C1", quote: `add takes\nthree numbers (${name})`, run: `python3 -m pytest -q review_cases/test_${name}.py`, failed_at: failedAt, printed: "    E   assert 3 == 6\n    1 failed", ...extra };
   });
   put(`.planning/ledger/${id}.checks.json`, JSON.stringify({ review: { commit: failedAt, result: "PASS", failed } }));
+  put(`.planning/ledger/${id}.package.yaml`, `id: ${id}\nobjective: "add three numbers (plan of ${id})"\ncontract:\n  - {id: C1, claim: "add takes three numbers"}\n`);
   put(`.planning/ledger/${id}.request.json`, JSON.stringify([`Make add take three numbers. (${id})`]));
   put(`.planning/ledger/${id}.md`, `## READY\nbase: main at ${base.slice(0, 7)}\n${integrated ? `## INTEGRATED\nscope: pkg/${id} -> main\ncommit: ${git("rev-parse", "HEAD")}\n` : ""}`);
 }
 
 /** A judge that answers every finding of a prompt with the next words of `plan`. */
-export function judge(plan = () => "real") {
+export function judge(plan = () => "real", prevented = () => "yes") {
   const prompts = [];
   const ask = async (route, prompt) => {
     prompts.push({ route, prompt });
     const count = prompt.match(/^## Finding \d+$/gm).length;
-    return JSON.stringify({ verdicts: Array.from({ length: count }, (_, i) => ({ finding: i + 1, verdict: plan(i), why: "because\nof this" })) });
+    return JSON.stringify({ verdicts: Array.from({ length: count }, (_, i) => ({ finding: i + 1, verdict: plan(i), why: "because\nof this", plan: prevented(i), plan_why: "the plan says\nnothing of it" })) });
   };
   return { ask, prompts };
 }

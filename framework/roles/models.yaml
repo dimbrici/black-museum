@@ -20,7 +20,8 @@ reviewer:
   model: deepseek-v4.1-flash
   thinking: high
   family: deepseek
-# After a merge, asks of each bug the review proved: is this a real problem? Without this role
+# After a merge, asks of each bug the review proved: is this a real problem, and could a better
+# plan have prevented it? Without this role
 # the bugs are saved and wait unjudged.
 judge:
   provider: github-copilot

@@ -4,7 +4,8 @@
  *   .planning/lessons/index.md     built here from the two folders, never by hand
  *   .planning/lessons/bugs/        one file per bug with its failing test, written once
  *   .planning/lessons/rules/       one file per lesson: the rule, and the bugs behind it
- *   .planning/lessons/verdicts/    one file per judged bug: is it a real problem, and why
+ *   .planning/lessons/verdicts/    one file per judged bug: is it a real problem, could a better
+ *                                  plan have prevented it, and why
  *
  * The files are meant to be committed. The link from a lesson to its bugs is kept only in the
  * lesson, so a bug file never has to change. A person may edit a lesson file by hand; the only
@@ -23,7 +24,7 @@ export const LESSONS_DIR = ".planning/lessons";
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const STATUSES = ["on", "off", "locked"];
 const IN_PLAN = ["yes", "no", "wrong", "unknown"];
-/** `real` waits for a lesson; the other two are rejected, and kept. */
+/** A bug waits for a lesson when it is `real` and a better plan could have prevented it. The others are kept aside. */
 export const VERDICTS = ["real", "far-fetched", "wrong"];
 /** A bug file is evidence, so tools that tidy Markdown are told to leave it alone. */
 const UNTOUCHED = "<!-- markdownlint-disable -->\n<!-- prettier-ignore-start -->\n";
@@ -131,6 +132,9 @@ export interface Verdict {
   verdict: string;
   why: string;
   model: string;
+  /** yes or no: could a better plan have prevented it? Empty when the judge did not say. */
+  plan?: string;
+  planWhy?: string;
 }
 
 /** The verdict on a bug, or undefined while nobody has judged it. */
@@ -138,20 +142,22 @@ export function verdictOn(repo: string, id: string): Verdict | undefined {
   const file = folder(repo, "verdicts", `${id}.md`);
   if (!existsSync(file)) return undefined;
   const found = fields(readFileSync(file, "utf8"));
-  return { verdict: (found.verdict ?? "").toLowerCase(), why: found.why ?? "", model: found.model ?? "" };
+  return { verdict: (found.verdict ?? "").toLowerCase(), why: found.why ?? "", model: found.model ?? "", plan: (found.plan ?? "").toLowerCase(), planWhy: found["plan why"] ?? "" };
 }
 
 /** Written once. Only a person changes it afterwards. */
-export function recordVerdict(repo: string, id: string, { verdict, why, model }: Verdict, date: string): void {
-  const oneLine = why.replace(/\s+/g, " ").trim();
+export function recordVerdict(repo: string, id: string, { verdict, why, model, plan, planWhy }: Verdict, date: string): void {
+  const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+  const prevented = plan ? `plan: ${plan}\nplan why: ${oneLine(planWhy ?? "")}\n` : "";
   // Another run may have judged it in the meantime; the first verdict stays.
   if (verdictOn(repo, id)) return;
   mkdirSync(folder(repo, "verdicts"), { recursive: true });
-  writeFileSync(folder(repo, "verdicts", `${id}.md`), `${UNTOUCHED}verdict: ${verdict}\nwhy: ${oneLine}\nmodel: ${model}\ndate: ${date}\n${UNTOUCHED_END}`, { flag: "wx" });
+  writeFileSync(folder(repo, "verdicts", `${id}.md`), `${UNTOUCHED}verdict: ${verdict}\nwhy: ${oneLine(why)}\nmodel: ${model}\n${prevented}date: ${date}\n${UNTOUCHED_END}`, { flag: "wx" });
   rebuildIndex(repo);
 }
 
-const rejected = (verdict?: Verdict) => verdict !== undefined && verdict.verdict !== "real" && VERDICTS.includes(verdict.verdict);
+const notReal = (verdict?: Verdict) => verdict !== undefined && verdict.verdict !== "real" && VERDICTS.includes(verdict.verdict);
+const noPlan = (verdict?: Verdict) => verdict?.verdict === "real" && verdict.plan === "no";
 
 /** Saved bugs that no lesson links yet. They may wait; they are not a fault. */
 function unsorted(repo: string): string[] {
@@ -159,15 +165,19 @@ function unsorted(repo: string): string[] {
   return bugsOf(repo).map(({ id }) => id).filter((id) => !linked.has(id));
 }
 
-/** The bugs no lesson links: those still waiting for one, and those the judge rejected. */
+/** The bugs no lesson links: those still waiting for one, and those the judge kept aside. */
 function split(repo: string) {
   const all = unsorted(repo).map((id) => ({ id, verdict: verdictOn(repo, id) }));
-  return { waiting: all.filter(({ verdict }) => !rejected(verdict)), rejected: all.filter(({ verdict }) => rejected(verdict)) };
+  return {
+    waiting: all.filter(({ verdict }) => !notReal(verdict) && !noPlan(verdict)),
+    rejected: all.filter(({ verdict }) => notReal(verdict)),
+    unpreventable: all.filter(({ verdict }) => noPlan(verdict)),
+  };
 }
 
 export function notInLessons(repo: string): { waiting: number; rejected: number } {
   const bugs = split(repo);
-  return { waiting: bugs.waiting.length, rejected: bugs.rejected.length };
+  return { waiting: bugs.waiting.length, rejected: bugs.rejected.length + bugs.unpreventable.length };
 }
 
 function rebuildIndex(repo: string): void {
@@ -179,6 +189,7 @@ function rebuildIndex(repo: string): void {
   const bugs = split(repo);
   if (bugs.waiting.length > 0) parts.push("## Waiting for a lesson", bugs.waiting.map(({ id, verdict }) => (verdict?.verdict === "real" ? `${id} (judged real)` : id)).join("\n"));
   if (bugs.rejected.length > 0) parts.push("## Rejected by the judge", bugs.rejected.map(({ id, verdict }) => `${id} | ${verdict!.verdict} | ${verdict!.why}`).join("\n"));
+  if (bugs.unpreventable.length > 0) parts.push("## Real, but a better plan would not have prevented it", bugs.unpreventable.map(({ id, verdict }) => `${id} | ${verdict!.planWhy}`).join("\n"));
   writeFileSync(folder(repo, "index.md"), `${parts.join("\n\n")}\n`);
 }
 
@@ -338,6 +349,7 @@ export function checkLessons(repo: string): string[] {
     return [
       ...(ids.includes(id) ? [] : [`${at} judges ${id}, which does not exist`]),
       ...(VERDICTS.includes(verdictOn(repo, id)!.verdict) ? [] : [`${at}: verdict must be one of ${VERDICTS.join(", ")}`]),
+      ...(["", "yes", "no"].includes(verdictOn(repo, id)!.plan ?? "") ? [] : [`${at}: plan must be yes or no`]),
     ];
   });
   return [...problems, ...verdicts, ...rewritten(repo)];

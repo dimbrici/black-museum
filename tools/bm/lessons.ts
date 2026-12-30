@@ -40,7 +40,7 @@ function list(cwd: string, print: Print): number {
   const lines = listLessons(cwd);
   for (const line of lines.length > 0 ? lines : ['no lessons yet']) print(line);
   const { waiting, rejected } = notInLessons(cwd);
-  if (waiting + rejected > 0) print(`Bugs with no lesson: ${waiting} waiting, ${rejected} rejected by the judge. See ${LESSONS_DIR}/index.md.`);
+  if (waiting + rejected > 0) print(`Bugs with no lesson: ${waiting} waiting, ${rejected} kept aside by the judge. See ${LESSONS_DIR}/index.md.`);
   print('Add one with `bm lessons learn <lesson.json>`.');
   for (const problem of checkLessons(cwd)) print(`WARNING: ${problem}`);
   return 0;
