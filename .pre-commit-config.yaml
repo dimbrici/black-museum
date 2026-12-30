@@ -178,3 +178,15 @@ repos:
         pass_filenames: false
         files: ^(framework/|pi-extensions/)
         entry: python3 framework/helpers/check_scope.py
+
+      # No explicit `any` in TypeScript: name the real type, or take `unknown` and narrow.
+      # Biome, as in pi-meter, with every other rule off. herdr owns and overwrites its own file.
+      - id: no-explicit-any
+        name: no explicit any in TypeScript
+        language: node
+        # nodeenv cannot bootstrap node on this machine; use the system node.
+        language_version: system
+        additional_dependencies: ["@biomejs/biome@2.6.10"]
+        entry: biome lint --only=suspicious/noExplicitAny --error-on-warnings
+        types_or: [ts, tsx]
+        exclude: ^pi-extensions/herdr-agent-state\.ts$

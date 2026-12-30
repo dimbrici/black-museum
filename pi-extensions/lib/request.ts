@@ -7,6 +7,8 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { TextContent, UserMessage } from "@earendil-works/pi-ai";
+import type { SessionEntry, SessionMessageEntry } from "@earendil-works/pi-coding-agent";
 
 /** What relays and the watchdog send arrives as a user message too. */
 const EVENT = "RELAY_EVENT:";
@@ -14,11 +16,11 @@ const EVENT = "RELAY_EVENT:";
 const requestPath = (cwd: string, id: string) => join(cwd, ".planning", "ledger", `${id}.request.json`);
 
 /** The text of every message the human typed, oldest first, from the session's entries. */
-export function wordsOf(entries: readonly any[]): string[] {
+export function wordsOf(entries: readonly SessionEntry[]): string[] {
   return entries
-    .filter((entry) => entry.type === "message" && entry.message.role === "user")
+    .filter((entry): entry is SessionMessageEntry & { message: UserMessage } => entry.type === "message" && entry.message.role === "user")
     .map(({ message: { content } }) =>
-      typeof content === "string" ? content : content.filter((part: any) => part.type === "text").map((part: any) => part.text).join(""),
+      typeof content === "string" ? content : content.filter((part): part is TextContent => part.type === "text").map((part) => part.text).join(""),
     )
     .filter((text) => text.trim() && !text.startsWith(EVENT));
 }

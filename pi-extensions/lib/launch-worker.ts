@@ -3,7 +3,7 @@
 import { existsSync, rmSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { briefPlan } from "./built-brief.mjs";
-import { absolute, asJson, packageHelper, POLL_MS, runHelper, shOk, sleep } from "./commands.ts";
+import { absolute, asJson, packageHelper, POLL_MS, runHelper, shOk, sleep, type HerdrResult } from "./commands.ts";
 import { agentLookup, relayAlive, sh } from "./live-workers.ts";
 import { chooseReadyRoute, modelFromSession, modelVerdict, routeFor, type ModelRoute } from "./model-route.ts";
 import { reportPathProblem, validateAgentName, validateTabLabel } from "./orch-hygiene.mjs";
@@ -59,7 +59,7 @@ async function prepareWorktree(pi: ExtensionAPI, ctx: ExtensionContext, params: 
   if (params.role !== "implementation" || !params.package) return undefined;
   const prepared = await runHelper(pi, ctx, PREPARE_WORKTREE_RELATIVE, [params.package.trim()]);
   if (prepared.code !== 0) throw new Error(`refused: ${(prepared.stderr || prepared.stdout).trim() || "worktree setup failed"}`);
-  const worktree = asJson(prepared.stdout)?.worktree;
+  const worktree = asJson<{ worktree?: string }>(prepared.stdout)?.worktree;
   if (!worktree) throw new Error(`prepare_worktree gave no worktree: ${prepared.stdout.trim()}`);
   return worktree;
 }
@@ -111,10 +111,10 @@ async function openPane(pi: ExtensionAPI, cwd: string, params: LaunchParams, wor
   // herdr's own default rather than guessing.
   const workspace = params.workspace?.trim() || process.env.HERDR_WORKSPACE_ID?.trim();
   if (workspace) args.push("--workspace", workspace);
-  const created = asJson(await shOk(pi, "herdr", args))?.result;
+  const created = asJson<{ result?: HerdrResult }>(await shOk(pi, "herdr", args))?.result;
   const pane = created?.root_pane?.pane_id;
   if (!pane) throw new Error("could not read the new tab's root pane id from herdr");
-  return { pane, tab: created?.tab?.tab_id ?? created?.tab };
+  return { pane, tab: (created?.tab?.tab_id ?? created?.tab) as string | undefined };
 }
 
 /** The `herdr agent start` command for a worker. */
