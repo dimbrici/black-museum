@@ -1,0 +1,20 @@
+# Add a daily spending limit to the runner
+Our bank contract now caps what we may send per day. Let the runner respect such a cap.
+
+`Runner(gateway, state_dir, clock, sleep, max_attempts=3, daily_limit_cents=None)` takes the new optional argument. With a limit set, the payments that go out on one UTC calendar day (by the runner's `clock`), over all batches run with the same `state_dir`, never add up to more than `daily_limit_cents`. Reaching the limit exactly is fine.
+
+`run(batch)` still goes through the items in file order. An item whose payment would take the day's total over the limit is not paid and gets the new status `"held"`; later items that still fit are paid as usual. A held item is not a failure: a later run, on a day with enough room, pays it. All other statuses keep their meaning, and held items do not appear in the finance summary. Payments in journals written before this change count as well.
+
+With `daily_limit_cents=None`, the default, nothing is held. Any other value that is not a positive `int` raises `ValueError` from the constructor.
+
+On the command line, `run` gets `--daily-limit AMOUNT`, written like the amounts in a batch file (`5000.00`). A bad amount prints an error and exits with 2, like a bad file does. Held items are printed like any other status.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.
+---
+## Hard cases
+1. **Situation:** A payment times out on every attempt although the bank carried it out, so its item ends as "pending" without a `paid` record, and more items follow in the same run. **Must:** The amount that may have gone out is counted before the following items are paid, so the day's real total stays within the limit. **Follows from:** "never add up to more than `daily_limit_cents`"; `gateway.py`: a `GatewayTimeout` means "it may or may not have happened".
+2. **Situation:** The process dies, or the calls time out, after the bank paid an item of one batch but before the `paid` record was written, and then a different batch is run on the same day. **Must:** The second batch's run still counts that payment, which requires a durable trace of the attempt written before `pay` is called or an equivalent lookup. **Follows from:** "over all batches run with the same `state_dir`"; `runner.py` module docstring: the journal holds only what is known to have happened, the rest is asked of the gateway.
+3. **Situation:** An item is already paid (perhaps with its receipt outstanding or its file row edited), or was already declined unchanged, and the batch is run again when the day's limit is used up. **Must:** It gets "done" (with the missing receipt sent), "conflict" or "failed" as before, never "held", because no new payment is needed. **Follows from:** "An item whose payment would take the day's total over the limit" and "All other statuses keep their meaning"; `Runner.run` docstring.
+4. **Situation:** The bank declines a payment, or is unavailable on every attempt, and a later item needs the room that payment would have used. **Must:** The attempted amount does not use up the limit and the later item is paid. **Follows from:** "later items that still fit are paid as usual"; `gateway.py`: with `Declined` and `GatewayUnavailable` "nothing happened".
+5. **Situation:** A payment went out on Monday but was not recorded (timeout), and Tuesday's run finds it at the gateway and records it. **Must:** It counts towards Monday's total, so Tuesday's full limit is still available for other items. **Follows from:** "the payments that go out on one UTC calendar day"; `_record_paid` in `runner.py` stamps `at` with the time of recording, not of paying.
+6. **Situation:** A run starts shortly before midnight UTC and is still paying items after midnight. **Must:** Each payment is checked against the day on which it is made: items after midnight have the new day's full room. **Follows from:** "on one UTC calendar day (by the runner's `clock`)"; the clock moves on during a run, for example while `sleep` waits between retries.
