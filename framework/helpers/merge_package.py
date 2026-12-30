@@ -4,8 +4,8 @@
     merge_package.py <repo> <ID> [--dry-run | --status]
 
 --status changes nothing: it prints what steps 2 and 3 below would read, as one JSON object
-(state, authorized, lapsed, scope, head, missing, merged, review, route, reason, report, replaced_by),
-for bm_next.
+(state, authorized, lapsed, scope, head, missing, merged, review, route, reason, report, replaced_by,
+replaces), for bm_next.
 `lapsed` says that an approval is on record, but for an earlier commit. `missing` is the check the gate still refuses on (handoff, route, review or null); `merged` is
 the commit of an earlier merge of the branch head, or null.
 
@@ -169,6 +169,7 @@ def status(repo, pkg):
         "reason": reason,
         "report": pkg["report"],
         "replaced_by": package_file.replaced_by(repo, pkg["id"]),
+        "replaces": package_file.replaces(repo, pkg["id"]),
     }
 
 

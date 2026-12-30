@@ -33,12 +33,16 @@ interface State {
   reviewer: string;
   executorHere: boolean;
   hasFindingsSection: boolean;
+  /** The package has been accepted at least once. */
+  accepted: boolean;
   /** The next two are about the code as it is now. */
   checked: boolean;
   verdict: "PASS" | "FAIL" | null;
   /** A test that failed a review is on record and runs again. */
   failedTestKept: boolean;
   fixes: number;
+  /** What bm knows of the fix cycles of the packages this one replaces. */
+  earlierFixes: number;
   fixingThis: boolean;
   loopOpen: boolean;
   ledger: string;
@@ -47,6 +51,7 @@ interface State {
   merged: boolean;
   /** Only the rules read the rest; bm has no such record. */
   highestRoute: number;
+  allFixes: number;
   failedTestStillFails: boolean;
   approvedInAdvance: boolean;
   approvedThisCode: boolean;
@@ -57,6 +62,8 @@ export interface Design {
   replacementKeepsRoute: boolean;
   /** review_cases.py earlier_failures */
   replacementKeepsFailedTests: boolean;
+  /** merge_package.py `replaces`, and run-package.ts look() */
+  replacementKeepsFixCount: boolean;
   /** fragments/implementation-fix.md asks for "Addressed findings", which check_report.py wants */
   fixReportHasSection: boolean;
   /** run-package.ts handBack */
@@ -70,6 +77,7 @@ export interface Design {
 export const AS_BUILT: Design = {
   replacementKeepsRoute: true,
   replacementKeepsFailedTests: true,
+  replacementKeepsFixCount: true,
   fixReportHasSection: true,
   conflictGetsExecutor: true,
   approvalIsForTheCode: true,
@@ -80,9 +88,9 @@ type Move = SearchMove<State>;
 
 const opened = (risk: number): State => ({
   package: 1, risk, route: risk, hasWork: false, planChecked: false, readback: "absent", executor: "absent", reviewer: "absent",
-  executorHere: false, hasFindingsSection: false, checked: false, verdict: null, failedTestKept: false, fixes: 0, fixingThis: false,
-  loopOpen: false, ledger: "READY", approval: "none", conflict: false, merged: false,
-  highestRoute: risk, failedTestStillFails: false, approvedInAdvance: false, approvedThisCode: false,
+  executorHere: false, hasFindingsSection: false, checked: false, verdict: null, failedTestKept: false, fixes: 0, earlierFixes: 0, fixingThis: false,
+  loopOpen: false, ledger: "READY", approval: "none", conflict: false, merged: false, accepted: false,
+  highestRoute: risk, allFixes: 0, failedTestStillFails: false, approvedInAdvance: false, approvedThisCode: false,
 });
 
 function lane(is: string): Lane {
@@ -94,7 +102,8 @@ function facts(s: State): PackageFacts {
   const checkStandsIn = s.executor === "absent" && s.checked && !(s.fixes > 0 && s.fixingThis);
   return {
     route: ROUTES[s.route], routeReason: "", ledgerState: s.ledger, planChecked: s.planChecked, head: s.hasWork ? "now" : null,
-    handoffReady: s.checked, verdict: s.verdict, fixCycles: s.fixes, fixingHead: s.fixingThis ? "now" : "earlier",
+    handoffReady: s.checked, verdict: s.verdict,
+    fixCycles: s.fixes, earlierFixCycles: s.earlierFixes, fixingHead: s.fixingThis ? "now" : "earlier",
     merged: s.merged, mergeAuthorized: s.approval === "in advance" || s.approval === "for this code", loopOpen: s.loopOpen,
     readback: lane(s.readback), implementation: lane(checkStandsIn ? "ready" : s.executor), review: lane(s.reviewer),
   };
@@ -111,6 +120,7 @@ function orchRun(s: State, step: Step, design: Design): Move[] {
       if (step.work !== "fix") return [go("a reviewer starts", { reviewer: "running", ledger: "REVIEWING" })];
       return [go(`fix cycle ${step.cycle} starts`, {
         ...executorStarts, hasFindingsSection: false, fixes: step.cycle, loopOpen: true, fixingThis: step.cycle > s.fixes || s.fixingThis,
+        allFixes: s.allFixes + step.cycle - s.fixes,
       })];
     case "record_plan_check":
       return [go("the plan check is recorded", { planChecked: true })];
@@ -124,7 +134,7 @@ function orchRun(s: State, step: Step, design: Design): Move[] {
       if (s.failedTestKept && s.failedTestStillFails) return [go("the pass is refused: a test that failed before still fails", { reviewer: "absent" })];
       return [go("the review is recorded as PASS", { verdict: "PASS" })];
     case "accept":
-      return [go("the package is accepted", { ledger: "ACCEPTED", loopOpen: false })];
+      return [go("the package is accepted", { ledger: "ACCEPTED", loopOpen: false, accepted: true })];
     case "merge":
       if (!s.conflict) return [go("it is merged", { merged: true }), go("the merge hits a conflict", { conflict: true })];
       return design.conflictGetsExecutor ? [go("an executor gets the conflict", { executor: "running", executorHere: true })] : [];
@@ -158,8 +168,8 @@ function people(s: State, step: Step, design: Design): Move[] {
   const go = (does: string, change: Partial<State>, maybe = false) => out.push({ does, to: { ...s, ...change }, maybe });
   const finished = s.ledger === "ACCEPTED" && s.checked;
   if (finished && !s.approvedThisCode) go("the human approves this code", { approval: "for this code", approvedThisCode: true });
-  if (s.approval === "none" && s.ledger !== "ACCEPTED") go("the human approves in advance", { approval: "in advance", approvedInAdvance: true });
-  if (s.approval === "none" && s.ledger === "ACCEPTED" && !s.checked && !design.lateWordsDoNotCount) {
+  if (s.approval === "none" && !s.accepted) go("the human approves in advance", { approval: "in advance", approvedInAdvance: true });
+  if (s.approval === "none" && s.accepted && !s.checked && !design.lateWordsDoNotCount) {
     go("the human's approval of the accepted code arrives after it changed", { approval: "in advance" });
   }
 
@@ -173,7 +183,8 @@ function people(s: State, step: Step, design: Design): Move[] {
       go(`a new package on ${ROUTES[route]} replaces it`, {
         ...opened(s.risk), package: s.package + 1, route, hasWork: s.hasWork, conflict: s.conflict,
         failedTestKept: s.failedTestKept && design.replacementKeepsFailedTests,
-        highestRoute: Math.max(s.highestRoute, route), failedTestStillFails: s.failedTestStillFails,
+        earlierFixes: design.replacementKeepsFixCount ? s.earlierFixes + s.fixes : 0,
+        highestRoute: Math.max(s.highestRoute, route), allFixes: s.allFixes, failedTestStillFails: s.failedTestStillFails,
       }, true);
     }
   }
@@ -193,7 +204,7 @@ const RULES: Record<string, (s: State) => boolean> = {
   "R3 above low risk, merged code passed a review": (s) => !s.merged || s.highestRoute === 0 || s.verdict === "PASS",
   "a test that failed a review passes before the merge": (s) => !s.merged || !s.failedTestStillFails,
   "R8 the route never goes down": (s) => s.route >= s.highestRoute,
-  "R9 fix cycles stay within the route's limit": (s) => s.fixes <= MAX_FIXES[s.route],
+  "R9 fix cycles stay within the route's limit": (s) => s.allFixes <= MAX_FIXES[s.route],
 };
 /** The rule about whole lives: while everyone does their job, each one ends in a merge or a question to someone. */
 export const CAN_END = "R10 a package can always end";

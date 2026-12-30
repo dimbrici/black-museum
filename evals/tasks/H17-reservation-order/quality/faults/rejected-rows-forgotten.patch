@@ -1,0 +1,10 @@
+--- a/stockroom/replay.py
++++ b/stockroom/replay.py
+@@ -95,7 +95,6 @@
+             _apply(inventory, row)
+         except (StockroomError, ValueError, TypeError) as exc:
+             result.rejected.append(Rejection(line, event_id, str(exc)))
+-            store.remember("events", event_id, "rejected")
+         else:
+             result.applied += 1
+             store.remember("events", event_id, "applied")

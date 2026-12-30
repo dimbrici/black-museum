@@ -1,0 +1,11 @@
+--- a/payouts/runner.py
++++ b/payouts/runner.py
+@@ -43,7 +43,7 @@
+     def _process(self, journal, batch_id, item):
+         records = [r for r in journal.records() if r.get("item") == item.id]
+         seen = {r["event"]: r for r in records}
+-        reference = f"{batch_id}/{item.id}"
++        reference = item.id
+         wanted = (item.account, item.amount_cents)
+ 
+         paid = seen.get("paid")

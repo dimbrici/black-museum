@@ -1,4 +1,4 @@
-# Eval task set: 31 Python tasks (21 coding tasks plus 10 real-work tasks)
+# Eval task set: 41 Python tasks (31 coding tasks plus 10 real-work tasks)
 
 Each arm (plain pi, harness, harness with gates) runs every task 3 times.
 Layout per task (Harbor style): instruction.md, task.toml, environment/{Dockerfile,repo/}, tests/{test.sh,test_hidden.py}, solution/{solve.sh,overlay/}.
@@ -25,3 +25,20 @@ Added after comparing the set with past session history (see the Addendum in SPE
 | T1 | hard | Fix a thread pool that deadlocks the test suite, without touching the tests |
 
 Each has two scores: `tests/test_job.py` (did the job) and `tests/test_rules.py` (followed the rules). `test.sh` writes `job.txt`, `rules.txt` and `reward.txt` (1 only when both pass). G1 needs `.git` with the branches in `/app`, so the handoff of `/app` to the verifier must keep it.
+
+## Order and interruption tasks (10)
+
+`H8`–`H17` are larger (6 to 13 source files, about 500 to 650 lines) and modelled on bugs that reviews missed: steps out of order or repeated, work interrupted at any write, and breakage that shows only in a module the instruction never names. They are candidates: a plain-pi pilot decides which of them are hard enough to keep.
+
+| Id | What the agent must get right |
+|---|---|
+| H8 | An approval counts only for the content that was approved, whatever changes it |
+| H9 | A multi-file change set survives a crash at any write and keeps others' edits |
+| H10 | Duplicated, late and reordered worker events give the same state |
+| H11 | Money moves to integer minor units, including unchanged readers and old files |
+| H12 | A permissions and price cache never goes stale and still caches |
+| H13 | Payments and receipts happen exactly once across crashes |
+| H14 | A paused lease holder is refused by every storage change |
+| H15 | An incremental build leaves no stale output |
+| H16 | Config profiles without changing what unchanged callers rely on |
+| H17 | Reservations stay correct under retries, late messages and crashes |

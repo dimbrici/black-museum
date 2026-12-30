@@ -90,6 +90,8 @@ interface Status {
   report: string;
   /** The package that corrects this one, which closes it. */
   replaced_by?: string | null;
+  /** All packages this one corrects, newest first. */
+  replaces: string[];
 }
 
 interface World {
@@ -111,6 +113,14 @@ const ACCEPTED_STATES = ["ACCEPTED", "AWAITING_INTEGRATION"];
 const output = (r: { stdout: string; stderr: string }) => (r.stdout + r.stderr).trim();
 const oneLine = (text?: string) => (text ?? "").replace(/\s+/g, " ").trim();
 
+/** Whether the ledger holds an ACCEPTED state section: once it does, the package has been accepted. */
+function hasAccepted(text: string): boolean {
+  return text.split(/\r?\n/).some((line) => /^## ACCEPTED(?:[ \t]|$)/.test(line));
+}
+
+const approvalNotRecorded = (id: string) =>
+  `The approval was not recorded for ${id}: the code changed (or is being changed) since the package was accepted. Tell the human what changed, and ask them again about the finished code.`;
+
 export async function runPackage(request: RunRequest, deps: RunDeps): Promise<RunResult> {
   const { cwd, id } = request;
   const { caller } = deps;
@@ -123,40 +133,45 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
   const approval = oneLine(request.mergeApproval);
   let outdated = false;
   if (approval && !world.status.authorized && world.status.route && !CLOSED_STATES.includes(world.status.state ?? "")) {
-    // Words given for finished code are for that commit, and before that they are an approval in
-    // advance. Once the package was accepted and its code changed, they may be about the old code.
-    const { state, missing, head, scope, lapsed } = world.status;
+    // Before the first acceptance, words are an approval in advance. Once the ledger holds an
+    // acceptance, they count only for code accepted now at this head, with nothing missing or handed in.
+    const { state, missing, head, scope } = world.status;
     const accepted = ACCEPTED_STATES.includes(state ?? "");
-    const finished = accepted && !request.shown && missing === null;
-    outdated = !finished && (accepted || lapsed);
+    const finished = accepted && !request.shown && missing === null && nextStep(world.facts).do === "ask_approval";
+    outdated = hasAccepted(ledger.read()) && !finished;
     if (!outdated) {
       ledger.append("Merge authorized", `scope: ${scope}${finished ? `\ncommit: ${head}` : ""}\nhuman: ${approval}`);
       world = await look();
     }
   }
-  if (request.message?.trim()) return passOn(request.message.trim());
-  if (request.self === false && ownWork(world.workers)) {
-    closeOwn(cwd, id);
-    world = await look();
-  }
-  if (request.self && !ownWork(world.workers)) return takeOn();
-  const unanswered = request.shown && failedReview();
-  if (request.shown && !unanswered) {
-    const problem = await handIn(request.shown);
-    if (problem) return problem;
-    world = await look();
-  }
+  const result = await proceed();
+  return outdated ? { ...result, text: `${result.text}\n${approvalNotRecorded(id)}` } : result;
 
-  const done = new Set<Step["do"]>();
-  for (;;) {
-    const step = nextStep(world.facts);
-    if (done.has(step.do)) {
-      return { outcome: "blocked", text: `the step ${step.do} of ${id} ran, but its result is not recorded at ${world.status.head}.` };
+  async function proceed(): Promise<RunResult> {
+    if (request.message?.trim()) return passOn(request.message.trim());
+    if (request.self === false && ownWork(world.workers)) {
+      closeOwn(cwd, id);
+      world = await look();
     }
-    done.add(step.do);
-    const result = await carryOut(step);
-    if (result) return unanswered ? { ...result, text: `Not handed in: the review of this code failed, and that comes first.\n${result.text}` } : result;
-    world = await look();
+    if (request.self && !ownWork(world.workers)) return takeOn();
+    const unanswered = request.shown && failedReview();
+    if (request.shown && !unanswered) {
+      const problem = await handIn(request.shown);
+      if (problem) return problem;
+      world = await look();
+    }
+
+    const done = new Set<Step["do"]>();
+    for (;;) {
+      const step = nextStep(world.facts);
+      if (done.has(step.do)) {
+        return { outcome: "blocked", text: `the step ${step.do} of ${id} ran, but its result is not recorded at ${world.status.head}.` };
+      }
+      done.add(step.do);
+      const result = await carryOut(step);
+      if (result) return unanswered ? { ...result, text: `Not handed in: the review of this code failed, and that comes first.\n${result.text}` } : result;
+      world = await look();
+    }
   }
 
   /** The review failed and its fix round is not open yet. A new commit now would hide that failure. */
@@ -171,10 +186,11 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const status: Status = JSON.parse(res.stdout);
     const text = ledger.read();
     const loop = fixLoop(text);
+    const earlierFixCycles = status.replaces.reduce((sum, old) => sum + fixLoop(packageLedger(cwd, old).read()).cycles, 0);
     const workers = readDispatches(cwd, id);
     const seen: World["seen"] = {};
     for (const work of Object.keys(workers) as LaneName[]) seen[work] = await deps.see(workers[work]!);
-    return { status, loop, workers, seen, facts: gather(status, loop, planChecked(text), workers, seen) };
+    return { status, loop, workers, seen, facts: gather(status, loop, earlierFixCycles, planChecked(text), workers, seen) };
   }
 
   /** Do one step. A result ends the call; null means the record moved on, so read it again. */
@@ -213,7 +229,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
         if (status.state !== "AWAITING_INTEGRATION") ledger.append("AWAITING_INTEGRATION", `scope: ${status.scope}`);
         return {
           outcome: "needs_approval",
-          text: `${id} is accepted and waits for the human to approve the merge ${status.scope}${status.lapsed || outdated ? `. The code changed after they approved it, so that approval does not count any more: tell them what changed` : ""}. NEXT: ask, then ${caller.approve(id)}.`,
+          text: `${id} is accepted and waits for the human to approve the merge ${status.scope}${status.lapsed && !outdated ? `. The code changed after they approved it, so that approval does not count any more: tell them what changed` : ""}. NEXT: ask, then ${caller.approve(id)}.`,
         };
       case "merge": {
         const merged = await deps.run("merge");
@@ -479,7 +495,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
   }
 }
 
-function gather(status: Status, loop: FixLoop, checked: boolean, workers: Dispatches, seen: World["seen"]): PackageFacts {
+function gather(status: Status, loop: FixLoop, earlierFixCycles: number, checked: boolean, workers: Dispatches, seen: World["seen"]): PackageFacts {
   const now = { head: status.head, cycle: loop.cycles };
   const lane = (work: LaneName) => laneState(work, workers[work], seen[work], now);
   const handoffReady = status.missing !== "handoff";
@@ -496,6 +512,7 @@ function gather(status: Status, loop: FixLoop, checked: boolean, workers: Dispat
     handoffReady,
     verdict: status.review,
     fixCycles: loop.cycles,
+    earlierFixCycles,
     fixingHead: loop.commit,
     merged: status.merged !== null,
     mergeAuthorized: status.authorized,

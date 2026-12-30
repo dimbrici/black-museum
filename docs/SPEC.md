@@ -10,13 +10,11 @@ used again for another rule. Text outside the rules is not checked.
 
 ## R1: Merges need approval
 
-A package merges only with a recorded approval for its branch and its target, and an approval of finished code covers that commit only.
-
-Known gap: words sent while changed code is being checked again can be recorded as an approval in advance, which covers any commit.
+A package merges only with a recorded approval for its branch and its target, and an approval of finished code covers that commit only; after a package has been accepted, no later words count as an approval in advance.
 
 Kept in: `framework/helpers/merge_package.py`, `pi-extensions/lib/run-package.ts`
 
-Test: `pi-extensions/test/package-life.test.mjs`, `framework/helpers/tests/test_spec_properties.py`
+Test: `pi-extensions/test/package-life.test.mjs`, `pi-extensions/test/run-package.test.mjs`, `framework/helpers/tests/test_spec_properties.py`
 
 ## R2: Merges need the hand-in check
 
@@ -78,13 +76,13 @@ Test: `pi-extensions/test/package-life.test.mjs`, `framework/helpers/tests/test_
 
 ## R9: Fix cycles are limited
 
-After a failed review, code starts no fix cycle on the low-risk route, at most one on the medium-risk route and at most three on the high-risk route.
+After a failed review, code starts no fix cycle on the low-risk route, at most one on the medium-risk route and at most three on the high-risk route, and the cycles of the packages it replaces count too.
 
 Known gap: the count is read from the ledger, so editing the ledger by hand changes it.
 
-Kept in: `pi-extensions/lib/next-step.ts`
+Kept in: `pi-extensions/lib/next-step.ts`, `pi-extensions/lib/run-package.ts`, `framework/helpers/package_file.py`
 
-Test: `pi-extensions/test/package-life.test.mjs`
+Test: `pi-extensions/test/package-life.test.mjs`, `pi-extensions/test/next-step.test.mjs`
 
 ## R10: A package can always end
 

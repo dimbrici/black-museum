@@ -1,0 +1,11 @@
+--- a/minibuild/builder.py
++++ b/minibuild/builder.py
+@@ -61,7 +61,7 @@
+         """Config, state, targets and the outputs that no longer belong."""
+         config = load_config(self.fs, self.config_path, COMMANDS)
+         state = State.load(self.fs)
+-        sources = [p for p in self.fs.files() if p not in state.records]
++        sources = self.fs.files()
+         targets = expand_targets(config.rules, sources)
+         wanted = {t.output for t in targets}
+         orphans = [p for p in state.outputs() if p not in wanted]

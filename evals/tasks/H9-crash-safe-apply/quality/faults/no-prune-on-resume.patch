@@ -1,0 +1,11 @@
+--- a/changekit/applier.py
++++ b/changekit/applier.py
+@@ -77,7 +77,7 @@
+             if after is None:
+                 if self.fs.is_file(path):
+                     self.fs.remove(path)
+-                self._prune(path)
++                    self._prune(path)
+         for path, (_, after) in changes.items():
+             if after is not None and self.fs.read(path) != after:
+                 self._place(path, after)

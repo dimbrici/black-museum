@@ -1,0 +1,11 @@
+--- a/layercfg/loader.py
++++ b/layercfg/loader.py
+@@ -25,7 +25,7 @@
+         return self.prefix + "PROFILE"
+ 
+     def selected_profile(self):
+-        if self.profile is not None:
++        if self.profile:
+             return self.profile
+         return self.environment().get(self.profile_variable(), "")
+ 

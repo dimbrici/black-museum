@@ -256,18 +256,33 @@ def base_problem(repo, base):
     return f"base must be a local branch, such as main; there is no branch {base}"
 
 
+def _replaced_in(path):
+    """The id a package file says it replaces, or None, also when the file cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = yaml.safe_load(fh)
+    except (OSError, yaml.YAMLError):
+        return None
+    return data.get("replaces") if isinstance(data, dict) else None
+
+
 def replaced_by(repo, pkg_id):
     """The id of the package that says it replaces pkg_id, or None. Read from the package files,
     so there is no second record that could disagree."""
     for path in sorted(glob.glob(os.path.join(repo, ".planning", "ledger", "*" + SUFFIX))):
-        try:
-            with open(path, encoding="utf-8") as fh:
-                data = yaml.safe_load(fh)
-        except (OSError, yaml.YAMLError):
-            continue
-        if isinstance(data, dict) and data.get("replaces") == pkg_id:
+        if _replaced_in(path) == pkg_id:
             return os.path.basename(path)[: -len(SUFFIX)]
     return None
+
+
+def replaces(repo, pkg_id):
+    """The ids of all packages pkg_id replaces, newest first: the one it names, the one that names, and so on."""
+    chain = []
+    old = _replaced_in(os.path.join(repo, ".planning", "ledger", f"{pkg_id}{SUFFIX}"))
+    while old and old not in chain:
+        chain.append(old)
+        old = _replaced_in(os.path.join(repo, ".planning", "ledger", f"{old}{SUFFIX}"))
+    return chain
 
 
 def find(repo, pkg_id):

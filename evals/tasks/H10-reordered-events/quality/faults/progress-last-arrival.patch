@@ -1,0 +1,11 @@
+--- a/dispatch/tracker.py
++++ b/dispatch/tracker.py
+@@ -133,7 +133,7 @@
+         job.deadline = max(job.deadline, event.sent_at + self.lease_ttl)
+         if event.type == PROGRESS:
+             last = self._progress_seq.get((job.id, job.attempt))
+-            if last is None or event.seq > last:
++            if True:
+                 self._progress_seq[job.id, job.attempt] = event.seq
+                 job.progress = event.data["percent"]
+         elif event.type == SUCCEEDED_EVENT:
