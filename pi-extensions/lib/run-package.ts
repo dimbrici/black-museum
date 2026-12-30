@@ -22,7 +22,7 @@ import { assign, closeOwn, laneState, ownWork, readDispatches, writeDispatch } f
 import type { Assignment, Dispatch, Dispatches, Sighting } from "./lanes.ts";
 import { fixLoop, packageLedger, planChecked } from "./ledger-update.ts";
 import type { FixLoop } from "./ledger-update.ts";
-import { nextStep } from "./next-step.ts";
+import { isHalted, nextStep } from "./next-step.ts";
 import type { LaneName, PackageFacts, Route, Step } from "./next-step.ts";
 
 export type HelperStep = "status" | "handoff" | "compareReview" | "recordReview" | "merge" | "prepareFolder" | "ownWork";
@@ -206,9 +206,10 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       case "answer":
         return {
           outcome: "question",
-          text: `${workers[step.work]!.agent} asks: ${step.question}\nNEXT: call bm_next for ${id} with message set to the answer.`,
+          text: `${workers[step.work]!.agent} asks: ${step.question}\nNEXT: ${caller.answer(id, workers[step.work]!.agent)}.`,
         };
       case "decide":
+        if (isHalted(world.facts)) return { outcome: "blocked", text: `${id} needs a decision: ${step.why}; ${caller.reopen}.` };
         if (step.work === "implementation" && ownWork(workers)) return workOn(ownWork(workers)!, `${step.why}.`);
         return { outcome: "blocked", text: `${id} needs a decision: ${step.why}.${step.work ? `\n${howToGoOn(step.work)}` : caller.writesCode ? `\nNEXT: ${caller.giveUp}.` : ""}` };
       case "record_plan_check":
@@ -239,7 +240,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
         if (merged.code === MERGE_CONFLICT || merged.code === MERGE_REGRESSION) return handBack(output(merged));
         return {
           outcome: "merge_failed",
-          text: `${output(merged)}\nNEXT: when the branch has to change, call bm_next with message telling the executor what to do.`,
+          text: `${output(merged)}\nNEXT: ${caller.writesCode ? `put that right, then ${caller.goOn(id)} again` : "when the branch has to change, call bm_next with message telling the executor what to do"}.`,
         };
       }
       case "record_merge":
@@ -353,8 +354,12 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       return { outcome: "merge_failed", text: `${why}\nNEXT: put that right, then ${caller.goOn(id)} again; after a change in ${own.own}, ${caller.handIn(id)}.` };
     }
     reopen(own);
+    return withBase(own, `${why}\nThe other side is now in your folder, with conflict markers. Keep what both sides meant.`);
+  }
+
+  async function withBase(own: Dispatch, why: string): Promise<RunResult> {
     await must("ownWork", ["--take-base"]);
-    return { outcome: "merge_failed", text: workOn(own, `${why}\nThe other side is now in your folder, with conflict markers. Keep what both sides meant.`).text };
+    return { outcome: "merge_failed", text: workOn(own, why).text };
   }
 
   /**
@@ -364,6 +369,11 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
   async function handBack(why: string): Promise<RunResult> {
     const worker = world.workers.implementation;
     const here = worker && !worker.void && world.seen.implementation!.agent !== "gone" ? worker : null;
+    if (caller.writesCode) {
+      if (here) return { outcome: "merge_failed", text: `${why}\n${howToGoOn("implementation")}` };
+      await startOwn({ do: "start", work: "implementation" });
+      return withBase(ownWork(readDispatches(cwd, id))!, `${why}\nThe other side is now in your folder. Where files clash there are conflict markers. Keep what both sides meant.`);
+    }
     if (here && here.returned >= MAX_RETURNS) {
       return { outcome: "merge_failed", text: `${why}\nIt went back to ${here.agent} ${here.returned} times already. ${howToGoOn("implementation")}` };
     }
@@ -393,6 +403,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const { agent, report } = world.workers[work]!;
     const state = world.seen[work]!.agent;
     if (caller.writesCode && work === "review") return { outcome: "waiting", text: `${agent} has given no verdict yet. NEXT: ${caller.sameReviewer(id, report)}.` };
+    if (caller.writesCode) return { outcome: "waiting", text: `${agent} has not reported. ${howToGoOn(work)}` };
     if (state === "working") return { outcome: "waiting", text: `${agent} is still working. NEXT: call orch_wait.` };
     return {
       outcome: "waiting",
@@ -404,7 +415,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const { agent, report } = world.workers[work]!;
     if (caller.writesCode && work === "review") return `NEXT: ${caller.sameReviewer(id, report)}.`;
     if (world.seen[work]!.agent === "gone") return `${agent} is gone.`;
-    return `NEXT: call bm_next with message to tell ${agent} how to go on, or stop it with orch_stop and call bm_next for a new worker. When neither helps, record BLOCKED or ESCALATED with ledger_add.`;
+    return `NEXT: ${caller.steer(agent)}.`;
   }
 
   /** The worker the open step is about; the executor, when its finished work has to change. */
@@ -449,11 +460,12 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const worker = world.workers.implementation!;
     if (world.seen.implementation!.agent === "gone") {
       writeDispatch(cwd, id, "implementation", { ...worker, void: true });
-      return { outcome: "handoff_failed", text: `${failed}\n${worker.agent} is gone. NEXT: call bm_next again to start a new executor on the same branch.` };
+      return { outcome: "handoff_failed", text: `${failed}\n${worker.agent} is gone. NEXT: ${caller.takeOver(id)}.` };
     }
     if (worker.returned >= MAX_RETURNS) {
       return { outcome: "handoff_failed", text: `${failed}\nIt went back to ${worker.agent} ${worker.returned} times already. ${howToGoOn("implementation")}` };
     }
+    if (caller.writesCode) return { outcome: "handoff_failed", text: `${failed}\n${howToGoOn("implementation")}` };
     await tell(
       "implementation",
       { ...worker, returned: worker.returned + 1 },
