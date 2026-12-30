@@ -11,6 +11,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -148,9 +149,12 @@ function parse(input: Record<string, unknown>) {
   };
 }
 
-function saveBug(repo: string, bug: ReturnType<typeof parse>, date: string, linked: string[]): string {
-  const used = [...names(folder(repo, "bugs")).map((file) => file.slice(0, -3)), ...linked];
-  const id = `B${String(1 + Math.max(0, ...used.map((name) => Number(name.slice(1)) || 0))).padStart(3, "0")}`;
+/**
+ * The day and the start of the test's hash, not a counter: two branches that learn different
+ * bugs cannot take the same id, and ids still sort by day.
+ */
+function saveBug(repo: string, bug: ReturnType<typeof parse>, date: string): string {
+  const id = `B${date.replaceAll("-", "")}-${createHash("sha256").update(bug.test).digest("hex").slice(0, 8)}`;
   const longest = Math.max(2, ...(bug.test.match(/`+/g) ?? []).map((run) => run.length));
   const fence = "`".repeat(longest + 1);
   const head = [
@@ -196,7 +200,7 @@ export function learn(repo: string, input: Record<string, unknown>, date: string
     throw new Error(`${bug.lesson} already says: ${lesson.rule}\nLeave "rule" out to add the bug to it, or give the new lesson another name. To change the words, edit the file.`);
   }
   const old = bugsOf(repo).find(({ test }) => test === bug.test);
-  const id = old?.id ?? saveBug(repo, bug, date, known.flatMap(({ bugs }) => bugs));
+  const id = old?.id ?? saveBug(repo, bug, date);
   link(repo, bug.lesson, id, bug.rule ?? "");
   rebuildIndex(repo);
   const notes = old ? [`${id} was saved before with this test; its file stays as it was.`] : [];

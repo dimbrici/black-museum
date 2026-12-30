@@ -43,8 +43,9 @@ describe('bm lessons', () => {
   test('learns a lesson with the test file copied in, then lists it', () => {
     const learned = bm(lesson());
     assert.equal(learned.code, 0, learned.out);
-    assert.match(learned.out, /B001 saved, linked to validate-first/);
-    assert.match(fs.readFileSync(stored('bugs/B001.md'), 'utf8'), /assert save\(""\) is None/);
+    const id = /(B\d{8}-[0-9a-f]{8}) saved, linked to validate-first/.exec(learned.out)?.[1];
+    assert.ok(id, learned.out);
+    assert.match(fs.readFileSync(stored(`bugs/${id}.md`), 'utf8'), /assert save\(""\) is None/);
     assert.match(bm(['lessons']).out, /1 bug \(0 after the planner had it\) \| validate-first \| Check input/);
   });
 
@@ -57,7 +58,7 @@ describe('bm lessons', () => {
     lesson();
     const res = bm(['lessons', 'learn', path.join(repo, 'lesson.json')], folder);
     assert.equal(res.code, 0, res.out);
-    assert.equal(fs.existsSync(stored('bugs/B001.md')), true);
+    assert.equal(fs.readdirSync(stored('bugs')).length, 1);
     assert.equal(fs.existsSync(path.join(folder, '.planning')), false);
   });
 
@@ -69,7 +70,7 @@ describe('bm lessons', () => {
     assert.equal(res.code, 1, res.out);
     fs.copyFileSync(path.join(repo, 'test_name.py'), path.join(sub, 'test_name.py'));
     assert.equal(bm(['lessons', 'learn', path.join(repo, 'lesson.json')], sub).code, 0);
-    assert.equal(fs.existsSync(stored('bugs/B001.md')), true);
+    assert.equal(fs.readdirSync(stored('bugs')).length, 1);
     assert.equal(fs.existsSync(path.join(sub, '.planning')), false);
     assert.match(bm(['lessons'], root).out, /not in a git repository/);
   });

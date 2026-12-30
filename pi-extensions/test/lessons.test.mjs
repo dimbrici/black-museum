@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -15,6 +16,11 @@ const commit = () => {
   git("add", "-A");
   git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x", "--no-verify");
 };
+const commit_base = () => {
+  git("config", "user.name", "t");
+  git("config", "user.email", "t@example.com");
+  git("commit", "-qm", "base", "--allow-empty", "--no-verify");
+};
 const file = (name) => path.join(repo, ".planning/lessons", name);
 const read = (name) => fs.readFileSync(file(name), "utf8");
 const bugs = () => fs.readdirSync(file("bugs")).sort();
@@ -26,6 +32,9 @@ const BUG = {
   did: "one failed lookup stopped the whole run",
   test: "def test_lookup():\n    assert run() == 'done'\n",
 };
+/** A bug's id: the day, and the start of the hash of its test. */
+const idOf = (test_, day = "2026-12-30") => `B${day.replaceAll("-", "")}-${createHash("sha256").update(test_.replace(/\n+$/, "")).digest("hex").slice(0, 8)}`;
+const ID = idOf(BUG.test);
 const other = (n, extra = {}) => ({ ...BUG, rule: undefined, test: `assert ${n}\n`, ...extra });
 
 beforeEach(() => {
@@ -37,18 +46,32 @@ afterEach(() => fs.rmSync(repo, { recursive: true, force: true }));
 describe("learn", () => {
   test("saves the bug, the lesson that links it, and the index", () => {
     const got = learn(repo, { ...BUG, fix: "commit a1b2c3", in_plan: "no" }, "2026-12-30");
-    assert.equal(got.bug, "B001");
+    assert.equal(got.bug, ID);
     assert.equal(
-      read("bugs/B001.md"),
-      "id: B001\ndate: 2026-12-30\nshould have: a failed payment lookup is retried\n" +
+      read(`bugs/${ID}.md`),
+      `id: ${ID}\ndate: 2026-12-30\nshould have: a failed payment lookup is retried\n` +
         "did: one failed lookup stopped the whole run\nfix: commit a1b2c3\nin the plan: no\n" +
         "planner had the lesson: none\n\ntest:\n\n```text\ndef test_lookup():\n    assert run() == 'done'\n```\n",
     );
     assert.equal(
       read("rules/outside-calls-can-fail.md"),
-      "rule: Any outside call can fail, also a lookup.\nbugs: B001\nstatus: on\nreason:\n",
+      `rule: Any outside call can fail, also a lookup.\nbugs: ${ID}\nstatus: on\nreason:\n`,
     );
     assert.match(read("index.md"), /^1 bug \(0 after the planner had it\) \| outside-calls-can-fail \| Any outside/m);
+    assert.deepEqual(checkLessons(repo), []);
+  });
+
+  test("two branches that learn different bugs make different ids", () => {
+    commit_base();
+    git("checkout", "-qb", "one");
+    learn(repo, BUG, "2026-12-30");
+    commit();
+    git("checkout", "-qb", "two", "HEAD~1");
+    const second = learn(repo, { ...BUG, lesson: "quiet", test: "assert 2\n" }, "2026-12-30").bug;
+    commit();
+    assert.notEqual(second, ID);
+    git("merge", "-q", "--no-edit", "one", "-X", "ours");
+    assert.deepEqual(bugs(), [`${ID}.md`, `${second}.md`].sort());
     assert.deepEqual(checkLessons(repo), []);
   });
 
@@ -65,20 +88,20 @@ describe("learn", () => {
 
   test("learning the same test again adds nothing and never rewrites the bug", () => {
     learn(repo, BUG, "2026-12-30");
-    const before = read("bugs/B001.md");
+    const before = read(`bugs/${ID}.md`);
     const again = learn(repo, { ...BUG, did: "told another way" }, "2027-01-02");
-    assert.equal(again.bug, "B001");
+    assert.equal(again.bug, ID);
     assert.equal(again.saved, false);
-    assert.deepEqual(bugs(), ["B001.md"]);
-    assert.equal(read("bugs/B001.md"), before);
-    assert.match(read("rules/outside-calls-can-fail.md"), /^bugs: B001$/m);
+    assert.deepEqual(bugs(), [`${ID}.md`]);
+    assert.equal(read(`bugs/${ID}.md`), before);
+    assert.match(read("rules/outside-calls-can-fail.md"), new RegExp(`^bugs: ${ID}$`, "m"));
   });
 
   test("finishes a learn that stopped after the bug was saved", () => {
     learn(repo, BUG, "2026-12-30");
     fs.rmSync(file("rules/outside-calls-can-fail.md"));
-    assert.equal(learn(repo, BUG, "2026-12-30").bug, "B001");
-    assert.deepEqual(bugs(), ["B001.md"]);
+    assert.equal(learn(repo, BUG, "2026-12-30").bug, ID);
+    assert.deepEqual(bugs(), [`${ID}.md`]);
     assert.deepEqual(checkLessons(repo), []);
   });
 
@@ -86,15 +109,15 @@ describe("learn", () => {
     const fenced = { ...BUG, test: "doc = '''\n```\n```` x\n'''\ntest:\nassert doc\n" };
     learn(repo, fenced, "2026-12-30");
     assert.equal(learn(repo, fenced, "2026-12-30").saved, false);
-    assert.deepEqual(bugs(), ["B001.md"]);
+    assert.equal(bugs().length, 1);
   });
 
   test("changes only the bugs line of a lesson a person edited", () => {
     learn(repo, BUG, "2026-12-30");
-    const edited = "rule: My own words,\n      on two lines.\nbugs: B001\nstatus: locked\nreason:\n\nA note of mine.\n";
+    const edited = `rule: My own words,\n      on two lines.\nbugs: ${ID}\nstatus: locked\nreason:\n\nA note of mine.\n`;
     fs.writeFileSync(file("rules/outside-calls-can-fail.md"), edited);
     learn(repo, other(2), "2026-12-31");
-    assert.equal(read("rules/outside-calls-can-fail.md"), edited.replace("bugs: B001", "bugs: B001, B002"));
+    assert.equal(read("rules/outside-calls-can-fail.md"), edited.replace(`bugs: ${ID}`, `bugs: ${ID}, ${idOf("assert 2", "2026-12-31")}`));
     assert.match(read("index.md"), /\| My own words, on two lines\.$/m);
   });
 
@@ -126,7 +149,7 @@ describe("learn", () => {
   test("refuses other words for a lesson that exists", () => {
     learn(repo, BUG, "2026-12-30");
     assert.throws(() => learn(repo, { ...other(2), rule: "Other words." }, "2026-12-31"), /already says/);
-    assert.deepEqual(bugs(), ["B001.md"]);
+    assert.deepEqual(bugs(), [`${ID}.md`]);
   });
 });
 
@@ -135,16 +158,16 @@ describe("check", () => {
     learn(repo, BUG, "2026-12-30");
     learn(repo, other(2), "2026-12-30");
     commit();
-    const first = read("bugs/B001.md");
-    const second = read("bugs/B002.md");
-    fs.appendFileSync(file("bugs/B001.md"), "edited\n");
+    const first = read(`bugs/${ID}.md`);
+    const second = read(`bugs/${idOf("assert 2")}.md`);
+    fs.appendFileSync(file(`bugs/${ID}.md`), "edited\n");
     commit();
-    fs.rmSync(file("bugs/B002.md"));
+    fs.rmSync(file(`bugs/${idOf("assert 2")}.md`));
     const problems = checkLessons(repo).join("\n");
-    assert.match(problems, /B001\.md was changed/);
-    assert.match(problems, /B002\.md was removed/);
-    fs.writeFileSync(file("bugs/B001.md"), first);
-    fs.writeFileSync(file("bugs/B002.md"), second);
+    assert.match(problems, new RegExp(`${ID}\\.md was changed`));
+    assert.match(problems, new RegExp(`${idOf("assert 2")}\\.md was removed`));
+    fs.writeFileSync(file(`bugs/${ID}.md`), first);
+    fs.writeFileSync(file(`bugs/${idOf("assert 2")}.md`), second);
     assert.deepEqual(checkLessons(repo), []);
   });
 
@@ -167,7 +190,7 @@ describe("a bug without a lesson", () => {
     fs.rmSync(file("rules/outside-calls-can-fail.md"));
     assert.deepEqual(checkLessons(repo), []);
     learn(repo, { ...other(2), lesson: "quiet", rule: "Q." }, "2026-12-30");
-    assert.match(read("index.md"), /## Waiting for a lesson\n\nB001\n/);
+    assert.match(read("index.md"), new RegExp(`## Waiting for a lesson\n\n${ID}\n`));
     learn(repo, BUG, "2026-12-30");
     assert.doesNotMatch(read("index.md"), /Waiting/);
   });
@@ -179,7 +202,7 @@ describe("list", () => {
     assert.equal(fs.existsSync(path.join(repo, ".planning")), false);
     learn(repo, BUG, "2026-12-30");
     learn(repo, { ...other(2), lesson: "quiet", rule: "Q." }, "2026-12-30");
-    fs.writeFileSync(file("rules/quiet.md"), "rule: Q.\nbugs: B002\nstatus: off\nreason: no\n");
+    fs.writeFileSync(file("rules/quiet.md"), `rule: Q.\nbugs: ${idOf("assert 2")}\nstatus: off\nreason: no\n`);
     assert.deepEqual(listLessons(repo), [
       "1 bug (0 after the planner had it) | outside-calls-can-fail | Any outside call can fail, also a lookup.",
     ]);
