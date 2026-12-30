@@ -51,6 +51,7 @@ const EXPECTED_INSTALL = [
   `${ORCH}/roles/models.yaml`,
   `${ORCH}/roles/open_package.py`,
   `${ORCH}/roles/own_work.py`,
+  `${ORCH}/roles/plan_findings.py`,
   `${ORCH}/roles/orchestrator.md`,
   `${ORCH}/roles/record_review.py`,
   `${ORCH}/roles/review_cases.py`,
