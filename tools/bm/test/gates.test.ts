@@ -76,6 +76,26 @@ function code(text: string) {
   fs.writeFileSync(path.join(folder(), 'calc.py'), text);
 }
 
+const saveWorker = (implementation: object) => {
+  const file = path.join(repo, '.planning/ledger/T1.lanes.json');
+  const lanes = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  fs.writeFileSync(file, JSON.stringify({ ...lanes, implementation }));
+};
+/** What the orchestrator leaves on record when it starts a worker. Without a brief the worker counts as gone. */
+function orchestratorsWorker(result: object | null, extra: object = {}, { gone = false } = {}) {
+  const report = path.join(root, 'worker.md');
+  put('worker.md', 'report\n');
+  if (!gone) put('worker.brief.md', 'brief\n');
+  const started = { n: 1, agent: 't1_executor', task: 'T1-EXECUTOR1', report, cycle: 0, head: null, armedAt: Date.now() - 5000, returned: 0 };
+  saveWorker({ ...started, ...extra });
+  if (result) json('worker.md.result.json', { kind: 'implementation', by: 'orch_report', ...result });
+}
+function assertForTheOrchestrator(answer: string) {
+  assert.match(answer, /NEXT: tell the human[^]*only the orchestrator/);
+  assert.match(answer, /t1_executor/);
+  assert.doesNotMatch(answer, PI_TOOL);
+}
+
 beforeEach(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bm-gates-test-')));
   repo = path.join(root, 'app');
@@ -124,8 +144,11 @@ describe('a client agent without an orchestrator', { skip }, () => {
     const refused = verdict({ outcome: 'pass', cases: [CASE] });
     assert.notEqual(refused.code, 0);
     assert.match(refused.out, /case 1/);
-    assert.equal(verdict({ outcome: 'fail', cases: [CASE] }).code, 0);
+    assert.equal(verdict({ outcome: 'fail', cases: [{ ...CASE, plan: 'right' }] }).code, 0);
     assert.match(verdict({ outcome: 'pass', cases: [EASY] }).out, /already in/);
+    const learned = bm(['findings']);
+    assert.equal(learned.code, 0, learned.out);
+    assert.match(learned.out, /1 package reviewed, 1 bug proved[^]*Right in the plan[^]*- T1: handle three numbers/);
 
     const fix = next();
     assert.match(fix, /fix cycle 1/);
@@ -222,6 +245,121 @@ describe('a client agent without an orchestrator', { skip }, () => {
     answers.push(handIn(), next('--approved', 'merge it'));
     assert.match(answers.at(-1)!, /is merged/);
     assert.doesNotMatch(answers.join('\n'), PI_TOOL);
+  });
+
+  test('a package that the orchestrator halted is for the orchestrator, and the answer says so', () => {
+    open();
+    for (const state of ['BLOCKED', 'ESCALATED']) {
+      fs.appendFileSync(path.join(repo, '.planning/ledger/T1.md'), `\n## ${state}\n\nwaits for a decision\n`);
+      const answer = next();
+      assert.match(answer, new RegExp(`the ledger says ${state}`));
+      assert.match(answer, /only the orchestrator/);
+      assert.match(answer, /NEXT: tell the human/);
+      assert.doesNotMatch(answer, PI_TOOL);
+    }
+  });
+
+  describe('a worker that the orchestrator started', () => {
+    for (const [name, result, extra] of [
+      ['has not reported', null, {}],
+      ['asks something', { outcome: 'question', reason: 'which one?' }, {}],
+      ['stopped', { outcome: 'blocked', reason: 'no key' }, {}],
+      ['handed in work that a check refuses', { outcome: 'ready' }, {}],
+      ['got refused work back twice', { outcome: 'ready' }, { returned: 2 }],
+    ] as const) {
+      test(`${name}: only the orchestrator can go on with it`, () => {
+        open();
+        orchestratorsWorker(result, extra);
+        const answer = next();
+        assertForTheOrchestrator(answer);
+        if (result && 'reason' in result) assert.ok(answer.includes(result.reason));
+        if (result?.outcome === 'ready') assert.match(answer, /FAIL commit/);
+      });
+    }
+
+    test('is still there: its package cannot be replaced', () => {
+      open();
+      orchestratorsWorker(null);
+      const refused = open({ replaces: 'T1' });
+      assert.notEqual(refused.code, 0);
+      assertForTheOrchestrator(refused.out);
+    });
+
+    test('is gone after a check refused its work: the client goes on itself', () => {
+      open();
+      orchestratorsWorker({ outcome: 'ready' }, {}, { gone: true });
+      const answer = next();
+      assert.match(answer, /FAIL commit[^]*is gone\. NEXT: run `bm next T1`/);
+      assert.doesNotMatch(answer, PI_TOOL);
+      assert.match(next(), /The work is yours/);
+    });
+
+    /** Accepted work of the orchestrator's worker, waiting for the approval. */
+    function accepted({ gone }: { gone: boolean }) {
+      open();
+      next();
+      code(GOOD);
+      handIn();
+      writeReview();
+      verdict({ outcome: 'pass', cases: [CASE] });
+      next();
+      const { own, report, ...worker } = readDispatches(repo, 'T1').implementation!;
+      if (!gone) fs.writeFileSync(path.resolve(repo, report).replace(/\.md$/, '.brief.md'), 'the brief\n');
+      saveWorker({ ...worker, report });
+    }
+    function meanwhile() {
+      put('app/calc.py', 'def add(a, b):\n    return b + a\n');
+      git('commit', '-qam', 'meanwhile');
+    }
+
+    test('made a branch that conflicts, and is still there: only the orchestrator can go on with it', () => {
+      accepted({ gone: false });
+      meanwhile();
+      const answer = next('--approved', 'merge it');
+      assert.match(answer, /calc\.py/);
+      assertForTheOrchestrator(answer);
+      assert.equal(spawnSync('git', ['-C', folder(), 'rev-parse', '-q', '--verify', 'MERGE_HEAD']).status, 1, 'its folder was changed');
+    });
+
+    test('made a branch that conflicts, and is gone: the client sorts it out', () => {
+      accepted({ gone: true });
+      meanwhile();
+      const answer = next('--approved', 'merge it');
+      assert.match(answer, /calc\.py[^]*conflict markers[^]*--done/);
+      assert.doesNotMatch(answer, PI_TOOL);
+      code(GOOD);
+      assert.match(handIn(), /start a fresh agent/i);
+    });
+
+    test('made a branch that fails its checks beside the new base, and is gone: the client sorts it out', () => {
+      accepted({ gone: true });
+      put('app/test_calc.py', 'from calc import add\nassert add(1, 2) == 3\nimport other\n');
+      put('app/other.py', 'from calc import add\nassert add.__code__.co_argcount == 2\n');
+      git('add', '-A');
+      git('commit', '-qm', 'meanwhile');
+      const answer = next('--approved', 'merge it');
+      assert.match(answer, /The other side is now in your folder[^]*NEXT: run `bm next T1 --done/);
+      assert.ok(fs.existsSync(path.join(folder(), 'other.py')));
+    });
+
+    for (const kind of ['fix1', 'merge']) {
+      test(`got a ${kind} brief of its own: it counts as there`, () => {
+        open();
+        orchestratorsWorker(null, {}, { gone: true });
+        put(`worker.${kind}.brief.md`, 'brief\n');
+        assertForTheOrchestrator(next());
+      });
+    }
+
+    test('made a branch that cannot merge now, for a reason outside it', () => {
+      accepted({ gone: false });
+      put('app/calc.py', 'not committed\n');
+      const answer = next('--approved', 'merge it');
+      assert.match(answer, /not clean[^]*NEXT: put that right, then run `bm next T1`/);
+      assert.doesNotMatch(answer, PI_TOOL);
+      git('checkout', '-q', 'calc.py');
+      assert.match(next(), /is merged/);
+    });
   });
 
   test('a conflict with the base comes back into the folder, and the new code is reviewed again', () => {

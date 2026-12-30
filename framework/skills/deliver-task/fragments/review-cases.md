@@ -34,6 +34,14 @@ A case for a broken rule has the rule's id, such as `R3`, as its `claim`, quotes
 
 `orch_report` runs every case in a fresh copy of the branch. It refuses a pass while a contract row has no case or a case fails, and a fail while no case fails, and tells you what to change. Cases that failed an earlier review of this package run again too.
 
+**For each case that fails, say what the contract did about it, in `plan`.** The contract rows are the plan the developer worked from. Decide this only after the test fails:
+
+- `missing`: no row mentions this case, so the developer had to think of it alone.
+- `wrong`: a row does, and code that follows it has this bug.
+- `right`: a row says what should happen, and the code does not do it.
+
+This changes nothing about your verdict or this package. It is kept, so that the next plans get better.
+
 **Rules in your review file.** When the brief lists rules, add a `Spec rules` section with one line for each rule the change can reach, through the diff or through the code it calls:
 
 - `R5 holds: <path:line you read>, <why, in a few words>`

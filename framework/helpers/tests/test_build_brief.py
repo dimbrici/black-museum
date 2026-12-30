@@ -251,6 +251,14 @@ def test_sorting_out_a_merge_needs_no_plan_check(env):
     assert text.index("MERGE main for T1") < text.index("EXEC T1")
 
 
+@pytest.mark.parametrize("risk", ["MEDIUM", "HIGH"])
+def test_reviewer_is_asked_what_the_contract_did_about_each_bug(real, risk):
+    text = real.brief("reviewer", risk=risk)
+    assert "say what the contract did about it, in `plan`" in text
+    for label in ("`missing`", "`wrong`", "`right`"):
+        assert label in text
+
+
 def test_reviewer_brief(env):
     review = os.path.join(env.tmp, "T1-review.md")
     env.pkg(env.report, **MEDIUM)
