@@ -130,6 +130,37 @@ describe("after a merge", { skip }, () => {
     assert.match(notes.join("\n"), /does not say whether a better plan/);
   });
 
+  test("a bug carried over from a replaced package is judged against the plan its code was written from", async () => {
+    merged("T1", ["sum"], { integrated: false });
+    merged("T2", ["zero"]);
+    const record = (id) => JSON.parse(fs.readFileSync(path.join(repo, `.planning/ledger/${id}.checks.json`), "utf8"));
+    const both = record("T2");
+    both.review.failed.unshift(record("T1").review.failed[0]);
+    put(".planning/ledger/T2.checks.json", JSON.stringify(both));
+    fs.appendFileSync(path.join(repo, ".planning/ledger/T2.package.yaml"), "replaces: T1\n");
+    const { ask, prompts } = judge();
+    await run(ask);
+    const { prompt } = prompts[0];
+    assert.match(prompt, /## Plan of T1[^]*add three numbers \(plan of T1\)[^]*## Plan of T2/);
+    assert.match(prompt, /## Finding 1\n\nPlan: T1\n[^]*## Finding 2\n\nPlan: T2\n/);
+  });
+
+  test("a hand edit of a verdict reaches the index on the next run", async () => {
+    merged("T1", ["sum"]);
+    await run(judge(() => "real", () => "no").ask);
+    const file = `.planning/lessons/verdicts/${files("verdicts")[0]}`;
+    put(file, fs.readFileSync(path.join(repo, file), "utf8").replace("plan: no", "plan: yes"));
+    await run(judge().ask);
+    assert.match(read("index.md"), /## Waiting for a lesson/);
+    assert.doesNotMatch(read("index.md"), /would not have prevented/);
+  });
+
+  test("the plan answer may be written Yes or as true", async () => {
+    merged("T1", ["a", "b"]);
+    await run(judge(() => "real", (i) => ["Yes", true][i]).ask);
+    assert.deepEqual(notInLessons(repo), { waiting: 2, rejected: 0 });
+  });
+
   for (const verdict of ["wrong", "far-fetched"]) {
     test(`a bug the judge calls ${verdict} is kept and listed as rejected with the reason`, async () => {
       merged("T1", ["sum"]);

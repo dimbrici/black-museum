@@ -180,7 +180,7 @@ export function notInLessons(repo: string): { waiting: number; rejected: number 
   return { waiting: bugs.waiting.length, rejected: bugs.rejected.length + bugs.unpreventable.length };
 }
 
-function rebuildIndex(repo: string): void {
+export function rebuildIndex(repo: string): void {
   const off = ranked(repo).filter(({ lesson }) => lesson.status === "off");
   const parts = ["# Lessons", "Built from bugs/ and rules/. Do not edit."];
   const on = listLessons(repo);

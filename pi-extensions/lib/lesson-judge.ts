@@ -15,7 +15,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { keep, recordVerdict, VERDICTS, verdictOn } from "./lessons.ts";
+import { keep, LESSONS_DIR, rebuildIndex, recordVerdict, VERDICTS, verdictOn } from "./lessons.ts";
 import { readRequest } from "./request.ts";
 
 export interface Route {
@@ -47,6 +47,8 @@ interface Finding {
   failedAt: string;
   test: Test;
   printed: string;
+  /** The package whose plan the code was written from. */
+  planOf: string;
 }
 
 const ASK_MS = 3 * 60_000;
@@ -83,7 +85,7 @@ You also get the plan the code was written from. For each finding, say too wheth
 could have prevented it:
 - yes: the plan should have said what happens in this case and did not, or said it wrongly.
 - no: the plan said it and the code did not follow, or it is a slip that no plan would list, such
-  as a forgotten setting, or that a test or a linter catches.
+  as a forgotten setting that a linter would catch.
 
 Answer with JSON only, no other text:
 {"verdicts": [{"finding": 1, "verdict": "real" | "far-fetched" | "wrong", "why": "one line", "plan": "yes" | "no", "plan_why": "one line"}]}`;
@@ -190,6 +192,25 @@ interface Package {
 const lastLine = (text: string) => text.split("\n").map((line) => line.trim()).filter(Boolean).at(-1) ?? "";
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/**
+ * A package that corrects another takes over its failed cases, and its plan is the corrected one.
+ * The code that failed was written from the plan of the oldest package that holds the case.
+ */
+function planOf(ledger: string, id: string, failure: Case): string {
+  const file = join(ledger, `${id}.package.yaml`);
+  const old = existsSync(file) ? /^replaces:\s*["']?([^\s"']+)/m.exec(readFileSync(file, "utf8"))?.[1] : undefined;
+  const record = join(ledger, `${old}.checks.json`);
+  if (!old || !existsSync(record)) return id;
+  let failed: Case[];
+  try {
+    failed = JSON.parse(readFileSync(record, "utf8")).review?.failed ?? [];
+  } catch {
+    return id;
+  }
+  const held = failed.some((one) => one.folder === failure.folder && one.run === failure.run && one.quote === failure.quote);
+  return held ? planOf(ledger, old, failure) : id;
+}
+
 /** Save the proven bugs of every merged package, and return those still without a verdict. */
 function harvest(repo: string, date: string): Package[] {
   const ledger = join(repo, ".planning", "ledger");
@@ -227,7 +248,7 @@ function harvest(repo: string, date: string): Package[] {
       );
       if (saved) pkg.saved += 1;
       if (verdictOn(repo, bug) || pkg.findings.some((other) => other.bug === bug && other.quote === failure.quote)) continue;
-      pkg.findings.push({ bug, quote: failure.quote, claim: failure.claim, at: failure.at, failedAt: failure.failed_at, test, printed: failure.printed });
+      pkg.findings.push({ planOf: planOf(ledger, id, failure), bug, quote: failure.quote, claim: failure.claim, at: failure.at, failedAt: failure.failed_at, test, printed: failure.printed });
     }
     found.push(pkg);
   }
@@ -331,9 +352,9 @@ function together(packages: Package[]): Package[] {
     const findings = [...pkg.findings];
     for (const other of packages.slice(n + 1).flatMap((later) => later.findings)) {
       if (findings.some(({ bug }) => bug === other.bug) && !findings.some(({ bug, quote }) => bug === other.bug && quote === other.quote)) {
-        // Its code and test are those already shown; only the sentence is new.
+        // Its code and test are those already shown; only the sentence, and maybe the plan, are new.
         const same = findings.find(({ bug }) => bug === other.bug)!;
-        findings.push({ ...same, quote: other.quote, claim: other.claim });
+        findings.push({ ...same, quote: other.quote, claim: other.claim, planOf: other.planOf });
       }
     }
     return { ...pkg, findings };
@@ -355,19 +376,22 @@ async function promptFor(repo: string, { id, base, findings }: Package): Promise
   const rules = findings.some(({ claim }) => /^R\d+$/.test(claim)) && existsSync(spec) ? [`# Rules of this repository, which every change must keep like the request\n\n${readFileSync(spec, "utf8")}`] : [];
   const tests = [];
   for (const { test } of findings) tests.push(await forJudge(test));
-  const planFile = join(repo, ".planning", "ledger", `${id}.package.yaml`);
-  if (!existsSync(planFile)) throw new Error(`the plan of ${id} is not on record`);
-  const plan = `# The plan the code was written from\n\n\`\`\`yaml\n${readFileSync(planFile, "utf8").trimEnd()}\n\`\`\``;
-  const listed = findings.map(({ quote, claim, at, failedAt, printed }, n) =>
+  const plans = [...new Set(findings.map((finding) => finding.planOf))].sort().map((of) => {
+    const file = join(repo, ".planning", "ledger", `${of}.package.yaml`);
+    if (!existsSync(file)) throw new Error(`the plan of ${of} is not on record`);
+    return `## Plan of ${of}\n\n\`\`\`yaml\n${readFileSync(file, "utf8").trimEnd()}\n\`\`\``;
+  });
+  const listed = findings.map(({ quote, claim, at, failedAt, printed, planOf }, n) =>
     [
       `## Finding ${n + 1}`,
+      `Plan: ${planOf}`,
       `Sentence the reviewer says is broken${/^R\d+$/.test(claim) ? ` (rule ${claim}${at ? `, at ${at}` : ""})` : ""}:`,
       `> ${quote.replaceAll("\n", "\n> ")}`,
       `${commits.length > 1 ? `Failed at ${failedAt.slice(0, 7)}. ` : ""}Test:\n\`\`\`\n${tests[n]}\n\`\`\``,
       `Output:\n\`\`\`\n${printed}\n\`\`\``,
     ].join("\n\n"),
   );
-  return [BRIEF, `# What the person asked for\n\n${request.join("\n\n")}`, plan, ...rules, ...code, "# The findings", ...listed, `Give one verdict for each of the ${findings.length} findings.\n`].join("\n\n");
+  return [BRIEF, `# What the person asked for\n\n${request.join("\n\n")}`, "# The plan the code was written from", ...plans, ...rules, ...code, "# The findings", ...listed, `Give one verdict for each of the ${findings.length} findings.\n`].join("\n\n");
 }
 
 /** One verdict per finding in order, or an error: half an answer records nothing. */
@@ -381,7 +405,8 @@ function parse(answer: string, count: number): { verdict: string; why: string; p
   return Array.from({ length: count }, (_, n) => {
     const one = Array.isArray(given) ? given.find((entry) => Number(entry?.finding) === n + 1) : undefined;
     if (!one || !VERDICTS.includes(one.verdict)) throw new Error(`the answer gives no verdict for finding ${n + 1}`);
-    const plan = one.plan === "yes" || one.plan === "no" ? one.plan : undefined;
+    const said = String(one.plan).toLowerCase();
+    const plan = said === "yes" || said === "true" ? "yes" : said === "no" || said === "false" ? "no" : undefined;
     if (one.verdict === "real" && !plan) throw new Error(`the answer does not say whether a better plan could have prevented finding ${n + 1}`);
     return { verdict: one.verdict, why: String(one.why ?? ""), plan, planWhy: String(one.plan_why ?? "") };
   });
@@ -396,6 +421,8 @@ const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 export async function collect(repo: string, { ask = askPi, date = new Date().toISOString().slice(0, 10) } = {}): Promise<string[]> {
   try {
     const packages = harvest(repo, date);
+    // A person may have edited a verdict since the index was written.
+    if (existsSync(join(repo, LESSONS_DIR))) rebuildIndex(repo);
     const saved = packages.reduce((sum, pkg) => sum + pkg.saved, 0);
     const open = packages.filter((pkg) => pkg.findings.length > 0);
     const notes: string[] = packages.filter((pkg) => pkg.problem).map((pkg) => `lessons: the record of ${pkg.id} cannot be read: ${pkg.problem}`);
