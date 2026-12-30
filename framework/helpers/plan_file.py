@@ -154,7 +154,9 @@ def sections(repo, kind, fields):
 def form(repo, pkg_id, kind, old=None):
     title = f"correction of {old['id']}" if old else kind
     intro = note(f"Fill in every {GAP} and keep the headings. Then call bm_next with id {pkg_id}.",
-                 "Only when needed, add one of these headings: " + ", ".join(f"`## {h}`" for h in OPTIONAL) + ".")
+                 "Only when needed, add one of these headings.",
+                 ", ".join(f"`## {h}`" for h in OPTIONAL[:2]) + ": one path per line, nothing else, and no reason after it.",
+                 ", ".join(f"`## {h}`" for h in OPTIONAL[2:]) + ".")
     body = "\n\n".join(f"## {heading}\n\n{text}" for heading, text in sections(repo, kind, old or {}))
     return f"# {pkg_id}: {title}\n\n{intro}\n\n{body}\n"
 
@@ -216,7 +218,8 @@ class Reader:
 
     def paths(self, lines):
         wanted = "write one path per line, each after `- `, and nothing else"
-        found = self.items(lines, wanted)
+        # A line that is one word can only be a path, so a lost dash is no reason to refuse it.
+        found = self.items([line if bullet(line) or len(line.split()) != 1 else f"- {line.strip()}" for line in lines], wanted)
         for path in found:
             if re.search(r"\s", path) and not os.path.exists(os.path.join(self.repo, path)):
                 self.wrong(path, wanted)

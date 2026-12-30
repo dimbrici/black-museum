@@ -137,6 +137,17 @@ def test_optional_headings_reach_the_package(repo):
     assert (pkg["protected_paths"], pkg["tests_may_change"]) == (["src/a_test.py"], ["tests/t.py"])
 
 
+def test_a_path_alone_on_its_line_needs_no_dash(repo):
+    plan = new(repo)
+    got = read(repo, fill(repo, plan, **{**FILLED, "Files": "- src/a.py\ntests/t.py"}))
+    assert (got["owned_paths"], got["from_plan"]) == (["src/a.py", "tests/t.py"], [])
+
+
+def test_the_form_says_which_added_headings_hold_only_paths(repo):
+    intro = new(repo)["text"].split("\n## Goal\n")[0]
+    assert "`## Must not change`, `## Tests that may change`: one path per line, nothing else" in intro
+
+
 def test_a_bug_fix_and_a_wrapped_claim(repo):
     body = "- a works,\n  also for zero\n  shown by: make test\n  fails today: `exit 1`"
     fill(repo, new(repo), **{**FILLED, "What must be true": body, "Specs": "none: x"})
