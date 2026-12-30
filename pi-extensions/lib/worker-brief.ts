@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { briefPlan } from "./built-brief.mjs";
 import { absolute, asJson, ROLES_RELATIVE, runHelper } from "./commands.ts";
 import { sh } from "./live-workers.ts";
 import { briefMismatch } from "./relay-script.mjs";
@@ -41,7 +42,13 @@ async function skillsFor(pi: ExtensionAPI, cwd: string, role: string): Promise<s
  * file or taken from the caller, then checked for size and for the report path the
  * worker writes. It starts nothing; the caller launches the worker.
  */
-export async function prepareBrief(pi: ExtensionAPI, ctx: ExtensionContext, params: any, plan: any, reportPath: string) {
+export async function prepareBrief(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  params: { role: string; briefPath?: string; allowUnmatchedBrief?: boolean; reportPath: string },
+  plan: Exclude<ReturnType<typeof briefPlan>, { error: string }>,
+  reportPath: string,
+) {
   const cwd = ctx.cwd;
   let skills: string[];
   let briefPath: string;
@@ -51,7 +58,7 @@ export async function prepareBrief(pi: ExtensionAPI, ctx: ExtensionContext, para
     // deliver-task fragments; the build also picks the skills to attach.
     const built = await runHelper(pi, ctx, BUILD_BRIEF_RELATIVE, plan.args);
     if (built.code !== 0) throw new Error(`refused: ${(built.stderr || built.stdout).trim() || "brief build failed"}`);
-    const result = asJson(built.stdout);
+    const result = asJson<{ brief?: string; skills?: string[]; route?: unknown }>(built.stdout);
     if (!result?.brief || !Array.isArray(result.skills)) throw new Error(`build_brief gave no brief: ${built.stdout.trim()}`);
     briefPath = result.brief;
     skills = result.skills;

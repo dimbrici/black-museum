@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { herdrResult } from "./commands.ts";
+import { herdrResult, type HerdrPane } from "./commands.ts";
 import { markTold, relayAlive, relayIndex, sh, type HerdrAgent } from "./live-workers.ts";
 import { parseWorktrees, planSweep, tabsWithPanes } from "./orch-hygiene.mjs";
 import { orchestratorOnly } from "./run-identity.mjs";
@@ -44,7 +44,7 @@ export function registerSweepTool(pi: ExtensionAPI) {
       const rawPanes = (await herdrResult(pi, ["pane", "list"]))?.panes;
       const tabs = tabsWithPanes(rawTabs, rawPanes);
       const orchTab = myPaneId
-        ? tabs?.find((t: any) => t.panes.some((p: any) => p?.pane_id === myPaneId))
+        ? tabs?.find((t: { panes: HerdrPane[] }) => t.panes.some((p) => p?.pane_id === myPaneId))
         : undefined;
 
       const index = relayIndex(ctx.cwd);
