@@ -170,4 +170,4 @@ No step of bm removes a bug file or a verdict file, or writes one of them again,
 
 Kept in: `pi-extensions/lib/lessons.ts`, `pi-extensions/lib/lesson-judge.ts`
 
-Test: `pi-extensions/test/lesson-judge.test.mjs`
+Test: `pi-extensions/test/lesson-judge-kept.test.mjs`
