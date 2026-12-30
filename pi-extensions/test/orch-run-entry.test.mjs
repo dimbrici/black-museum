@@ -1,4 +1,4 @@
-// The orch_run tool as pi loads it, against a real Git repository and the real Python
+// The bm_next tool as pi loads it, against a real Git repository and the real Python
 // helpers: a package goes from its package file to the merge. Workers and herdr are faked.
 //
 // Needs pi (for its loader) and PyYAML (for the helpers). Without them it skips with an
@@ -52,7 +52,7 @@ async function loadTools() {
     },
   });
   for (const start of starts) await start({}, {});
-  return ["orch_run", "orch_open", "orch_dispatch"].map((name) => tools.find((definition) => definition.name === name));
+  return ["bm_next", "bm_open", "orch_consult"].map((name) => tools.find((definition) => definition.name === name));
 }
 
 /** What the human typed in the Orchestrator's session. */
@@ -210,7 +210,7 @@ function putPackage(id, risk = "MEDIUM") {
   return { src, reportPath, head };
 }
 
-/** A package whose implementation is reported ready, so the next orch_run call starts the reviewer. */
+/** A package whose implementation is reported ready, so the next bm_next call starts the reviewer. */
 async function packageReadyForReview(id) {
   const { src, reportPath, head } = putPackage(id);
   const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed(`do ${id}`) }];
@@ -455,7 +455,7 @@ test("a refused plan names everything at once, and is not tried again until it c
   const run = () => tool.execute("id", { id, self: true }, ...ctx);
   fillPlan(path, { ...ADD_B, Goal: "...", Files: "src/c.py and its test" });
   await assert.rejects(run(), (error) => {
-    for (const words of [/## Goal is empty/, /src\/c\.py and its test/, /the quote for exact_result is not in the human's messages/, new RegExp(`call orch_run for ${id} again`)]) assert.match(error.message, words);
+    for (const words of [/## Goal is empty/, /src\/c\.py and its test/, /the quote for exact_result is not in the human's messages/, new RegExp(`call bm_next for ${id} again`)]) assert.match(error.message, words);
     return true;
   });
   await assert.rejects(run(), /the same as when it was refused[^]*## Goal is empty/);
@@ -500,7 +500,7 @@ test("a dispatch refused because the name is taken opens no tab", async (t) => {
   assert.equal(tabsCreated, before);
 });
 
-describe("orch_dispatch", () => {
+describe("orch_consult", () => {
   const dispatch = async (n, extra = {}) => {
     const reportPath = join(root, "home", `D${n}.md`);
     put(`brief-d${n}.md`, `Look into it. Write your report to ${reportPath}\n`);

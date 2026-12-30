@@ -23,16 +23,16 @@ export interface Caller {
   noHighRisk: string;
 }
 
-/** The Orchestrator in its Pi session, with the orch_ tools. */
+/** The Orchestrator in its Pi session, with its own tools. */
 export const ORCHESTRATOR: Caller = {
   name: "the Orchestrator",
   writesCode: false,
-  goOn: (id) => `call orch_run for ${id}`,
-  handIn: (id) => `call orch_run for ${id} with shown saying how each claim was shown`,
-  approve: () => "call orch_run with mergeApproval set to their words",
-  afterStart: (id, agent) => `go on with other work or call orch_wait. When ${agent} reports, read its report, then call orch_run for ${id} again`,
+  goOn: (id) => `call bm_next for ${id}`,
+  handIn: (id) => `call bm_next for ${id} with shown saying how each claim was shown`,
+  approve: () => "call bm_next with mergeApproval set to their words",
+  afterStart: (id, agent) => `go on with other work or call orch_wait. When ${agent} reports, read its report, then call bm_next for ${id} again`,
   sameReviewer: () => "call orch_wait",
-  giveUp: "record ESCALATED with ledger_update",
+  giveUp: "record ESCALATED with ledger_add",
   noHighRisk: "",
 };
 

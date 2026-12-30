@@ -1,5 +1,5 @@
 /**
- * The engine that turns judgments into an open package, for orch_run and `bm open`.
+ * The engine that turns judgments into an open package, for bm_next and `bm open`.
  *
  * The caller says what only a mind can: the goal, the answers to the risk questions, which files
  * may change, what will be claimed. The Orchestrator writes it in a plan (plan.ts), a client gives

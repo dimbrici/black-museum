@@ -365,7 +365,7 @@ describe("decide: the orchestrator", () => {
       assert.equal(orch(toolName, { path: "src/a.py" }, true), null);
       const out = orch(toolName, { path: "src/a.py" }, false);
       assert.equal(out.block, true, toolName);
-      for (const words of [/src\/a\.py/, /orch_open/, /self: true/, /Do not search the machine/]) assert.match(out.reason, words);
+      for (const words of [/src\/a\.py/, /bm_open/, /self: true/, /Do not search the machine/]) assert.match(out.reason, words);
     }
   });
 
@@ -373,7 +373,7 @@ describe("decide: the orchestrator", () => {
     for (const verb of ORCHESTRATOR_GIT_REFUSED) {
       for (const own of [true, false]) assert.equal(orch("bash", bash(`git ${verb} x`), own).block, true, verb);
     }
-    assert.match(orch("bash", bash("git add -A && git commit -m x")).reason, /orch_run commits and merges/);
+    assert.match(orch("bash", bash("git add -A && git commit -m x")).reason, /bm_next commits and merges/);
     assert.match(orch("bash", bash("git commit -m x; git push")).reason, /only the human pushes/);
   });
 
@@ -382,7 +382,7 @@ describe("decide: the orchestrator", () => {
     for (const command of [`python3 ${script} . '{}'`, `./${script} .`, `cd x && python3 /repo/${script} .`, `bash -c "python3 ${script} ."`]) {
       const out = orch("bash", bash(command));
       assert.equal(out?.block, true, command);
-      assert.match(out.reason, /orch_open and orch_run/);
+      assert.match(out.reason, /bm_open and bm_next/);
     }
     for (const command of [`cat ${script}`, `grep -n risk ${script}`, "python3 tools/open_package.py"]) assert.equal(orch("bash", bash(command)), null, command);
     assert.equal(decide({ role: "implementation", toolName: "bash", input: bash(`python3 ${script}`) }), null);

@@ -1,7 +1,7 @@
 # `orch-dispatch.ts` — Orchestrator dispatch tools
 
-One extension, seven tools (`orch_open`, `orch_run`, `orch_dispatch`, `orch_status`, `orch_stop`,
-`orch_sweep`, `orch_check_spec_refs`), for starting a worker on the model
+One extension, seven tools (`bm_open`, `bm_next`, `orch_consult`, `orch_status`, `orch_stop`,
+`orch_sweep`, `bm_check_specs`), for starting a worker on the model
 and skills its **role** is assigned, watching it, retiring it, keeping the workspace clean, and
 checking, reviewing and merging a package.
 
@@ -9,11 +9,20 @@ Files that make up this extension:
 
 ```mermaid
 graph TD
-  E["orch-dispatch.ts<br/><i>the seven tools + the guards</i>"]
-  E --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
-  E --> PC["lib/package-commands.ts<br/><i>orch_run, and bm open and bm next</i>"]
-  E --> PL["lib/plan.ts<br/><i>orch_open: the plan as a form,<br/>and opening from it</i>"]
+  E["orch-dispatch.ts<br/><i>registers the tools, for the Orchestrator only</i>"]
+  E --> WT["lib/worker-tools.ts<br/><i>orch_consult, orch_status, orch_stop</i>"]
+  E --> SW["lib/sweep-tool.ts<br/><i>orch_sweep</i>"]
+  E --> PT["lib/package-tools.ts<br/><i>bm_open, bm_next, bm_check_specs</i>"]
+  E --> RI["lib/run-identity.mjs<br/>who this session is<br/>+ the refusal for other sessions"]
+  WT --> LW["lib/launch-worker.ts<br/><i>starts one worker</i>"]
+  PT --> LW
+  PT --> PC["lib/package-commands.ts<br/><i>bm_next, and bm open and bm next</i>"]
+  PT --> PL["lib/plan.ts<br/><i>bm_open: the plan as a form,<br/>and opening from it</i>"]
   PL --> PC
+  LW --> MR["lib/model-route.ts<br/><i>which model, and does it answer</i>"]
+  LW --> WB["lib/worker-brief.ts<br/><i>brief and skills</i>"]
+  LW --> RF["lib/relay-files.ts<br/><i>writes and starts the relay</i>"]
+  RF --> RS["lib/relay-script.mjs<br/>renders the relay script<br/>+ briefMismatch()"]
   PC --> OP["lib/open-package.ts<br/><i>judgments -> open package</i>"]
   PC --> RP["lib/run-package.ts<br/><i>carries out the open step</i>"]
   OP --> LA
@@ -22,18 +31,18 @@ graph TD
   RP --> CA
   RP --> NS["lib/next-step.ts<br/>record -> the one open step"]
   RP --> LA["lib/lanes.ts<br/>worker names + what became of them"]
-  E --> OR["lib/orch-report.mjs<br/>result path + reader"]
-  W["orch-report.ts<br/><i>in the worker: judges its stop<br/>+ the orch_report tool</i>"] --> OR
-  E --> HY["lib/orch-hygiene.mjs<br/>naming, protected panes<br/>+ four-level sweep planner"]
+  WT --> LV["lib/live-workers.ts<br/><i>which workers are out there</i>"]
+  W["orch-report.ts<br/><i>in the worker: judges its stop<br/>+ the orch_report tool</i>"] --> OR["lib/orch-report.mjs<br/>result path + reader"]
+  SW --> HY["lib/orch-hygiene.mjs<br/>naming, protected panes<br/>+ four-level sweep planner"]
   RS -.->|"the relay runs it each check"| ST["lib/session-turn.mjs<br/>fresh result or turn end<br/>from the worker's pi session"]
   ST --> OR
-  E --> OH["lib/orch-home.mjs<br/><i>where lane state lives</i>"]
-  E --> RI["lib/run-identity.mjs<br/>herdrBin / whoami / listAgents"]
+  RF --> OH["lib/orch-home.mjs<br/><i>where lane state lives</i>"]
   RS -.->|"the relay sources it at run time"| RL[".planning/orch/relay-lib.sh<br/><i>in the orchestrated repo</i>"]
-  E -.->|"reads via python3"| RO[".planning/orch/roles/models.yaml<br/>.planning/orch/roles/routing_lookup.py<br/>.planning/orch/roles/resolve_skills.py"]
+  MR -.->|"reads via python3"| RO[".planning/orch/roles/models.yaml<br/>.planning/orch/roles/routing_lookup.py"]
+  WB -.->|"reads via python3"| SK[".planning/orch/roles/resolve_skills.py"]
   RL -.->|"files / delivers"| IB["lib/orch-events.mjs<br/>relay inbox"]
   IB -.-> RIW["relay-inbox.ts<br/><i>delivers events to the Orchestrator</i>"]
-  E --> RND["lib/run-store.mjs<br/>lib/run-relay.mjs<br/><i>run_command run folders</i>"]
+  LV --> RND["lib/run-store.mjs<br/>lib/run-relay.mjs<br/><i>run_command run folders</i>"]
 ```
 
 **Co-location requirement.** `orch-dispatch.ts` and `./lib/` must travel together. A
@@ -68,12 +77,12 @@ and confirm the agent actually started a turn.
 
 ## Guard: Orchestrator-only
 
-All these tools, and `orch_wait` and `ledger_update` with them, are **registered only in the
+All these tools, and `orch_wait` and `ledger_add` with them, are **registered only in the
 Orchestrator's session**, because the Orchestrator is the sole control plane and a worker must
 not dispatch workers. Other sessions do not see them, so they do not pay for their descriptions
 with every model call. A session that gets the name later has the tools from its next prompt on.
-A session that loses the name keeps them; the tools in this file then refuse every call, while
-`orch_wait` and `ledger_update` do not check the name again.
+A session that loses the name keeps them; the seven tools above then refuse every call, while
+`orch_wait` and `ledger_add` do not check the name again.
 
 Identity is resolved in two steps, first hit wins:
 
@@ -114,7 +123,7 @@ uses the state of `<repo>`, so its events reach the Orchestrator's inbox.
 Per-consumer overrides still win over the shared root: `ORCH_RELAY_DIR`,
 `ORCH_EVENTS_DIR`, `RUN_COMMAND_RUNS_DIR`.
 
-Defined once in `lib/orch-home.mjs`; `orch_dispatch` writes the inbox path into each relay script.
+Defined once in `lib/orch-home.mjs`; `orch_consult` writes the inbox path into each relay script.
 Paths are resolved **lazily, at call time** — never captured at module load — because
 the extension host imports the module once but the right directory depends on the
 session's cwd.
@@ -124,11 +133,11 @@ session's cwd.
 
 ---
 
-## Tool 1 — `orch_dispatch`
+## Tool 1 — `orch_consult`
 
 > Start a planning or decision worker on its role's assigned model and arm a completion relay.
 
-A package's executor and reviewers are started by `orch_run` (below), through the same flow.
+A package's executor and reviewers are started by `bm_next` (below), through the same flow.
 
 ### Parameters
 
@@ -155,7 +164,7 @@ Give **either** `pane` **or** `tabLabel`.
 flowchart TD
   A["execute()"] --> G{"orchestratorOnly()<br/>name matches the orchestrator pattern?"}
   G -- no --> GR["REFUSE<br/><i>worker must not dispatch workers</i>"]
-  G -- yes --> R["routeFor, then build_brief.py (orch_run)<br/>or skillsFor (orch_dispatch)<br/>reads models.yaml, package file, role card"]
+  G -- yes --> R["routeFor, then build_brief.py (bm_next)<br/>or skillsFor (orch_consult)<br/>reads models.yaml, package file, role card"]
   R --> RQ{"routing + lookup<br/>files exist?"}
   RQ -- no --> GR2["THROW<br/>routing file not found"]
   RQ -- yes --> P{"assertProviderReady<br/>pi auth check --provider"}
@@ -240,7 +249,7 @@ the point of reading the model back at all. Never a prefix, never a substring.
 
 | Refusal | Cause |
 | --- | --- |
-| `the orch_* tools are Orchestrator-only` | session name does not match the pattern |
+| `this tool is Orchestrator-only` | session name does not match the pattern |
 | `agent name '...' must follow <task>_<role>` | `agent` does not follow `<task>_<role>` |
 | `tabLabel ... must follow '<task> - <description>'` | `tabLabel` does not follow `<task> - <description>` |
 | `routing file not found` / `routing lookup not found` / `skill resolver not found` | `.planning/orch/roles/` incomplete |
@@ -254,7 +263,7 @@ the point of reading the model back at all. Never a prefix, never a substring.
 | `an agent named 'x' already exists` | stop it first, or pick another name |
 | `could not confirm that no agent named 'x' exists` | herdr did not answer `agent get` (timeout or error); check herdr, then dispatch again |
 | `give either pane ... or tabLabel` | neither supplied |
-| `the loaded orch_dispatch predates the brief cross-check` | session predates the change: run `/reload` |
+| `the loaded extension predates the brief cross-check` | session predates the change: run `/reload` |
 
 ---
 
@@ -430,9 +439,9 @@ leaving labelled human layout panes untouched:
 3. **Untracked worktree files:** lists untracked files (such as stranded evidence reports) in linked worktrees so the Orchestrator can collect them explicitly before disposal; never deletes them.
 4. **Prunable worktrees:** runs `git worktree prune` when linked worktree directories are already gone.
 
-## Tool 5 — `orch_open`
+## Tool 5 — `bm_open`
 
-> Write a plan as a form (`plan_file.py`). The first `orch_run` opens the package from it (`open_package.py`).
+> Write a plan as a form (`plan_file.py`). The first `bm_next` opens the package from it (`open_package.py`).
 
 | Parameter | Description |
 | --- | --- |
@@ -440,7 +449,7 @@ leaving labelled human layout panes untouched:
 | `replaces` | For a correction only: the id of the open package it corrects. |
 
 It takes the next free `T<n>`, writes `.planning/ledger/<id>.plan.md` and returns its text. The Orchestrator fills it in
-with its edit or write tool; the guard allows that until the package is open. Then `orch_run` reads it. A plan with a gap,
+with its edit or write tool; the guard allows that until the package is open. Then `bm_next` reads it. A plan with a gap,
 a missing heading or a line it cannot read is refused with all its problems at once, and the same text is not tried
 again (`<id>.plan-refused.json`). A refusal the repository caused, such as a base on no branch, may be tried again.
 `<id>.package.yaml` is the fixed copy the work starts from. `bm open` takes the same judgments as JSON.
@@ -465,18 +474,18 @@ run at all is refused, also a `git` command that finds no repository there, and 
 that fails, since old and new could not be compared. A check that only fails today is told in the answer.
 
 `replaces: <id>` corrects an open package. What the new plan leaves as it was is copied, the new branch starts from the old
-one's work, the old file stays as it is, and the old package is closed: `orch_run` and the merge refuse it.
+one's work, the old file stays as it is, and the old package is closed: `bm_next` and the merge refuse it.
 The correction starts at least on the route the old package had reached, so own work that a check raised goes
 on with a worker. The fix cycles the old package used count toward the correction's limit.
 It also saves what the human typed in this session, word for word, in `.planning/ledger/<id>.request.json`
-(`lib/request.ts`). `orch_run` does the same for a package file that a Planner wrote. The file is written once:
+(`lib/request.ts`). `bm_next` does the same for a package file that a Planner wrote. The file is written once:
 a later message does not change what the package was opened for. Messages from relays (`RELAY_EVENT:`) are left
 out, and a correction keeps the words of the package it replaces. `build_brief.py` prints them above the contract
 for the worker and the reviewer; past 12,000 characters it prints the newest and names the file for the rest.
 
 Whether a package was replaced is read from the package files (`replaces`), so there is no second record.
 
-## Tool 6 — `orch_run`
+## Tool 6 — `bm_next`
 
 > Take a package from its package file to the merge, one call per stop.
 
@@ -548,10 +557,10 @@ Then it checks the change itself, with the checks listed in `.planning/orch/role
 The list is the human's: delete a line to turn a check off, or change its `then`, which says what a finding leads to:
 
 - `refuse`: the change goes back to the worker.
-- `raise medium-risk` or `raise high-risk`: the change goes on, on at least that route, so `orch_run` starts a reviewer next. A raise is saved in `<id>.checks.json` and never taken back, and the reviewer's brief says what caused it. A raise to high risk brings the full review by another model family. The plan read-back is skipped, because the code already exists. For `use: touches` the same raise is made when the package is opened, if it may change those paths, and then the read-back does come first.
+- `raise medium-risk` or `raise high-risk`: the change goes on, on at least that route, so `bm_next` starts a reviewer next. A raise is saved in `<id>.checks.json` and never taken back, and the reviewer's brief says what caused it. A raise to high risk brings the full review by another model family. The plan read-back is skipped, because the code already exists. For `use: touches` the same raise is made when the package is opened, if it may change those paths, and then the read-back does come first.
 - `note`: the finding is printed and shown to the reviewer.
 
-Two kinds of line can be added. `use: touches` with `paths` finds changed files under those paths. `run: <command>` is the human's own check: it runs in a copy of the finished code, gets the change as JSON on stdin, and exits 0 for nothing found or 1 with one finding per printed line. Its files live in `.planning/checks/`, and the main tree's version of that folder is the one that runs. Before a worker starts, `orch_run` refuses a list with a mistake in it or with a program that is not there.
+Two kinds of line can be added. `use: touches` with `paths` finds changed files under those paths. `run: <command>` is the human's own check: it runs in a copy of the finished code, gets the change as JSON on stdin, and exits 0 for nothing found or 1 with one finding per printed line. Its files live in `.planning/checks/`, and the main tree's version of that folder is the one that runs. Before a worker starts, `bm_next` refuses a list with a mistake in it or with a program that is not there.
 
 The guard refuses edits to the list and to `.planning/checks/` by any role, and the list is read from the main tree, so a branch cannot loosen it. Every run names the checks that are off. A mistake in the list, or a refusing check that cannot run, stops the run with an error instead of a pass. Without the file every check is on. The merge does not read the list: it still refuses a delta outside the owned paths and still runs the battery.
 
@@ -578,20 +587,20 @@ The rules stay in the helpers installed in `.planning/orch/roles/`:
   unless something else changed in the main tree since; then it says so and changes nothing. An
   approval that a later ledger section supersedes does not count.
 
-## Tool 7 — `orch_check_spec_refs`
+## Tool 7 — `bm_check_specs`
 
-`orch_check_spec_refs` takes no package id. It runs `check_spec_refs.py` over `.planning/specs` and
+`bm_check_specs` takes no package id. It runs `check_spec_refs.py` over `.planning/specs` and
 `docs/SPEC.md`, lists every cited file path and symbol that no longer exists, then writes the same result as a
 Markdown file. It is the first, code-only layer of the drift check; run it when a batch of packages
 reaches `INTEGRATED` or when the human asks, before dispatching the researcher with `check-drift`.
 
 | Tool | Parameter | Default | Description |
 | --- | --- | --- | --- |
-| `orch_check_spec_refs` | `out` | `.planning/drift/<today>-refs.md` | Result file, relative to the repo. |
+| `bm_check_specs` | `out` | `.planning/drift/<today>-refs.md` | Result file, relative to the repo. |
 
 ## Reviewer dispatch
 
-Before `orch_run` starts a reviewer, it
+Before `bm_next` starts a reviewer, it
 runs `check_family.py`: for a HIGH-risk package it refuses when the `reviewer` and
 `implementation` routes in `models.yaml` share a `family` (or either lacks one). It then runs
 `review_snapshot.py take`, recording `HEAD`, status and the hashes of the owned files (every file
@@ -608,7 +617,7 @@ The reviewer no longer writes its own before-and-after proof.
 sequenceDiagram
   autonumber
   participant O as Orchestrator
-  participant D as orch_run / orch_dispatch
+  participant D as bm_next / orch_consult
   participant H as herdr
   participant W as Worker pi
   participant R as Relay detached bash
@@ -617,7 +626,7 @@ sequenceDiagram
   O->>D: package id, or role, agent, briefPath, reportPath, relayTask
   D->>D: orchestratorOnly guard
   D->>D: routing_lookup.py → provider/model/thinking
-  D->>D: build_brief.py → brief (orch_run only)
+  D->>D: build_brief.py → brief (bm_next only)
   D->>D: briefMismatch(brief, reportPath)
   D->>D: pi auth check --provider
   D->>H: tab create (or reuse pane)
@@ -636,7 +645,7 @@ sequenceDiagram
   R->>R: session-turn.mjs: fresh result? (or save turn end)
   R->>I: file RELAY_EVENT (settled / question / turn_ended)
   I-->>O: deliver event
-  O->>D: read the report, then orch_run (or orch_status to look)
+  O->>D: read the report, then bm_next (or orch_status to look)
   O->>D: orch_stop    (retire)
 ```
 
@@ -658,16 +667,16 @@ sequenceDiagram
 | `ORCH_TARGET` | *discovered* | Pin the control-plane agent to wake. |
 | `.planning/orch/orch-home` | — | One-line pin file naming this repo's state root. |
 
-Compile-time constants in `orch-dispatch.ts`:
+Compile-time constants:
 
-| Constant | Value | Meaning |
-| --- | --- | --- |
-| `MAX_BRIEF_BYTES` | `100_000` | Larger briefs are refused; prompt with the path instead. |
-| `DEFAULT_CONFIRM_MS` | `25_000` | Turn + model confirmation window. |
-| `DEFAULT_STOP_MS` | `60_000` | Stop timeout. |
-| `POLL_MS` | `1_500` | Stop polling interval. |
-| `DEFAULT_EXEC_MS` | `60_000` | Timeout on every command the extension runs (herdr included). |
-| `SESSION_SCAN_BYTES` | `262_144` | Head of the session file scanned for the model id. |
+| Constant | Where (`lib/`) | Value | Meaning |
+| --- | --- | --- | --- |
+| `MAX_BRIEF_BYTES` | `worker-brief.ts` | `100_000` | Larger briefs are refused; prompt with the path instead. |
+| `DEFAULT_CONFIRM_MS` | `launch-worker.ts` | `25_000` | Turn + model confirmation window. |
+| `DEFAULT_STOP_MS` | `worker-tools.ts` | `60_000` | Stop timeout. |
+| `POLL_MS` | `commands.ts` | `1_500` | Stop polling interval. |
+| `DEFAULT_EXEC_MS` | `live-workers.ts` | `60_000` | Timeout on every command the extension runs (herdr included). |
+| `SESSION_SCAN_BYTES` | `model-route.ts` | `262_144` | Head of the session file scanned for the model id. |
 
 ---
 

@@ -1,5 +1,5 @@
 /**
- * Open a package, and take it further: what orch_run does in a Pi session, and
+ * Open a package, and take it further: what bm_next does in a Pi session, and
  * `bm open` and `bm next` in a terminal. The caller brings its hands: how to run a helper script
  * and how to look at, start and prompt a worker. Everything else is here, so both do the same.
  */

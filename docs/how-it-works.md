@@ -7,8 +7,8 @@ The linked framework sources below own the rules, including qualifications that 
 ## Roles before procedures
 
 The [Orchestrator](../framework/roles/orchestrator.md) is the control plane: it classifies work, resolves dependencies, assigns workers, gathers evidence, and reports. The rules every role shares are in the [house-rules skill](../framework/skills/house-rules/SKILL.md).
-It may do low-risk work itself, only in the folder that `orch_run` gives it. It does not do delegated work, change Git, or act on live systems.
-It owns the ledger and local `tsk` board, rather than delegating their state changes to relays. Only its session has the `ledger_update` tool.
+It may do low-risk work itself, only in the folder that `bm_next` gives it. It does not do delegated work, change Git, or act on live systems.
+It owns the ledger and local `tsk` board, rather than delegating their state changes to relays. Only its session has the `ledger_add` tool.
 
 The [Planner](../framework/roles/planner.md) writes contracts for settled work; it does not design new behavior, judge results, or control workers.
 The [Executor](../framework/roles/executor.md), named `implementation` in routing, is the only worker that edits code, within its contracted files and assignment.
@@ -81,9 +81,9 @@ High risk (risk tier HIGH, several packages, or raised by the human) follows the
 The route is never below the risk tier.
 
 A Planner is required only when the work must be split into multiple acceptance packages.
-Otherwise, the Orchestrator writes the plan itself, in the form `orch_open` gives it, and `orch_run` opens the package from it and fills in every fact code can know. It may still call a Planner when the contract is hard to get right.
+Otherwise, the Orchestrator writes the plan itself, in the form `bm_open` gives it, and `bm_next` opens the package from it and fills in every fact code can know. It may still call a Planner when the contract is hard to get right.
 Small effort never overrides the Planner trigger.
-Nobody hand-writes a worker brief: `orch_run` builds each implementation and review brief from the package file and the short worker texts in [`deliver-task/fragments/`](../framework/skills/deliver-task/fragments/), so the worker never reads the whole delivery skill.
+Nobody hand-writes a worker brief: `bm_next` builds each implementation and review brief from the package file and the short worker texts in [`deliver-task/fragments/`](../framework/skills/deliver-task/fragments/), so the worker never reads the whole delivery skill.
 The Orchestrator checks Planner-authored package files without rewriting them; its own get a pre-dispatch self-check.
 A direct package found deficient after that check goes to a Planner for a new package, not an in-place patch or correction cycle.
 A Planner's specification doubt gets one clarification round with the Architect; a genuinely new decision returns to the Question Pool.
@@ -109,7 +109,7 @@ The ledger records the stop reason.
 
 A passing review accepted by the Orchestrator establishes acceptance, not integration into the shipping tree.
 The human must authorize integration separately, or explicitly pre-authorize its exact scope in the recorded `auto` mode; otherwise approval remains `pending`. An approval of a finished package covers that commit; changed code needs a new one.
-After acceptance, the Orchestrator runs merge-back with `orch_run` as the package's closing step, never as a new acceptance package.
+After acceptance, the Orchestrator runs merge-back with `bm_next` as the package's closing step, never as a new acceptance package.
 The tool refuses without the recorded authorization, aborts on a conflict or a regression, and hands a conflict back to the package's executor instead of discarding changes.
 Dependent work unlocks only after prerequisites are accepted and any prerequisite worktree changes are integrated.
 
@@ -128,7 +128,7 @@ Acceptance requires unchanged behavior plus measurable simplification; merge-bac
 ## Human gates and safety boundaries
 
 The human must explicitly authorize the exact repository-edit scope before edits; standing bookkeeping and approved-batch exceptions are limited as described below.
-For a package, `orch_run` prepares the branch and worktree and commits the Orchestrator's own work. The merge needs the human's recorded approval.
+For a package, `bm_next` prepares the branch and worktree and commits the Orchestrator's own work. The merge needs the human's recorded approval.
 The human must separately authorize every other Git action and its exact scope.
 The human must explicitly authorize reading a secret for that exact case; workers must not search for alternative credentials.
 The human must give separate explicit approval for deployment; permission to edit files does not include deployment.
@@ -143,7 +143,7 @@ Before edits, workers inspect a non-secret baseline and preserve unexplained or 
 Each file has one writable owner.
 Baseline drift, unexpected changes, requirement conflict, secret exposure, unauthorized actions, or unresolved ambiguity stop affected work.
 Policy instructions are not a complete security sandbox; a tool's presence does not grant permission to use it.
-Some of these rules are enforced, not only stated: [the worker guard](../pi-extensions/guard.ts) refuses an Executor's Git commands that move history or the working tree, and any dispatched worker's read of a secret file. It also refuses to start `pi` from a shell, because pi takes a word it does not know as a prompt and opens a paid session. It acts only on agents started with `--orch-role`, which `orch_run` and `orch_dispatch` pass, and on the Orchestrator, whether pi or herdr names it.
+Some of these rules are enforced, not only stated: [the worker guard](../pi-extensions/guard.ts) refuses an Executor's Git commands that move history or the working tree, and any dispatched worker's read of a secret file. It also refuses to start `pi` from a shell, because pi takes a word it does not know as a prompt and opens a paid session. It acts only on agents started with `--orch-role`, which `bm_next` and `orch_consult` pass, and on the Orchestrator, whether pi or herdr names it.
 For configuration with live-cluster effects, policy additionally requires bounded offline proof of the exact artifact before deployment.
 
 ## The control loop and completion signals
@@ -152,12 +152,12 @@ The repeated control loop is: classify, check authority, assign, collect evidenc
 The framework enforces five inward-only rings (`portable < harness < roles < helpers < pi-extensions`) checked by [`check_scope.py`](../framework/helpers/check_scope.py).
 [`orchdoc.ts`](../pi-extensions/orchdoc.ts) re-reads `orchestrator.md`, `house-rules/SKILL.md`, and its approval list into the Orchestrator's system prompt on every turn.
 The routing [assignment file](../framework/roles/models.yaml) selects replaceable model-service data, not role authority or risk policy.
-The [shared model lookup](../framework/helpers/routing_lookup.py) and [skill resolver](../framework/helpers/resolve_skills.py) supply model assignments and role-bound `--skill` paths to `orch_run` and `orch_dispatch`.
+The [shared model lookup](../framework/helpers/routing_lookup.py) and [skill resolver](../framework/helpers/resolve_skills.py) supply model assignments and role-bound `--skill` paths to `bm_next` and `orch_consult`.
 The [dispatch extension](../pi-extensions/orch-dispatch.ts) checks service availability, validates `<task>_<role>` and `<task> - <description>` names, passes explicit `--model` and `--skill` flags, and reads the actual session model back.
 Invalid or unavailable assignments stop dispatch rather than silently selecting a fallback. The reviewer may use its optional assigned and ready `reviewer_backup` instead.
 For HIGH-risk work, dispatch refuses a reviewer whose route has the Executor's model family (`family` in `models.yaml`), and it records the tree before every review so a later check can prove the reviewer changed nothing.
 
-`orch_run` starts a package's workers and `orch_dispatch` the others (passing `--orch-result` and `--orch-kind` so the worker gets `orch_report`) and each arms a watch-only relay; `orch_status` reads live state, session model, the worker's result outcome, and the last turn it ended.
+`bm_next` starts a package's workers and `orch_consult` the others (passing `--orch-result` and `--orch-kind` so the worker gets `orch_report`) and each arms a watch-only relay; `orch_status` reads live state, session model, the worker's result outcome, and the last turn it ended.
 `orch_stop` requests retirement, checks disappearance before closing an unlabelled pane, and closes the tab once its last pane is gone.
 `orch_sweep` runs the four-level workspace hygiene sweep: kills orphaned relays, closes empty task tabs in the current workspace (never labelled layout panes), lists untracked files in linked worktrees, and prunes gone worktrees.
 An orchestrated worker is done when it stops. Its session (`pi-extensions/orch-report.ts`) then checks the report file (and git, for an implementation) and writes `<report>.result.json`. Only judgments come from the worker, with the `orch_report` tool: a verdict, a block, a question.

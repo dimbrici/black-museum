@@ -1,5 +1,5 @@
 // Tests for lib/run-identity.mjs: the one answer to "which session is this, and is it the
-// Orchestrator?" that the guard, the rulebook, the orch_* tools and the inbox share.
+// Orchestrator?" that the guard, the rulebook, its tools and the inbox share.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";

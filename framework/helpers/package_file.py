@@ -33,7 +33,7 @@ entry with "*" or "?" is a glob on the whole path where wildcards never cross
 file or a folder, matching the path itself and everything under entry/.
 
 request_path(repo, id), request(repo, id): the human's own messages, a JSON list in
-.planning/ledger/<ID>.request.json that orch_run or `bm open` saved; [] without that file.
+.planning/ledger/<ID>.request.json that bm_next or `bm open` saved; [] without that file.
 changed(repo, base, branch): the files a branch changed; a moved file counts under both names.
 
 spec_refs(pkg): list of (path, heading or None) from specs; [] for specs_none.

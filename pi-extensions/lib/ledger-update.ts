@@ -8,7 +8,7 @@
  *           the file does not exist. Existing bytes are never touched.
  * There is no rewrite, edit or delete, so a ledger file can only grow. Every appended section
  * ends with a `recorded:` line from the clock, because a model does not know the date.
- * Package files are not written here: orch_run writes them from the plan (plan.ts).
+ * Package files are not written here: bm_next writes them from the plan (plan.ts).
  *
  * Corrections: an append may name, in `supersedes`, the heading of an earlier section in
  * the same file. The new section then opens with a `Supersedes: <heading>` line, and the
@@ -47,7 +47,7 @@ export interface LedgerResult {
 /** A refusal: the write did not happen, and the message says what to do instead. */
 export class LedgerRefusal extends Error {
   constructor(message: string) {
-    super(`ledger_update refused: ${message} Nothing was written.`);
+    super(`ledger_add refused: ${message} Nothing was written.`);
     this.name = "LedgerRefusal";
   }
 }
@@ -197,7 +197,7 @@ export function ledgerUpdate({ cwd, operation, file, heading, supersedes, body }
     throw new LedgerRefusal(`unknown operation "${String(operation)}". Use "create" or "append"; nothing else writes the ledger.`);
   }
   if (file.endsWith(".package.yaml")) {
-    throw new LedgerRefusal(`${file} is a package file, and orch_run writes those from the plan. To correct one, call orch_open with type correction and replaces set to its id.`);
+    throw new LedgerRefusal(`${file} is a package file, and bm_next writes those from the plan. To correct one, call bm_open with type correction and replaces set to its id.`);
   }
   checkFileName(file);
   if (body.trim() === "") throw new LedgerRefusal("the body is empty or only whitespace.");

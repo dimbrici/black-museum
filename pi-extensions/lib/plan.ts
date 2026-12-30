@@ -1,8 +1,8 @@
 /**
  * The plan a package is opened from: `.planning/ledger/<ID>.plan.md`.
  *
- * orch_open has plan_file.py write it as a form, the Orchestrator fills it in like any other file,
- * and orch_run opens the package from it. The package file is the fixed copy: from then on the plan
+ * bm_open has plan_file.py write it as a form, the Orchestrator fills it in like any other file,
+ * and bm_next opens the package from it. The package file is the fixed copy: from then on the plan
  * is history, and the guard keeps it shut.
  */
 
@@ -51,7 +51,7 @@ export async function openFromPlan(cwd: string, id: string, words: string[], han
   } catch (error) {
     if (!(error instanceof PlanRefused)) throw error;
     writeFileSync(refusalPath(cwd, id), `${JSON.stringify({ seen, said: error.message })}\n`, "utf8");
-    throw new Error(`${error.message}\nCorrect all of this in ${path}, then call orch_run for ${id} again.`);
+    throw new Error(`${error.message}\nCorrect all of this in ${path}, then call bm_next for ${id} again.`);
   }
 }
 

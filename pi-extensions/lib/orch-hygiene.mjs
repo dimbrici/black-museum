@@ -1,4 +1,4 @@
-// Pure workspace-hygiene rules enforced by orch_dispatch, orch_stop, and orch_sweep.
+// Pure workspace-hygiene rules enforced by orch_consult, orch_stop, and orch_sweep.
 // Kept free of pi runtime imports so every naming, layout-pane, and sweep invariant
 // can be tested directly under `node --test`.
 

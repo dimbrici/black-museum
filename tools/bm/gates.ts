@@ -1,6 +1,6 @@
 // `bm open`, `bm next` and `bm verdict`: the gates for an agent that works without the
 // orchestrator. The client plans, writes the code and starts its own reviewer; the engine that
-// orch_open and orch_run use sets the risk, runs the checks and merges.
+// bm_open and bm_next use sets the risk, runs the checks and merges.
 //
 // The record is the orchestrator's own (.planning/ledger, and the state folder of the
 // repository), so either can go on where the other stopped.

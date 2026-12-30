@@ -279,12 +279,12 @@ function refuseOrchestrator(what, why) {
 }
 
 const DO_INSTEAD =
-  "Do this instead: open a plan with orch_open, fill in the file it names, then call orch_run with its id. For low-risk work you do " +
+  "Do this instead: open a plan with bm_open, fill in the file it names, then call bm_next with its id. For low-risk work you do " +
   "yourself, pass self: true and edit in the folder it names; otherwise a worker does it. Do not search the machine for another way.";
 
 /**
  * The Orchestrator's rule. It edits only a plan that waits to be opened and the folder of a package it
- * does itself, and never changes Git itself: orch_run commits and merges, and only the human pushes.
+ * does itself, and never changes Git itself: bm_next commits and merges, and only the human pushes.
  */
 function decideOrchestrator({ toolName, args, mayEdit }) {
   if (toolName === "edit" || toolName === "write") {
@@ -297,10 +297,10 @@ function decideOrchestrator({ toolName, args, mayEdit }) {
     if (verbs.includes("push")) {
       return refuseOrchestrator("`git push`", "only the human pushes. Tell the human which branch needs pushing; do not retry.");
     }
-    if (verbs.length) return refuseOrchestrator(`\`git ${verbs[0]}\``, `orch_run commits and merges. ${DO_INSTEAD}`);
+    if (verbs.length) return refuseOrchestrator(`\`git ${verbs[0]}\``, `bm_next commits and merges. ${DO_INSTEAD}`);
     const [script] = ownScripts(args.command);
     if (script) {
-      return refuseOrchestrator(`\`${script}\``, "this script is a part of orch_open and orch_run, and running it by hand skips their checks. " +
+      return refuseOrchestrator(`\`${script}\``, "this script is a part of bm_open and bm_next, and running it by hand skips their checks. " +
         "Call the tool; when it refuses, correct what it names, or tell the human.");
     }
   }
@@ -357,7 +357,7 @@ function refusePi(command) {
     block: true,
     reason:
       `The guard refused \`${command}\`: it starts a new paid session, because pi reads any word it does not know as a prompt. ` +
-      "To see the models, run `pi --list-models`; for the subcommands, `pi --help`. Workers are started by orch_run.",
+      "To see the models, run `pi --list-models`; for the subcommands, `pi --help`. Workers are started by bm_next.",
   };
 }
 

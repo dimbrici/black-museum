@@ -153,7 +153,7 @@ def sections(repo, kind, fields):
 
 def form(repo, pkg_id, kind, old=None):
     title = f"correction of {old['id']}" if old else kind
-    intro = note(f"Fill in every {GAP} and keep the headings. Then call orch_run with id {pkg_id}.",
+    intro = note(f"Fill in every {GAP} and keep the headings. Then call bm_next with id {pkg_id}.",
                  "Only when needed, add one of these headings: " + ", ".join(f"`## {h}`" for h in OPTIONAL) + ".")
     body = "\n\n".join(f"## {heading}\n\n{text}" for heading, text in sections(repo, kind, old or {}))
     return f"# {pkg_id}: {title}\n\n{intro}\n\n{body}\n"
