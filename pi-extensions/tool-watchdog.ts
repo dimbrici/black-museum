@@ -58,19 +58,19 @@ export default function (pi: ExtensionAPI) {
     if (typeof timer?.unref === "function") timer.unref();
   });
 
-  pi.on("tool_execution_start", async (event: any) => {
+  pi.on("tool_execution_start", async (event) => {
     if (gate.orchestrator) return;
-    watch.onStart(event ?? {}, nowSec());
+    watch.onStart(event ?? ({} as typeof event), nowSec());
   });
 
-  pi.on("tool_execution_update", async (event: any) => {
+  pi.on("tool_execution_update", async (event) => {
     if (gate.orchestrator) return;
-    watch.onUpdate(event ?? {}, nowSec());
+    watch.onUpdate(event ?? ({} as typeof event), nowSec());
   });
 
-  pi.on("tool_execution_end", async (event: any) => {
+  pi.on("tool_execution_end", async (event) => {
     if (gate.orchestrator) return;
-    watch.onEnd(event ?? {}, nowSec());
+    watch.onEnd(event ?? ({} as typeof event), nowSec());
   });
 
   pi.on("session_shutdown", async () => {

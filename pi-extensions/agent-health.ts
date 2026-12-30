@@ -24,7 +24,7 @@ export default function (pi: ExtensionAPI) {
   const state = createState();
   const emit = (data: { active: boolean; label?: string }) => pi.events.emit("herdr:blocked", data);
 
-  pi.on("agent_end", async (event: any) => {
+  pi.on("agent_end", async (event) => {
     onAgentEnd(state, event?.messages);
   });
 
