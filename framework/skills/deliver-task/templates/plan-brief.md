@@ -1,6 +1,6 @@
 # plan-brief template (Orchestrator → planner)
 
-Target size: ~40 lines. The Orchestrator fills each section; anything not listed here does not go into a planner brief. The planner does not write task or review briefs: it writes package files, and `orch_run` builds the briefs from them.
+Target size: ~40 lines. The Orchestrator fills each section; anything not listed here does not go into a planner brief. The planner does not write task or review briefs: it writes package files, and `bm_next` builds the briefs from them.
 
 ## P1 — Task (what to produce)
 

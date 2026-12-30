@@ -133,7 +133,7 @@ we did X, we saw Y, so we needed Z, and the thing that gives us Z is the
   ```text
   trace c370…  (one run)                     ← trace: the whole tree, one id
   └─ orchestrator session   0.0 – 13.2 s     ← span: one timed step
-     └─ orch_dispatch       1.5 –  8.7 s
+     └─ orch_consult       1.5 –  8.7 s
         └─ worker session   1.8 –  8.3 s     ← parent link
   ```
 

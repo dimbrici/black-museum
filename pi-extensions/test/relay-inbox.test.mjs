@@ -550,7 +550,7 @@ describe("orch_wait", () => {
   });
 
   /**
-   * One worker as orch_dispatch leaves it, with herdr's answer about it. `told` is what the relay
+   * One worker as orch_consult leaves it, with herdr's answer about it. `told` is what the relay
    * leaves behind once it has reported the end. `others` are more workers by name.
    */
   function worker(fake, { status = "working", relayRuns = true, result, session = "", herdr, told = false, others = {} } = {}) {

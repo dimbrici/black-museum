@@ -172,12 +172,12 @@ describe("package files", () => {
     });
   }
 
-  test("orch_open writes them, and the refusal says so", () => {
+  test("bm_open writes them, and the refusal says so", () => {
     seed("T12.package.yaml", "id: T12\n");
     for (const operation of ["create", "append"]) {
       assert.throws(
         () => write({ operation, file: "T12.package.yaml", heading: "h", body: "b" }),
-        (error) => error.name === "LedgerRefusal" && /orch_open/.test(error.message) && /replaces/.test(error.message),
+        (error) => error.name === "LedgerRefusal" && /bm_open/.test(error.message) && /replaces/.test(error.message),
       );
     }
     assert.equal(read("T12.package.yaml"), "id: T12\n");
