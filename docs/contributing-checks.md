@@ -1,10 +1,11 @@
 # Repository checks
 
 Every check is a [pre-commit](https://pre-commit.com/) hook. Most come from upstream hook
-repositories, pinned by tag; `pre-commit autoupdate` moves the pins. Five hooks are local
+repositories, pinned by tag; `pre-commit autoupdate` moves the pins. Seven hooks are local
 because no upstream hook covers them: this repository's privacy rules, the extension test
-suite, the branch-name check, the commit-message guard, and the framework ring-boundary
-check (`framework/helpers/check_scope.py`). Two hooks inspect
+suite, the pytest suites, the branch-name check, the commit-message guard, the framework
+ring-boundary check (`framework/helpers/check_scope.py`), and the ban on explicit `any` in
+TypeScript. Two hooks inspect
 commit messages instead of files; see [Commit messages](#commit-messages).
 
 ## Install
@@ -71,9 +72,11 @@ pull request, through the upstream `pre-commit/action`.
 | conventional-pre-commit | compilerla/conventional-pre-commit, commit-msg | the commit message follows Conventional Commits |
 | branch-name | local, `.github/scripts/check-branch-name.sh`, pre-commit and pre-push | the branch starts with a Conventional Commit type, such as `feat/` or `fix/` |
 | framework-scope | local, `framework/helpers/check_scope.py`, pre-commit (local commits only; CI skips it) | enforces the five-ring dependency rule (`portable < harness < roles < helpers < pi-extensions`) and zero cycles across `framework/` and `pi-extensions/`; the rings are listed in the script |
+| no-explicit-any | local, `language: node` with pinned Biome, pre-commit | no explicit `any` in TypeScript (`suspicious/noExplicitAny`, every other rule off); herdr's own `herdr-agent-state.ts` is excluded |
 
-No hook parses JavaScript or TypeScript on its own. The test suite loads those files for
-real, which is stronger evidence than a syntax check, so `repo-tests` covers them.
+`no-explicit-any` parses TypeScript but checks only that one rule; no hook type-checks it
+or parses JavaScript on its own. The test suite loads those files for real, which is
+stronger evidence than a syntax check, so `repo-tests` covers them.
 
 Markdown link targets are not verified: markdownlint checks structure, and no maintained
 hook checks relative targets without a nodeenv bootstrap or a Rust build from source. A
