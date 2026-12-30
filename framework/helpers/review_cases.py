@@ -25,7 +25,8 @@ ignores `review_cases`, so a plain `pytest` does not collect that folder and sta
   pass         every contract row has a case (no rule needs one), and every case passes
   fail         at least one case fails
 
-A case that failed a review (checks_record, `failed`) is run again in every later review of the
+A case that failed a review (checks_record, `failed`, with the commit it failed on and what it
+printed) is run again in every later review of the
 package, whether or not the next reviewer lists it. A package that replaces this one takes them
 over, except those that quote words it no longer holds, such as a contract row it corrects or a
 rule whose quoted words changed.
@@ -198,7 +199,8 @@ def judge(repo, pkg, review, result):
         if code in CANNOT_RUN:
             problems.append(f"{said}\n  It cannot run in a clean copy of the branch.")
         elif code != 0:
-            failing.append({"folder": folder, **case})
+            # A case that failed before keeps its first commit and output.
+            failing.append({"folder": folder, "failed_at": head, "printed": output, **case})
             if passing:
                 problems.append(said)
     if not passing and not failing:

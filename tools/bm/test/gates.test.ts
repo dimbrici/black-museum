@@ -52,7 +52,7 @@ const ledger = () => fs.readFileSync(path.join(repo, '.planning/ledger/T1.md'), 
 const states = () => [...ledger().matchAll(/^## (.*)$/gm)].map((match) => match[1]);
 
 function bm(args: string[], cwd = repo) {
-  const env = { ...process.env, ORCH_HOME: path.join(root, 'state'), HERDR_BIN: '/nonexistent' };
+  const env = { ...process.env, PATH: `${path.join(root, 'bin')}${path.delimiter}${process.env.PATH}`, ORCH_HOME: path.join(root, 'state'), HERDR_BIN: '/nonexistent' };
   const res = spawnSync(process.execPath, [CLI_PATH, ...args], { cwd, env, encoding: 'utf8' });
   return { code: res.status, out: res.stdout + res.stderr };
 }
@@ -86,6 +86,9 @@ beforeEach(() => {
   put('app/test_calc.py', 'from calc import add\nassert add(1, 2) == 3\n');
   put('app/.gitignore', '.planning/\n');
   put('task.md', TASK);
+  // The judge asks a model through Pi. No test may reach a real one.
+  fs.mkdirSync(path.join(root, 'bin'));
+  fs.writeFileSync(path.join(root, 'bin', 'pi'), `#!/bin/sh\ncat > ${path.join(root, 'asked.md')}\necho '{"verdicts": [{"finding": 1, "verdict": "real", "why": "the task asked for three"}]}'\n`, { mode: 0o755 });
   git('add', '-A');
   git('commit', '-qm', 'init');
   const orch = path.join(repo, '.planning/orch');
@@ -139,6 +142,27 @@ describe('a client agent without an orchestrator', { skip }, () => {
     assert.equal(states().at(-1), 'INTEGRATED');
     assert.match(ledger(), /human: yes, merge it/);
     for (const name of [/orch_/, /Orchestrator itself/]) assert.doesNotMatch(ledger(), name);
+  });
+
+  test('after the merge, the bug the review proved is in the lesson store with the judge\'s verdict', () => {
+    open();
+    next();
+    code(WRONG);
+    handIn();
+    writeReview('add(1, 2, 3) gives 3\n');
+    assert.equal(verdict({ outcome: 'fail', cases: [CASE] }).code, 0);
+    next();
+    code(GOOD);
+    handIn({ ...SHOWN, fixed: 'c is added' });
+    writeReview();
+    assert.equal(verdict({ outcome: 'pass', cases: [CASE] }).code, 0);
+    assert.ok(!fs.existsSync(path.join(repo, '.planning/lessons')), 'nothing before the merge');
+    next();
+    const merged = next('--approved', 'yes, merge it');
+    assert.match(merged, /integrated: T1 is merged[^]*lessons: 1 new bug saved; the judge called 1 real and rejected 0\./);
+    const [bug] = fs.readdirSync(path.join(repo, '.planning/lessons/bugs'));
+    assert.match(fs.readFileSync(path.join(repo, '.planning/lessons/verdicts', bug), 'utf8'), /^verdict: real\n/);
+    assert.match(fs.readFileSync(path.join(root, 'asked.md'), 'utf8'), /Make `add` handle three numbers[^]*return a \+ b\n[^]*Finding 1/);
   });
 
   test('a failed review counts, also when the client changes the code and hands it in at once', () => {

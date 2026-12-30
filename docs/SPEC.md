@@ -163,3 +163,11 @@ Known gap: an edit by hand is only reported, by `bm lessons learn`, and only aga
 Kept in: `pi-extensions/lib/lessons.ts`
 
 Test: `pi-extensions/test/lessons.test.mjs`
+
+## R19: A judged bug is kept
+
+No step of bm removes a bug file or a verdict file, or writes one of them again, also when the judge rejects the bug or cannot be asked.
+
+Kept in: `pi-extensions/lib/lessons.ts`, `pi-extensions/lib/lesson-judge.ts`
+
+Test: `pi-extensions/test/lesson-judge.test.mjs`

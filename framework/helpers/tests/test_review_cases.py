@@ -407,3 +407,15 @@ def test_a_failing_cases_line_names_its_at_when_it_has_one(repo):
         "case 2 (C1, at src/a.py:4)",
         "prints.py",
     )
+
+
+def test_a_failed_case_keeps_the_commit_it_failed_on_and_what_it_printed(repo):
+    """The lessons step judges a proven bug later, so the record has to say where and how it failed."""
+    failed_on = git(repo, "rev-parse", "pkg/T1")
+    failed_on = getattr(failed_on, "stdout", failed_on).strip()
+    assert record(repo, "fail", PRINTS).returncode == 0
+    fix(repo)
+    assert record(repo, "pass", ADD_WORKS, PRINTS).returncode == 0
+    (kept,) = checks_record.load(repo, "T1")["review"]["failed"]
+    assert kept["failed_at"] == failed_on
+    assert "AssertionError: 2.0 s" in kept["printed"]

@@ -3,7 +3,7 @@
 
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
-import { checkLessons, learn, LESSONS_DIR, listLessons } from '../../pi-extensions/lib/lessons.ts';
+import { checkLessons, learn, LESSONS_DIR, listLessons, notInLessons } from '../../pi-extensions/lib/lessons.ts';
 import { repoRoot } from '../../pi-extensions/lib/orch-home.mjs';
 import { BmError } from './util.ts';
 
@@ -39,6 +39,8 @@ function repository(): string {
 function list(cwd: string, print: Print): number {
   const lines = listLessons(cwd);
   for (const line of lines.length > 0 ? lines : ['no lessons yet']) print(line);
+  const { waiting, rejected } = notInLessons(cwd);
+  if (waiting + rejected > 0) print(`Bugs with no lesson: ${waiting} waiting, ${rejected} rejected by the judge. See ${LESSONS_DIR}/index.md.`);
   print('Add one with `bm lessons learn <lesson.json>`.');
   return 0;
 }

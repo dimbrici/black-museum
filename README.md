@@ -26,7 +26,7 @@ bm next T1                               # does every open step, then says what 
 bm verdict T1 verdict.json               # the reviewer hands in its verdict and its tests
 ```
 
-A bug that got through can be kept as a lesson, with its failing test, under `.planning/lessons/`:
+A bug that got through can be kept as a lesson, with its failing test, under `.planning/lessons/`. After a merge, bm saves each bug the review proved there by itself, and the `judge` model in `models.yaml` says whether it is a real problem:
 
 ```bash
 bm lessons                     # what this repository has learned
