@@ -1,7 +1,7 @@
 /**
  * The workers that are out there now, and which of them need the Orchestrator.
  *
- * orch_status, orch_run and orch_sweep look workers up here one by one. orch_wait asks
+ * orch_status, bm_next and orch_sweep look workers up here one by one. orch_wait asks
  * `checkWorkers` about all of them, so that a quiet wait costs no model call.
  */
 

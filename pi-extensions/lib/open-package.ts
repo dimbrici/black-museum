@@ -1,5 +1,5 @@
 /**
- * The engine of orch_open and `bm open`: turn judgments into an open package.
+ * The engine of bm_open and `bm open`: turn judgments into an open package.
  *
  * The caller says what only a mind can: the goal, the answers to the risk questions, which files
  * may change, what will be claimed. open_package.py fills in every fact and writes the package

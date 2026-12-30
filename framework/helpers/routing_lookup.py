@@ -2,7 +2,7 @@
 """Resolve an orchestrator role to the provider and model assigned to it.
 
 This is the ONE implementation of the routing rule. The shell launcher and the
-orchestrator's `orch_dispatch` tool both call it, so they cannot drift apart the
+orchestrator's `orch_consult` tool both call it, so they cannot drift apart the
 way a hand-copied constant would.
 
     routing_lookup.py <routing.yaml> <role>     print "<provider> <model> [<thinking>]"

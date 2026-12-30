@@ -1,5 +1,5 @@
 /**
- * The engine of orch_run and `bm next`: read what the record says about a package, carry out the
+ * The engine of bm_next and `bm next`: read what the record says about a package, carry out the
  * one step that is open, and go on until a worker is busy or someone has to decide.
  *
  *   read-back (high risk) -> implementation -> handoff check -> review -> fix cycles
@@ -206,7 +206,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       case "answer":
         return {
           outcome: "question",
-          text: `${workers[step.work]!.agent} asks: ${step.question}\nNEXT: call orch_run for ${id} with message set to the answer.`,
+          text: `${workers[step.work]!.agent} asks: ${step.question}\nNEXT: call bm_next for ${id} with message set to the answer.`,
         };
       case "decide":
         if (step.work === "implementation" && ownWork(workers)) return workOn(ownWork(workers)!, `${step.why}.`);
@@ -239,7 +239,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
         if (merged.code === MERGE_CONFLICT || merged.code === MERGE_REGRESSION) return handBack(output(merged));
         return {
           outcome: "merge_failed",
-          text: `${output(merged)}\nNEXT: when the branch has to change, call orch_run with message telling the executor what to do.`,
+          text: `${output(merged)}\nNEXT: when the branch has to change, call bm_next with message telling the executor what to do.`,
         };
       }
       case "record_merge":
@@ -307,7 +307,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const step = nextStep(world.facts);
     if (step.do !== "start" || step.work !== "implementation") {
       const busy = workers.implementation?.agent;
-      throw new Error(`${id} has no work to start${busy ? `: ${busy} has it` : ""}. Call orch_run without self to see what is open.`);
+      throw new Error(`${id} has no work to start${busy ? `: ${busy} has it` : ""}. Call bm_next without self to see what is open.`);
     }
     return startOwn(step);
   }
@@ -404,7 +404,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const { agent, report } = world.workers[work]!;
     if (caller.writesCode && work === "review") return `NEXT: ${caller.sameReviewer(id, report)}.`;
     if (world.seen[work]!.agent === "gone") return `${agent} is gone.`;
-    return `NEXT: call orch_run with message to tell ${agent} how to go on, or stop it with orch_stop and call orch_run for a new worker. When neither helps, record BLOCKED or ESCALATED with ledger_update.`;
+    return `NEXT: call bm_next with message to tell ${agent} how to go on, or stop it with orch_stop and call bm_next for a new worker. When neither helps, record BLOCKED or ESCALATED with ledger_add.`;
   }
 
   /** The worker the open step is about; the executor, when its finished work has to change. */
@@ -418,7 +418,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     if (work === "implementation" && ownWork(world.workers)) throw new Error(`you are doing ${id} yourself, so there is no worker to tell.`);
     const worker = work && world.workers[work];
     if (!work || !worker || worker.void || world.seen[work]!.agent === "gone") {
-      throw new Error(`no worker of ${id} is there to read the message. Call orch_run without it to see what is open.`);
+      throw new Error(`no worker of ${id} is there to read the message. Call bm_next without it to see what is open.`);
     }
     await tell(work, worker, message);
     return { outcome: "waiting", text: `told ${worker.agent}. NEXT: call orch_wait.` };
@@ -449,7 +449,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const worker = world.workers.implementation!;
     if (world.seen.implementation!.agent === "gone") {
       writeDispatch(cwd, id, "implementation", { ...worker, void: true });
-      return { outcome: "handoff_failed", text: `${failed}\n${worker.agent} is gone. NEXT: call orch_run again to start a new executor on the same branch.` };
+      return { outcome: "handoff_failed", text: `${failed}\n${worker.agent} is gone. NEXT: call bm_next again to start a new executor on the same branch.` };
     }
     if (worker.returned >= MAX_RETURNS) {
       return { outcome: "handoff_failed", text: `${failed}\nIt went back to ${worker.agent} ${worker.returned} times already. ${howToGoOn("implementation")}` };

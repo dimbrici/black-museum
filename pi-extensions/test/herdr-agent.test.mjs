@@ -2,7 +2,7 @@
 //
 // Only herdr's own agent_not_found answer means the agent is absent. A timeout, a
 // socket error or unreadable output means "unknown": treating it as absent would let
-// orch_dispatch replace a live worker and orch_stop report a live worker as gone.
+// orch_consult replace a live worker and orch_stop report a live worker as gone.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -61,10 +61,11 @@ describe("readAgentGet: properties", () => {
 
 describe("the orchestrator tools", () => {
   test("reads every herdr agent get through readAgentGet", async () => {
-    const { readFileSync } = await import("node:fs");
+    const { readFileSync, readdirSync } = await import("node:fs");
     const { join } = await import("node:path");
     const read = (...path) => readFileSync(join(import.meta.dirname, "..", ...path), "utf8");
-    const text = read("orch-dispatch.ts") + read("relay-inbox.ts") + read("lib", "live-workers.ts");
+    const lib = readdirSync(join(import.meta.dirname, "..", "lib")).filter((name) => name.endsWith(".ts"));
+    const text = read("orch-dispatch.ts") + read("relay-inbox.ts") + lib.map((name) => read("lib", name)).join("\n");
     const calls = text.match(/"agent",\s*"get"/g) ?? [];
     assert.equal(calls.length, 1, "one herdr agent get call site");
     assert.match(text, /readAgentGet\(await sh\(pi, "herdr", \["agent", "get", target\]\)\)/);
