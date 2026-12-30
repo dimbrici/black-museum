@@ -82,7 +82,8 @@ const run = (file: string, args: string[], options: { cwd?: string; input?: stri
   new Promise<{ code: number; stdout: string; stderr: string }>((done) => {
     const { input, ...rest } = options;
     const child = execFile(file, args, { ...rest, encoding: "utf8", maxBuffer: ASK_BYTES }, (error, stdout, stderr) => {
-      const code = !error ? 0 : typeof error.code === "number" ? error.code : 1;
+      // Not 1, which some commands use for "nothing found".
+      const code = !error ? 0 : typeof error.code === "number" ? error.code : 2;
       done({ code, stdout, stderr: stderr || (error?.message ?? "") });
     });
     // A child that left early closes its end; its exit code says what happened.
@@ -183,7 +184,6 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 function harvest(repo: string, date: string): Package[] {
   const ledger = join(repo, ".planning", "ledger");
   if (!existsSync(ledger)) return [];
-  const seen = new Map<string, string>();
   const found: Package[] = [];
   for (const file of readdirSync(ledger).filter((name) => name.endsWith(".checks.json")).sort()) {
     const id = file.slice(0, -".checks.json".length);
@@ -216,10 +216,7 @@ function harvest(repo: string, date: string): Package[] {
         date,
       );
       if (saved) pkg.saved += 1;
-      // One test may stand behind several sentences: each is judged, within the package that brought it first.
-      const first = seen.get(bug) ?? id;
-      if (first !== id || verdictOn(repo, bug) || pkg.findings.some((other) => other.bug === bug && other.quote === failure.quote)) continue;
-      seen.set(bug, id);
+      if (verdictOn(repo, bug) || pkg.findings.some((other) => other.bug === bug && other.quote === failure.quote)) continue;
       pkg.findings.push({ bug, quote: failure.quote, claim: failure.claim, at: failure.at, failedAt: failure.failed_at, test, printed: failure.printed });
     }
     found.push(pkg);
@@ -228,76 +225,109 @@ function harvest(repo: string, date: string): Package[] {
 }
 
 /** Not part of the program: tests, as in the test of the judge, and files nobody reads. */
-const LEFT_OUT = /(^|\/)(tests?|__tests__|fixtures|node_modules|vendor|dist)\/|(^|\/)test_[^/]*$|[._](test|spec)\.[^/]*$|(^|\/)(package-lock\.json|[^/]*\.lock|[^/]*-lock\.yaml)$/;
+const LEFT_OUT =
+  /(^|\/)(tests?|__tests__|fixtures|node_modules|vendor|dist)\/|(^|\/)test_[^/]*\.py$|\.(test|spec)\.[^/]*$|_test\.go$|(^|\/)(package-lock\.json|npm-shrinkwrap\.json|packages\.lock\.json|go\.sum|bun\.lockb|[^/]*\.lock|[^/]*-lock\.yaml)$/;
 const stem = (file: string) => file.replace(/^.*\//, "").replace(/\..*$/, "");
 
-/** The text of many files at a commit, from one Git process. A file that is not there is left out. */
-function contents(repo: string, commit: string, files: string[]): Promise<Map<string, string>> {
+interface Blob {
+  id: string;
+  size: number;
+}
+
+/** The text of many files, by object id, from one Git process. */
+function contents(repo: string, files: [string, Blob][]): Promise<Map<string, string>> {
   return new Promise((done, fail) => {
     const child = execFile("git", ["-C", repo, "cat-file", "--batch"], { encoding: "buffer", maxBuffer: 4 * ASK_BYTES }, (error, out) => {
       if (error) return fail(new Error(`cannot read the reviewed code: ${error.message}`));
       const found = new Map<string, string>();
       let at = 0;
-      for (const file of files) {
+      for (const [file] of files) {
         const end = out.indexOf(10, at);
-        const head = out.subarray(at, end).toString("utf8");
+        const size = / blob (\d+)$/.exec(out.subarray(at, end).toString("utf8"))?.[1];
         at = end + 1;
-        const size = / blob (\d+)$/.exec(head)?.[1];
         if (size === undefined) continue;
         found.set(file, out.subarray(at, at + Number(size)).toString("utf8"));
         at += Number(size) + 1;
       }
       done(found);
     });
-    child.stdin?.end(files.map((file) => `${commit}:${file}\n`).join(""));
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(files.map(([, { id }]) => `${id}\n`).join(""));
   });
 }
 
 /** The program as it was when the review failed: what the package changed comes first. */
-async function codeAt(repo: string, base: string, commit: string, more: string[]): Promise<string> {
+async function codeAt(repo: string, base: string, commit: string, more: string[], limit: number): Promise<string> {
+  // With -z, paths come as they are: no quoting, whatever is in the name.
   const git = async (...args: string[]) => {
-    // Paths are wanted as they are, also outside ASCII.
-    const res = await run("git", ["-C", repo, "-c", "core.quotepath=off", ...args]);
+    const res = await run("git", ["-C", repo, ...args]);
     // git grep exits 1 when nothing matches.
     if (res.code !== 0 && !(args[0] === "grep" && res.code === 1)) throw new Error(`cannot read the reviewed code: ${res.stderr.trim()}`);
-    return res.stdout.split("\n").filter(Boolean);
+    return res.stdout.split("\0").filter(Boolean);
   };
-  const mine = (file: string) => !file.startsWith(".planning/") && !LEFT_OUT.test(file);
-  const sizes = new Map<string, number>();
-  for (const line of await git("ls-tree", "-r", "-l", commit)) {
-    const [head, file] = line.split("\t");
-    sizes.set(file, Number(head.split(/ +/)[3]));
+  const named = (lines: string[]) => new Set(lines.map((line) => line.slice(commit.length + 1)));
+  // Neither binary files nor submodules are program text, and they must take no room.
+  const text = named(await git("grep", "-I", "-l", "-z", "-e", "", commit));
+  const blobs = new Map<string, Blob>();
+  for (const line of await git("ls-tree", "-r", "-l", "-z", commit)) {
+    const tab = line.indexOf("\t");
+    const [, type, id, size] = line.slice(0, tab).split(/ +/);
+    const file = line.slice(tab + 1);
+    if (type === "blob" && (text.has(file) || size === "0") && !file.startsWith(".planning/")) blobs.set(file, { id, size: Number(size) });
   }
-  const changed = [...new Set([...more, ...(await git("diff", "--name-only", `${base}...${commit}`)).filter(mine)])];
-  // Connected: it names a changed file, or a changed file names it.
-  const words = changed.map(stem).filter((word) => word.length > 2);
-  const naming = words.length ? await git("grep", "-l", "-w", "-F", ...words.flatMap((word) => ["-e", word]), commit) : [];
-  const connected = new Set(naming.map((line) => line.slice(line.indexOf(":") + 1)));
-  const fits = changed.filter((file) => (sizes.get(file) ?? 0) <= CODE_LIMIT);
-  const ownText = [...(await contents(repo, commit, fits)).values()].join("\n");
-  const rank = (file: string) => (connected.has(file) || (stem(file).length > 2 && ownText.includes(stem(file))) ? 0 : 1) * 2 + (file.endsWith(".md") ? 1 : 0);
-  const rest = [...sizes.keys()].filter((file) => mine(file) && !changed.includes(file)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const touched = await git("diff", "--name-only", "--no-renames", "-z", `${base}...${commit}`);
+  const removed = touched.filter((file) => !file.startsWith(".planning/") && !LEFT_OUT.test(file));
+  const changed = [...new Set([...more.filter((file) => blobs.has(file)), ...removed])];
 
   // Picked by size before any file is read, so a large repository costs no more than a small one.
-  const picked: string[] = [];
+  const picked: [string, Blob][] = [];
   let size = 0;
   let left = 0;
-  for (const file of [...changed, ...rest]) {
-    const bytes = sizes.get(file) ?? 0;
-    if (size + bytes > CODE_LIMIT) left += 1;
+  const pick = (file: string) => {
+    const blob = blobs.get(file);
+    if (!blob) return;
+    if (size + blob.size > limit) left += 1;
     else {
-      size += bytes;
-      picked.push(file);
+      size += blob.size;
+      picked.push([file, blob]);
     }
-  }
-  const texts = await contents(repo, commit, picked);
-  const parts = picked.flatMap((file) => {
-    const text = texts.get(file);
-    if (text === undefined) return sizes.has(file) ? [] : [`## ${file}\n\n(removed by the change)`];
-    return text.includes("\0") ? [] : [`## ${file}\n\n\`\`\`\n${text}\`\`\``];
-  });
+  };
+  changed.forEach(pick);
+  const own = await contents(repo, picked);
+  const ownText = [...own.values()].join("\n");
+  // Connected: it names a changed file, or a changed file names it.
+  const words = changed.map(stem).filter((word) => word.length > 2);
+  const connected = words.length ? named(await git("grep", "-I", "-l", "-z", "-w", "-F", ...words.flatMap((word) => ["-e", word]), commit)) : new Set<string>();
+  const rank = (file: string) => (connected.has(file) || (stem(file).length > 2 && ownText.includes(stem(file))) ? 0 : 1) * 2 + (file.endsWith(".md") ? 1 : 0);
+  [...blobs.keys()]
+    .filter((file) => !changed.includes(file) && !LEFT_OUT.test(file))
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+    .forEach(pick);
+
+  const texts = await contents(repo, picked);
+  const parts = picked.map(([file]) => `## ${file}\n\n\`\`\`\n${texts.get(file) ?? ""}\`\`\``);
+  const present = new Set(await git("ls-tree", "-r", "--name-only", "-z", commit));
+  parts.unshift(...removed.filter((file) => !present.has(file)).map((file) => `## ${file}\n\n(removed by the change)`));
   if (left > 0) parts.push(`(${left} more ${left === 1 ? "file is" : "files are"} not shown, to keep this short enough to read)`);
   return parts.join("\n\n");
+}
+
+/**
+ * One test may stand behind several sentences, also in several packages. A bug gets one verdict,
+ * so the package that asks first asks about all of them; the later ones stay in case it cannot.
+ */
+function together(packages: Package[]): Package[] {
+  return packages.map((pkg, n) => {
+    const findings = [...pkg.findings];
+    for (const other of packages.slice(n + 1).flatMap((later) => later.findings)) {
+      if (findings.some(({ bug }) => bug === other.bug) && !findings.some(({ bug, quote }) => bug === other.bug && quote === other.quote)) {
+        // Its code and test are those already shown; only the sentence is new.
+        const same = findings.find(({ bug }) => bug === other.bug)!;
+        findings.push({ ...same, quote: other.quote, claim: other.claim });
+      }
+    }
+    return { ...pkg, findings };
+  });
 }
 
 async function promptFor(repo: string, { id, base, findings }: Package): Promise<string> {
@@ -307,8 +337,8 @@ async function promptFor(repo: string, { id, base, findings }: Package): Promise
   const commits = [...new Set(findings.map(({ failedAt }) => failedAt))];
   const code = [];
   for (const commit of commits) {
-    const lines = findings.filter(({ failedAt, at }) => failedAt === commit && at).map(({ at }) => at!.replace(/:\d+$/, ""));
-    code.push(`# The code${commits.length > 1 ? ` at ${commit.slice(0, 7)}` : ""}`, await codeAt(repo, base, commit, lines));
+    const lines = findings.filter(({ failedAt, at }) => failedAt === commit && at).map(({ at }) => at!.replace(/:\d+(-\d+)?$/, ""));
+    code.push(`# The code${commits.length > 1 ? ` at ${commit.slice(0, 7)}` : ""}`, await codeAt(repo, base, commit, lines, CODE_LIMIT / commits.length));
   }
   // A rule of the repository binds like the request, so the judge has to see it.
   const spec = join(repo, "docs", "SPEC.md");
@@ -363,7 +393,9 @@ export async function collect(repo: string, { ask = askPi, date = new Date().toI
       notes.push(`lessons: ${count(waiting, "bug")} saved and not judged, because ${ROLES}/models.yaml assigns no judge. Add a \`judge\` role with provider, model and thinking.`);
       return notes;
     }
-    for (const pkg of open) {
+    for (const candidate of together(open)) {
+      const pkg = { ...candidate, findings: candidate.findings.filter(({ bug }) => !verdictOn(repo, bug)) };
+      if (pkg.findings.length === 0) continue;
       let reached = false;
       try {
         const prompt = await promptFor(repo, pkg);
