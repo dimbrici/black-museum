@@ -22,6 +22,8 @@ export interface Caller {
   /** A reviewer that has not judged yet; `report` is where its review goes. */
   sameReviewer(id: string, report: string): string;
   giveUp: string;
+  /** For a package that the ledger calls BLOCKED or ESCALATED, which only the Orchestrator writes. */
+  reopen: string;
   noHighRisk: string;
 }
 
@@ -36,6 +38,7 @@ export const ORCHESTRATOR: Caller = {
   afterStart: (id, agent) => `go on with other work or call orch_wait. When ${agent} reports, read its report, then call bm_next for ${id} again`,
   sameReviewer: () => "call orch_wait",
   giveUp: "record ESCALATED with ledger_add",
+  reopen: "settle that, then append the state it is in now with ledger_add",
   noHighRisk: "",
 };
 
@@ -54,5 +57,6 @@ export const CLIENT: Caller = {
   afterStart: (id) => `start a fresh agent that did not write the code, and give it that brief as its task. When it has handed in its verdict, run \`bm next ${id}\``,
   sameReviewer: (id, report) => `let the reviewer finish, or start a fresh agent with the same brief, ${briefOf(report)}. It hands in with \`bm verdict ${id} <file>\`; then run \`bm next ${id}\``,
   giveUp: "tell the human what is in the way",
+  reopen: "only the orchestrator can take that back. NEXT: tell the human what is in the way",
   noHighRisk: HIGH_RISK,
 };

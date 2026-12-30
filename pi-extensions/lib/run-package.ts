@@ -22,7 +22,7 @@ import { assign, closeOwn, laneState, ownWork, readDispatches, writeDispatch } f
 import type { Assignment, Dispatch, Dispatches, Sighting } from "./lanes.ts";
 import { fixLoop, packageLedger, planChecked } from "./ledger-update.ts";
 import type { FixLoop } from "./ledger-update.ts";
-import { nextStep } from "./next-step.ts";
+import { isHalted, nextStep } from "./next-step.ts";
 import type { LaneName, PackageFacts, Route, Step } from "./next-step.ts";
 
 export type HelperStep = "status" | "handoff" | "compareReview" | "recordReview" | "merge" | "prepareFolder" | "ownWork";
@@ -209,6 +209,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
           text: `${workers[step.work]!.agent} asks: ${step.question}\nNEXT: call bm_next for ${id} with message set to the answer.`,
         };
       case "decide":
+        if (isHalted(world.facts)) return { outcome: "blocked", text: `${id} needs a decision: ${step.why}; ${caller.reopen}.` };
         if (step.work === "implementation" && ownWork(workers)) return workOn(ownWork(workers)!, `${step.why}.`);
         return { outcome: "blocked", text: `${id} needs a decision: ${step.why}.${step.work ? `\n${howToGoOn(step.work)}` : caller.writesCode ? `\nNEXT: ${caller.giveUp}.` : ""}` };
       case "record_plan_check":

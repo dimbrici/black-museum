@@ -200,6 +200,18 @@ describe('a client agent without an orchestrator', { skip }, () => {
     assert.doesNotMatch(answers.join('\n'), PI_TOOL);
   });
 
+  test('a package that the orchestrator halted is for the orchestrator, and the answer says so', () => {
+    open();
+    for (const state of ['BLOCKED', 'ESCALATED']) {
+      fs.appendFileSync(path.join(repo, '.planning/ledger/T1.md'), `\n## ${state}\n\nwaits for a decision\n`);
+      const answer = next();
+      assert.match(answer, new RegExp(`the ledger says ${state}`));
+      assert.match(answer, /only the orchestrator/);
+      assert.match(answer, /NEXT: tell the human/);
+      assert.doesNotMatch(answer, PI_TOOL);
+    }
+  });
+
   test('a conflict with the base comes back into the folder, and the new code is reviewed again', () => {
     open();
     next();
