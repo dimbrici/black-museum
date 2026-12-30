@@ -16,8 +16,10 @@ secret, stays in the history that is merged.
 
 The report goes to the package's `report`, with `<report>.result.json` beside it, exactly as a
 worker's does; check_report.py then judges both alike. Prints {"commit": "<sha>"}, or
-{"conflicts": [...]} for --take-base. Any problem: "own_work: <problem>" on stderr, exit 1 when
-the work has to change and exit 2 when this could not run.
+{"merging": <bool>, "refused": <Git's words or null>} for --take-base: whether the base is in the
+worktree now, not committed yet. Without either, the branch held all of it already. Any problem:
+"own_work: <problem>" on stderr, exit 1 when the work has to change and exit 2 when this could
+not run.
 """
 
 import json
@@ -56,6 +58,10 @@ def must(cwd, *args):
     return res.stdout.strip()
 
 
+def _merging(tree):
+    return git(tree, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0
+
+
 def _refuse_markers(tree):
     left = []
     for name in must(tree, "diff", "--name-only", "-z", "HEAD").split("\0"):
@@ -81,7 +87,7 @@ def commit(repo, pkg, squash=True):
     if not tree or not os.path.isdir(tree):
         return checks_record.branch_head(repo, pkg["branch"])
     must(tree, "add", "-A", *package_file.STATUS_PATHSPEC)
-    merging = git(tree, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0
+    merging = _merging(tree)
     if merging:
         _refuse_markers(tree)
         must(tree, "commit", "-q", "--no-edit")
@@ -159,8 +165,10 @@ def hand_in(repo, pkg, shown):
 
 def take_base(repo, pkg):
     tree = folder(repo, pkg)
-    git(tree, "merge", "--no-ff", "--no-commit", pkg["base"])
-    return {"conflicts": must(tree, "diff", "--name-only", "--diff-filter=U").splitlines()}
+    res = git(tree, "merge", "--no-ff", "--no-commit", pkg["base"])
+    merging = _merging(tree)
+    refused = res.returncode != 0 and not merging
+    return {"merging": merging, "refused": (res.stderr or res.stdout).strip() if refused else None}
 
 
 def main(argv):

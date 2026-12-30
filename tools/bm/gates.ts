@@ -141,8 +141,10 @@ const helperIn = (cwd: string): Helper => async (script, args, timeout = HELPER_
 /** Whether any brief was written for this report: `.brief.md`, or `.fix1.brief.md` and `.merge.brief.md` (built-brief.mjs). */
 function hasBrief(report: string): boolean {
   const stem = `${path.basename(report, '.md')}.`;
+  // Exact, because the id of another package can start with this one and a dot.
+  const kinds = /^((fix\d+|merge)\.)?brief\.md$/;
   const dir = path.dirname(report);
-  return fs.existsSync(dir) && fs.readdirSync(dir).some((name) => name.startsWith(stem) && name.endsWith('.brief.md'));
+  return fs.existsSync(dir) && fs.readdirSync(dir).some((name) => name.startsWith(stem) && kinds.test(name.slice(stem.length)));
 }
 
 function hands(cwd: string): Hands {
