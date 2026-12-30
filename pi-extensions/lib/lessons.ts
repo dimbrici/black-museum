@@ -22,6 +22,7 @@ const STATUSES = ["on", "off", "locked"];
 const IN_PLAN = ["yes", "no", "unknown"];
 /** A bug file is evidence, so tools that tidy Markdown are told to leave it alone. */
 const UNTOUCHED = "<!-- markdownlint-disable -->\n<!-- prettier-ignore-start -->\n";
+const UNTOUCHED_END = "<!-- prettier-ignore-end -->\n";
 const FIELDS = ["lesson", "rule", "should_have", "did", "test", "fix", "in_plan", "planner_had"];
 
 export interface Learned {
@@ -60,9 +61,9 @@ function fields(text: string): Record<string, string> {
   const found: Record<string, string> = {};
   let key = "";
   for (const line of text.split(/\r?\n/)) {
-    const start = /^([a-z][a-z ]*):(.*)$/.exec(line);
+    const start = /^([a-z][a-z ]*):(.*)$/i.exec(line);
     if (start) {
-      key = start[1];
+      key = start[1].toLowerCase();
       found[key] = start[2].trim();
     } else if (key && /^\s+\S/.test(line)) found[key] = `${found[key]} ${line.trim()}`.trim();
     else key = "";
@@ -70,9 +71,13 @@ function fields(text: string): Record<string, string> {
   return found;
 }
 
+/** The `bugs:` line and the indented lines that go on with it. */
+const BUGS_LINE = /^bugs:.*(\r?\n[ \t]+\S.*)*/im;
+
 function broken(text: string, bugs: string[]): string {
-  if (/^(<{7}|={7}|>{7})/m.test(text)) return "has merge conflict markers; solve the conflict first";
-  const listed = /^bugs:.*\n\s*[-*+][ \t]/m.test(text);
+  if (/^(<{7}|>{7})( |$)/m.test(text)) return "has merge conflict markers; solve the conflict first";
+  // An id that starts a line anywhere else is a list written another way.
+  const listed = /^\s*([-*+]|\d+[.)])?\s*B\d{8}-/m.test(text.replace(BUGS_LINE, ""));
   if (listed || bugs.some((id) => !/^B[\w-]+$/.test(id))) return "needs its bug ids on the bugs: line, with commas between them and nothing else";
   return "";
 }
@@ -167,11 +172,12 @@ function parse(input: Record<string, unknown>) {
  * The id is the day and a hash, not a counter, so two branches cannot give different bugs the
  * same one. A bug is known again by the hash in its file name, never by what the file holds,
  * which a tool or a hand may have changed. Its test is what makes it the same bug. Once the
- * planner had a lesson, a return with another fix is a new bug: that is what the second count
+ * planner had this lesson, a return with another fix is a new bug: that is what the second count
  * counts.
  */
 function saveBug(repo: string, bug: ReturnType<typeof parse>, date: string): { id: string; saved: boolean } {
-  const identity = bug.plannerHad === "none" ? bug.test : [bug.test, bug.plannerHad, bug.fix].join("\0");
+  const returned = list(bug.plannerHad).includes(bug.lesson);
+  const identity = returned ? [bug.test, bug.lesson, bug.fix].join("\0") : bug.test;
   const hash = createHash("sha256").update(identity).digest("hex").slice(0, 8);
   const old = names(folder(repo, "bugs")).find((file) => file.endsWith(`-${hash}.md`));
   if (old) return { id: old.slice(0, -".md".length), saved: false };
@@ -190,7 +196,7 @@ function saveBug(repo: string, bug: ReturnType<typeof parse>, date: string): { i
   mkdirSync(folder(repo, "bugs"), { recursive: true });
   // Written whole or not at all: a call that is cut off leaves no half a bug behind.
   const part = folder(repo, "bugs", `${id}.part`);
-  writeFileSync(part, `${UNTOUCHED}${head}\n\ntest:\n\n${fence}text\n${bug.test}\n${fence}\n`);
+  writeFileSync(part, `${UNTOUCHED}${head}\n\ntest:\n\n${fence}text\n${bug.test}\n${fence}\n${UNTOUCHED_END}`);
   renameSync(part, folder(repo, "bugs", `${id}.md`));
   return { id, saved: true };
 }
@@ -207,8 +213,7 @@ function link(repo: string, name: string, id: string, rule: string): void {
   if (bugs.includes(id)) return;
   const text = readFileSync(file, "utf8");
   const line = `bugs: ${[...bugs, id].join(", ")}`;
-  const old = /^bugs:.*(\r?\n[ \t]+\S.*)*/m;
-  writeFileSync(file, old.test(text) ? text.replace(old, line) : `${text.replace(/\n*$/, "\n")}${line}\n`);
+  writeFileSync(file, BUGS_LINE.test(text) ? text.replace(BUGS_LINE, line) : `${text.replace(/\n*$/, "\n")}${line}\n`);
 }
 
 /**

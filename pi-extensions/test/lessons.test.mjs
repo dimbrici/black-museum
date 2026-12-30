@@ -51,7 +51,7 @@ describe("learn", () => {
       read(`bugs/${ID}.md`),
       `<!-- markdownlint-disable -->\n<!-- prettier-ignore-start -->\nid: ${ID}\ndate: 2026-12-30\nshould have: a failed payment lookup is retried\n` +
         "did: one failed lookup stopped the whole run\nfix: commit a1b2c3\nin the plan: no\n" +
-        "planner had the lesson: none\n\ntest:\n\n```text\ndef test_lookup():\n    assert run() == 'done'\n```\n",
+        "planner had the lesson: none\n\ntest:\n\n```text\ndef test_lookup():\n    assert run() == 'done'\n```\n<!-- prettier-ignore-end -->\n",
     );
     assert.equal(
       read("rules/outside-calls-can-fail.md"),
@@ -220,6 +220,8 @@ describe("files that something else touched", () => {
     ["merge conflict markers", () => "rule: R.\n<<<<<<< HEAD\nbugs: B1\n=======\nbugs: B2\n>>>>>>> one\nstatus: on\nreason:\n", /conflict/],
     ["a bulleted list of bugs", (id) => `rule: R.\nbugs:\n  - ${id}\nstatus: on\nreason:\n`, /bugs: line/],
     ["a list that is not indented", (id) => `rule: R.\nbugs:\n- ${id}\nstatus: on\nreason:\n`, /bugs: line/],
+    ["a numbered list of bugs", (id) => `rule: R.\nbugs:\n1. ${id}\nstatus: on\nreason:\n`, /bugs: line/],
+    ["a list that goes on without an indent", (id) => `rule: R.\nbugs: ${id},\n${id}\nstatus: on\nreason:\n`, /bugs: line/],
     ["a note under the bugs line", (id) => `rule: R.\nbugs: ${id}\n  (keep this one)\nstatus: on\nreason:\n`, /bugs: line/],
   ];
   for (const [what, content, message] of broken) {
@@ -233,6 +235,14 @@ describe("files that something else touched", () => {
       assert.match(checkLessons(repo).join("\n"), message);
     });
   }
+
+  test("writes into a lesson with harmless notes, rules and underlines", () => {
+    learn(repo, BUG, "2026-12-30");
+    fs.writeFileSync(file(rules), `Rule: R.\nBugs: ${ID}\n\n- see the runbook\nNotes\n=======\nStatus: on\nReason:\n`);
+    learn(repo, other(2), "2026-12-30");
+    assert.equal(read(rules), `Rule: R.\nbugs: ${ID}, ${idOf("assert 2")}\n\n- see the runbook\nNotes\n=======\nStatus: on\nReason:\n`);
+    assert.deepEqual(checkLessons(repo), []);
+  });
 
   test("reads a status whatever its capitals", () => {
     learn(repo, BUG, "2026-12-30");
@@ -254,6 +264,11 @@ describe("a bug that comes back", () => {
     assert.match(read("index.md"), /^2 bugs \(1 after the planner had it\)/m);
     assert.equal(learn(repo, back, "2027-01-03").saved, false);
     assert.equal(learn(repo, { ...back, fix: "commit e5" }, "2027-01-04").saved, true);
+  });
+
+  test("is not counted again because the planner had some other lesson", () => {
+    learn(repo, BUG, "2026-12-30");
+    assert.equal(learn(repo, { ...BUG, planner_had: "something-else" }, "2027-01-02").saved, false);
   });
 });
 
