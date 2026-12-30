@@ -15,7 +15,7 @@ import { dirname } from "node:path";
 
 export const RESULT_SUFFIX = ".result.json";
 
-/** What a worker was dispatched to do. orch_dispatch passes it as `--orch-kind`. */
+/** What a worker was dispatched to do. orch_consult passes it as `--orch-kind`. */
 export const KINDS = Object.freeze(["implementation", "review", "readback", "other"]);
 
 /**

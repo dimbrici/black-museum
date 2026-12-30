@@ -120,3 +120,17 @@ export function whenOrchestrator(pi, start, env = process.env) {
 export function isOrchestrator(pi, env = process.env) {
   return isOrchestratorName(sessionIdentity(pi, env).name);
 }
+
+/** Refuse outside the Orchestrator session. Returns a message, or null to proceed. */
+export function orchestratorOnly(pi) {
+  const { name, source } = sessionIdentity(pi);
+  if (!isOrchestratorName(name)) {
+    const who = name ? `"${name}" (from ${source})` : `${source}`;
+    return (
+      `refused: this tool is Orchestrator-only, and this session identifies as ${who}. ` +
+      "The Orchestrator is the sole control plane, so a worker must not dispatch or stop workers. " +
+      "If this really is the Orchestrator, give it a name with /name orchestrator."
+    );
+  }
+  return null;
+}

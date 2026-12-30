@@ -17,7 +17,7 @@
 # ---------------------------------------------------------------------------
 # HOW TO USE
 # ---------------------------------------------------------------------------
-# Sourced by a generated relay (orch_dispatch writes that script), so normally you
+# Sourced by a generated relay (orch_consult writes that script), so normally you
 # never call this directly. When writing one by hand:
 #
 #   RELAY_LOG=/tmp/orch/<repo>/relay/T123-relay.log   # optional; status trail
@@ -29,7 +29,7 @@
 # Recognised environment:
 #
 #   ORCH_TARGET      pin the control-plane agent to wake (default: discovered)
-#   ORCH_EVENTS_DIR  relay inbox. orch_dispatch works it out and
+#   ORCH_EVENTS_DIR  relay inbox. orch_consult works it out and
 #                    writes it into the script; without it events go as text prompts
 #   REPO_ROOT        override the derived repo root
 #

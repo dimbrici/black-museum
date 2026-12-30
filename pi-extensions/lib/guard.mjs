@@ -265,12 +265,12 @@ function refuseOrchestrator(what, why) {
 }
 
 const DO_INSTEAD =
-  "Do this instead: open a package with orch_open, then call orch_run with its id. For low-risk work you do " +
+  "Do this instead: open a package with bm_open, then call bm_next with its id. For low-risk work you do " +
   "yourself, pass self: true and edit in the folder it names; otherwise a worker does it. Do not search the machine for another way.";
 
 /**
  * The Orchestrator's rule. It edits only in the folder of a package it does itself, and never
- * changes Git itself: orch_run commits and merges, and only the human pushes.
+ * changes Git itself: bm_next commits and merges, and only the human pushes.
  */
 function decideOrchestrator({ toolName, args, ownFolder }) {
   if (toolName === "edit" || toolName === "write") {
@@ -283,7 +283,7 @@ function decideOrchestrator({ toolName, args, ownFolder }) {
     if (verbs.includes("push")) {
       return refuseOrchestrator("`git push`", "only the human pushes. Tell the human which branch needs pushing; do not retry.");
     }
-    if (verbs.length) return refuseOrchestrator(`\`git ${verbs[0]}\``, `orch_run commits and merges. ${DO_INSTEAD}`);
+    if (verbs.length) return refuseOrchestrator(`\`git ${verbs[0]}\``, `bm_next commits and merges. ${DO_INSTEAD}`);
   }
   return null;
 }
@@ -338,7 +338,7 @@ function refusePi(command) {
     block: true,
     reason:
       `The guard refused \`${command}\`: it starts a new paid session, because pi reads any word it does not know as a prompt. ` +
-      "To see the models, run `pi --list-models`; for the subcommands, `pi --help`. Workers are started by orch_run.",
+      "To see the models, run `pi --list-models`; for the subcommands, `pi --help`. Workers are started by bm_next.",
   };
 }
 

@@ -7,7 +7,7 @@ A HIGH-risk package, or one that a check raised to the high-risk route, needs a
 reviewer from a different model family than the executor. Each of the `implementation` and `reviewer` routes in models.yaml
 carries a `family` string. Other risks may share a family.
 The optional fourth argument names the reviewer role to judge, default `reviewer`;
-orch_run passes `reviewer_backup` when the backup runs.
+bm_next passes `reviewer_backup` when the backup runs.
 
 Exit 0 ok, 3 refused, 2 usage or package error.
 """
