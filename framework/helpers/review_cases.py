@@ -22,6 +22,8 @@ ignores `review_cases`, so a plain `pytest` does not collect that folder and sta
                section, and its at names the path:line on the branch that breaks the rule
   not_tested   needs the reason and the path:line that was read instead; a rule case still needs
                at: the path:line that breaks the rule
+               `plan` (missing, wrong or right) says what the contract did about a failing
+               case. It is recorded for `bm findings` and never checked here
   pass         every contract row has a case (no rule needs one), and every case passes
   fail         at least one case fails
 

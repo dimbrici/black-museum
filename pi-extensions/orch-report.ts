@@ -55,6 +55,12 @@ const CASES = Type.Array(
     ),
     not_tested: Type.Optional(Type.String({ description: "Instead of run: why this cannot be tested" })),
     at: Type.Optional(Type.String({ description: "With not_tested: the path:line you read instead. For a rule: the path:line that breaks it" })),
+    plan: Type.Optional(
+      Type.Union([Type.Literal("missing"), Type.Literal("wrong"), Type.Literal("right")], {
+        description:
+          "For a case that fails, what the contract did about it: missing (no row mentions this case), wrong (code that follows the row has the bug) or right (the row had it right and the code does not do it). It never changes the verdict",
+      }),
+    ),
   }),
   { description: "For pass and fail: your own cases. A pass needs one for every contract id, all passing; a fail needs one that fails" },
 );

@@ -1,0 +1,82 @@
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from pkgtest import BASE_PKG, HELPERS_DIR, make_repo, run_script, write_package
+
+sys.path.insert(0, HELPERS_DIR)
+import checks_record
+
+
+@pytest.fixture
+def repo(tmp_path):
+    repo = make_repo(str(tmp_path))
+    for pkg_id in ("T1", "T2"):
+        write_package(repo, pkg_id, text=BASE_PKG.format(id=pkg_id, report=f"{pkg_id}.md"))
+    return repo
+
+
+def bug(quote, plan=None, claim="request", folder="/r/rev.md.cases"):
+    return {"claim": claim, "quote": quote, "run": "false", "folder": folder, **({"plan": plan} if plan else {})}
+
+
+def reviewed(repo, pkg_id, *failed, result="FAIL"):
+    checks_record.record(repo, pkg_id, "review", commit="c", result=result, failed=list(failed))
+
+
+def shown(repo):
+    res = run_script("plan_findings.py", repo)
+    assert res.returncode == 0, res.stderr
+    return res.stdout
+
+
+def test_bugs_of_every_package_are_grouped_by_what_the_plan_did(repo):
+    reviewed(repo, "T1", bug("refuse a second refund", "missing"), bug("round to cents", "wrong", "C1"))
+    reviewed(repo, "T2", bug("keep the order", "right", "C1"), result="PASS")
+    text = shown(repo)
+    assert "2 packages reviewed, 3 bugs proved" in text
+    missing, rest = text.split("## Wrong in the plan (1)")
+    wrong, right = rest.split("## Right in the plan, missed by the coder (1)")
+    assert "## Missing from the plan (1)" in missing and "- T1: refuse a second refund" in missing
+    assert "- T1: round to cents" in wrong and "plan: C1: a works" in wrong
+    assert "- T2: keep the order" in right
+
+
+@pytest.mark.parametrize("plan", [None, "dunno", ["missing"]])
+def test_a_bug_without_a_usable_label_is_still_listed(repo, plan):
+    reviewed(repo, "T1", bug("refuse a second refund", plan))
+    assert "## The reviewer did not say (1)\n- T1: refuse a second refund" in shown(repo)
+
+
+def test_a_bug_taken_over_by_the_package_that_replaces_this_one_counts_once(repo):
+    same = bug("refuse a second refund", "missing")
+    reviewed(repo, "T1", same)
+    reviewed(repo, "T2", same)
+    assert "2 packages reviewed, 1 bug proved" in shown(repo)
+
+
+def test_a_bug_the_next_review_writes_again_counts_once(repo):
+    first = bug("refuse a second refund", "missing", folder="/r/rev-1.md.cases")
+    again = bug("refuse a second refund", "missing", folder="/r/rev-2.md.cases")
+    reviewed(repo, "T1", first, again)
+    assert "1 bug proved" in shown(repo)
+
+
+def test_nothing_recorded_yet(repo):
+    checks_record.record(repo, "T1", "handoff", commit="c", notes=[])
+    assert "0 packages reviewed, 0 bugs proved" in shown(repo)
+
+
+def test_an_unreadable_record_is_named_not_skipped_in_silence(repo):
+    with open(checks_record.path(repo, "T1"), "w", encoding="utf-8") as fh:
+        fh.write("{")
+    res = run_script("plan_findings.py", repo)
+    assert res.returncode == 0
+    assert "T1.checks.json" in res.stderr
+
+
+def test_usage():
+    assert run_script("plan_findings.py").returncode == 2
