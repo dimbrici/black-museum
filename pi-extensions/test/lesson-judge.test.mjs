@@ -149,6 +149,78 @@ describe("after a merge", { skip }, () => {
     assert.match(read(`bugs/${files("bugs")[0]}`), /ARGUMENT[^]*PERSUADE/);
   });
 
+  test("a file name outside ASCII still shows its code", async () => {
+    put("café.py", "ACCENT = 1\n");
+    commit("accent");
+    merged("T1", ["sum"]);
+    const { ask, prompts } = judge();
+    await run(ask);
+    assert.ok(prompts[0].prompt.includes("ACCENT = 1"));
+    assert.doesNotMatch(prompts[0].prompt, /removed by the change/);
+  });
+
+  for (const [answers, waiting] of [[["wrong", "real"], 1], [["wrong", "wrong"], 0]]) {
+    test(`one test behind two sentences is one bug, judged on both: ${answers}`, async () => {
+      merged("T1", ["sum"]);
+      const record = JSON.parse(fs.readFileSync(path.join(repo, ".planning/ledger/T1.checks.json"), "utf8"));
+      record.review.failed.push({ ...record.review.failed[0], quote: "a second sentence" });
+      put(".planning/ledger/T1.checks.json", JSON.stringify(record));
+      const { ask, prompts } = judge((i) => answers[i]);
+      await run(ask);
+      assert.ok(prompts[0].prompt.includes("> a second sentence"));
+      assert.equal(files("bugs").length, 1);
+      assert.deepEqual(notInLessons(repo), { waiting, rejected: 1 - waiting });
+    });
+  }
+
+  test("a changed lock file does not push the changed code out", async () => {
+    git("checkout", "-qb", "pkg/T1");
+    put("package-lock.json", `{"LOCKED": "${"x".repeat(250_000)}"}\n`);
+    put("src/a.py", "CHANGED_SOURCE = 1\n");
+    const failedAt = commit("try");
+    git("checkout", "-q", "main");
+    merged("T2", ["sum"]);
+    const record = JSON.parse(fs.readFileSync(path.join(repo, ".planning/ledger/T2.checks.json"), "utf8"));
+    record.review.failed[0].failed_at = failedAt;
+    put(".planning/ledger/T2.checks.json", JSON.stringify(record));
+    const { ask, prompts } = judge();
+    await run(ask);
+    assert.ok(prompts[0].prompt.includes("CHANGED_SOURCE"));
+    assert.ok(!prompts[0].prompt.includes("LOCKED"));
+  });
+
+  test("a model that cannot be reached is asked once, not once for each package waiting", async () => {
+    merged("T1", ["a"]);
+    merged("T2", ["b"]);
+    let asked = 0;
+    const notes = await run(async () => {
+      asked += 1;
+      throw new Error("spawn pi ENOENT");
+    });
+    assert.equal(asked, 1);
+    assert.equal(notes.length, 1);
+    assert.equal(files("bugs").length, 2);
+  });
+
+  test("one unreadable record does not stop the others", async () => {
+    merged("T1", ["sum"]);
+    merged("A0", ["zero"]);
+    put(".planning/ledger/A0.checks.json", '{"review": ');
+    const notes = await run(judge().ask);
+    assert.equal(files("bugs").length, 1);
+    assert.match(notes.join("\n"), /A0/);
+  });
+
+  test("another run that judged the same bug first is not a failure", async () => {
+    merged("T1", ["sum"]);
+    const other = judge().ask;
+    const notes = await run(async (route, prompt) => {
+      await run(other);
+      return other(route, prompt);
+    });
+    assert.doesNotMatch(notes.join("\n"), /not judged/);
+  });
+
   for (const verdict of ["wrong", "far-fetched"]) {
     test(`a bug the judge calls ${verdict} is kept and listed as rejected with the reason`, async () => {
       merged("T1", ["sum"]);

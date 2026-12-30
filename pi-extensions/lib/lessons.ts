@@ -127,6 +127,8 @@ export function verdictOn(repo: string, id: string): Verdict | undefined {
 /** Written once. Only a person changes it afterwards. */
 export function recordVerdict(repo: string, id: string, { verdict, why, model }: Verdict, date: string): void {
   const oneLine = why.replace(/\s+/g, " ").trim();
+  // Another run may have judged it in the meantime; the first verdict stays.
+  if (verdictOn(repo, id)) return;
   mkdirSync(folder(repo, "verdicts"), { recursive: true });
   writeFileSync(folder(repo, "verdicts", `${id}.md`), `verdict: ${verdict}\nwhy: ${oneLine}\nmodel: ${model}\ndate: ${date}\n`, { flag: "wx" });
   rebuildIndex(repo);
