@@ -104,12 +104,20 @@ export function listLessons(repo: string): string[] {
   return ranked(repo).filter(({ lesson }) => lesson.status !== "off").map(({ line }) => line);
 }
 
+/** Saved bugs that no lesson links yet. They may wait; they are not a fault. */
+function unsorted(repo: string): string[] {
+  const linked = new Set(lessons(repo).flatMap(({ bugs }) => bugs));
+  return bugsOf(repo).map(({ id }) => id).filter((id) => !linked.has(id));
+}
+
 function rebuildIndex(repo: string): void {
   const off = ranked(repo).filter(({ lesson }) => lesson.status === "off");
   const parts = ["# Lessons", "Built from bugs/ and rules/. Do not edit."];
   const on = listLessons(repo);
   if (on.length > 0) parts.push(on.join("\n"));
   if (off.length > 0) parts.push("## Off", off.map(({ lesson, line }) => `${line} (off: ${lesson.reason})`).join("\n"));
+  const waiting = unsorted(repo);
+  if (waiting.length > 0) parts.push("## Waiting for a lesson", waiting.join("\n"));
   writeFileSync(folder(repo, "index.md"), `${parts.join("\n\n")}\n`);
 }
 
@@ -155,7 +163,7 @@ function saveBug(repo: string, bug: ReturnType<typeof parse>, date: string, link
     `planner had the lesson: ${bug.plannerHad}`,
   ].join("\n");
   mkdirSync(folder(repo, "bugs"), { recursive: true });
-  writeFileSync(folder(repo, "bugs", `${id}.md`), `${head}\n\ntest:\n\n${fence}\n${bug.test}\n${fence}\n`, { flag: "wx" });
+  writeFileSync(folder(repo, "bugs", `${id}.md`), `${head}\n\ntest:\n\n${fence}text\n${bug.test}\n${fence}\n`, { flag: "wx" });
   return id;
 }
 
@@ -231,6 +239,5 @@ export function checkLessons(repo: string): string[] {
       ...bugs.filter((id) => !ids.includes(id)).map((id) => `${at} links ${id}, which does not exist`),
     ];
   });
-  const orphans = ids.filter((id) => !all.some(({ bugs }) => bugs.includes(id))).map((id) => `${id} is linked by no lesson`);
-  return [...problems, ...orphans, ...rewritten(repo)];
+  return [...problems, ...rewritten(repo)];
 }

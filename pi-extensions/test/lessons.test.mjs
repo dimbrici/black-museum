@@ -42,7 +42,7 @@ describe("learn", () => {
       read("bugs/B001.md"),
       "id: B001\ndate: 2026-12-30\nshould have: a failed payment lookup is retried\n" +
         "did: one failed lookup stopped the whole run\nfix: commit a1b2c3\nin the plan: no\n" +
-        "planner had the lesson: none\n\ntest:\n\n```\ndef test_lookup():\n    assert run() == 'done'\n```\n",
+        "planner had the lesson: none\n\ntest:\n\n```text\ndef test_lookup():\n    assert run() == 'done'\n```\n",
     );
     assert.equal(
       read("rules/outside-calls-can-fail.md"),
@@ -158,7 +158,18 @@ describe("check", () => {
     assert.match(problems, /gone\.md is off and gives no reason/);
     assert.match(problems, /typo\.md: status must be on, off or locked/);
     assert.match(problems, /typo\.md links no bug/);
-    assert.match(problems, /B001 is linked by no lesson/);
+  });
+});
+
+describe("a bug without a lesson", () => {
+  test("may wait for one: the check passes and the index names it", () => {
+    learn(repo, BUG, "2026-12-30");
+    fs.rmSync(file("rules/outside-calls-can-fail.md"));
+    assert.deepEqual(checkLessons(repo), []);
+    learn(repo, { ...other(2), lesson: "quiet", rule: "Q." }, "2026-12-30");
+    assert.match(read("index.md"), /## Waiting for a lesson\n\nB001\n/);
+    learn(repo, BUG, "2026-12-30");
+    assert.doesNotMatch(read("index.md"), /Waiting/);
   });
 });
 
