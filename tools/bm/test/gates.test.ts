@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, test } from 'node:test';
 import { readDispatches } from '../../../pi-extensions/lib/lanes.ts';
 import { CLI_PATH, REPO_ROOT } from './fixture.ts';
 
+/** A tool of the Orchestrator's Pi session, which someone in a terminal does not have. */
+const PI_TOOL = /orch_|bm_(open|next|check_specs)|ledger_add/;
 const noYaml = spawnSync('python3', ['-c', 'import yaml']).status !== 0;
 const skip = noYaml ? 'UNVERIFIED: needs python3 with PyYAML' : false;
 
@@ -141,7 +143,7 @@ describe('a client agent without an orchestrator', { skip }, () => {
     assert.equal(fs.readFileSync(path.join(repo, 'calc.py'), 'utf8'), GOOD);
     assert.equal(states().at(-1), 'INTEGRATED');
     assert.match(ledger(), /human: yes, merge it/);
-    for (const name of [/orch_/, /Orchestrator itself/]) assert.doesNotMatch(ledger(), name);
+    for (const name of [PI_TOOL, /Orchestrator itself/]) assert.doesNotMatch(ledger(), name);
   });
 
   test('a failed review counts, also when the client changes the code and hands it in at once', () => {
@@ -198,7 +200,7 @@ describe('a client agent without an orchestrator', { skip }, () => {
     code(GOOD);
     answers.push(handIn(), next('--approved', 'merge it'));
     assert.match(answers.at(-1)!, /is merged/);
-    assert.doesNotMatch(answers.join('\n'), /orch_/);
+    assert.doesNotMatch(answers.join('\n'), PI_TOOL);
   });
 
   test('a conflict with the base comes back into the folder, and the new code is reviewed again', () => {

@@ -1,4 +1,4 @@
-// The orch_run tool as pi loads it, against a real Git repository and the real Python
+// The bm_next tool as pi loads it, against a real Git repository and the real Python
 // helpers: a package goes from its package file to the merge. Workers and herdr are faked.
 //
 // Needs pi (for its loader) and PyYAML (for the helpers). Without them it skips with an
@@ -52,7 +52,7 @@ async function loadTools() {
     },
   });
   for (const start of starts) await start({}, {});
-  return ["orch_run", "orch_open", "orch_dispatch"].map((name) => tools.find((definition) => definition.name === name));
+  return ["bm_next", "bm_open", "orch_consult"].map((name) => tools.find((definition) => definition.name === name));
 }
 
 /** What the human typed in the Orchestrator's session. */
@@ -210,7 +210,7 @@ function putPackage(id, risk = "MEDIUM") {
   return { src, reportPath, head };
 }
 
-/** A package whose implementation is reported ready, so the next orch_run call starts the reviewer. */
+/** A package whose implementation is reported ready, so the next bm_next call starts the reviewer. */
 async function packageReadyForReview(id) {
   const { src, reportPath, head } = putPackage(id);
   const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed(`do ${id}`) }];
@@ -433,7 +433,7 @@ test("the orchestrator opens a package and does the work itself, in three calls"
   assert.ok(existsSync(join(root, "home", "reports", `${id}.md`)));
 });
 
-test("orch_open and the package check ask the same two questions about simple work", (t) => {
+test("bm_open and the package check ask the same two questions about simple work", (t) => {
   if (missing) return t.skip(`UNVERIFIED: ${missing}`);
   const print = "import json, risk_answers; print(json.dumps(risk_answers.SIMPLE))";
   const simple = JSON.parse(execFileSync("python3", ["-c", print], { cwd: HELPERS, encoding: "utf8" }));
@@ -442,7 +442,7 @@ test("orch_open and the package check ask the same two questions about simple wo
   for (const [name, ask] of Object.entries(simple)) assert.ok(description.includes(`${name}: ${ask}`), name);
 });
 
-test("orch_open does not press for golden commands", (t) => {
+test("bm_open does not press for golden commands", (t) => {
   if (missing) return t.skip(`UNVERIFIED: ${missing}`);
   assert.deepEqual([...openTool.parameters.properties.refactor.required].sort(), ["measure", "metric"]);
 });
@@ -458,7 +458,7 @@ test("a dispatch refused because the name is taken opens no tab", async (t) => {
   assert.equal(tabsCreated, before);
 });
 
-describe("orch_dispatch", () => {
+describe("orch_consult", () => {
   const dispatch = async (n, extra = {}) => {
     const reportPath = join(root, "home", `D${n}.md`);
     put(`brief-d${n}.md`, `Look into it. Write your report to ${reportPath}\n`);

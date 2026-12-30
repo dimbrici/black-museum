@@ -1,4 +1,4 @@
-// Tests for orch_run's engine: which checks run, which workers start, what is written to the
+// Tests for bm_next's engine: which checks run, which workers start, what is written to the
 // ledger, and where it stops and hands the decision back. The helpers and the workers are
 // replaced by scripted answers; the helpers' own rules are tested in framework/helpers/tests.
 // The ledger is a real one in a temp folder.

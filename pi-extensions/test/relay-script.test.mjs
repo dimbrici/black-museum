@@ -301,9 +301,9 @@ describe("generated script shape", () => {
     assert.equal(out.stdout, "a'b");
   });
 
-  test("orch-dispatch.ts imports the lib and no longer defines the script locally", () => {
-    const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
-    assert.match(text, /import \{ relayScript \} from "\.\/lib\/relay-script\.mjs";/);
+  test("relay-files.ts imports the script and does not define it itself", () => {
+    const text = readFileSync(join(import.meta.dirname, "..", "lib", "relay-files.ts"), "utf8");
+    assert.match(text, /import \{ relayScript \} from "\.\/relay-script\.mjs";/);
     assert.ok(!/^function relayScript/m.test(text), "relayScript is still defined here");
     assert.ok(!/^function shellQuote/m.test(text), "shellQuote is still defined here");
   });
@@ -602,7 +602,7 @@ test("relay_is_gone reads agent_not_found from stderr, the shape real herdr writ
 
 // --- P1: the dispatch-time single-sourcing check ---------------------------------
 
-describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
+describe("briefMismatch (orch_consult pre-submit cross-check)", () => {
   const REPORT_ABS = "/tmp/scen/reports/LANE-run.md";
   test("passes when the brief literally carries the path", () => {
     const brief = `Report: write to ${REPORT_ABS}, then call orch_report.`;
@@ -621,8 +621,8 @@ describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
     ]);
   });
 
-  test("orch-dispatch.ts never runs a command without a timeout", () => {
-    const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
+  test("the worker launch never runs a command without a timeout", () => {
+    const text = readFileSync(join(import.meta.dirname, "..", "lib", "launch-worker.ts"), "utf8");
     const shared = readFileSync(join(import.meta.dirname, "..", "lib", "live-workers.ts"), "utf8");
     const body = shared.slice(shared.indexOf("async function sh("), shared.indexOf("type AgentLookup"));
     assert.match(body, /timeout \?\? DEFAULT_EXEC_MS/, "sh() must fall back to a default timeout");
@@ -631,21 +631,21 @@ describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
     assert.match(ready, /timeoutMs \+ \d/, "waitReady must cap the exec just past herdr's own --timeout");
   });
 
-  test("orch-dispatch.ts passes the turn-end reader to the relay", () => {
-    const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
+  test("relay-files.ts passes the turn-end reader to the relay", () => {
+    const text = readFileSync(join(import.meta.dirname, "..", "lib", "relay-files.ts"), "utf8");
     assert.match(text, /sessionTurn: /);
     assert.match(text, /node: process\.execPath/);
     assert.match(text, /armedAt[,:]/);
     assert.match(text, /finalDir: /);
   });
 
-  test("orch-dispatch.ts settles nothing by itself: orch_status reads the fresh result and last saved turn", () => {
-    const text = readFileSync(join(import.meta.dirname, "..", "orch-dispatch.ts"), "utf8");
-    assert.doesNotMatch(text, /\.includes\(relay\.marker\)/, "no marker rule in orch-dispatch.ts");
+  test("orch_status settles nothing by itself: it reads the fresh result and the last saved turn", () => {
+    const text = readFileSync(join(import.meta.dirname, "..", "lib", "worker-tools.ts"), "utf8");
+    assert.doesNotMatch(text, /\.includes\(relay\.marker\)/, "no marker rule in worker-tools.ts");
     assert.doesNotMatch(text, /markerSeen/);
     assert.match(text, /freshResult\(/);
     assert.match(text, /lastSavedTurn\(/);
-    assert.match(text, /import \{ freshResult, lastSavedTurn \} from "\.\/lib\/session-turn\.mjs";/);
+    assert.match(text, /import \{ freshResult, lastSavedTurn \} from "\.\/session-turn\.mjs";/);
     const shared = readFileSync(join(import.meta.dirname, "..", "lib", "live-workers.ts"), "utf8");
     assert.match(shared, /finalDir: field\("FINAL_DIR"\)/);
   });
@@ -654,7 +654,7 @@ describe("briefMismatch (orch_dispatch pre-submit cross-check)", () => {
     const libDir = join(import.meta.dirname, "..", "lib");
     const extDir = join(import.meta.dirname, "..");
     const sources = [
-      ...readdirSync(libDir).filter((name) => name.endsWith(".mjs")).map((name) => join(libDir, name)),
+      ...readdirSync(libDir).filter((name) => /\.(mjs|ts)$/.test(name)).map((name) => join(libDir, name)),
       ...readdirSync(extDir).filter((name) => name.endsWith(".ts")).map((name) => join(extDir, name)),
     ];
     const definingStatus = sources.filter((file) => /function resultStatus\b/.test(readFileSync(file, "utf8")));
