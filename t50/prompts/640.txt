@@ -1,0 +1,434 @@
+Your role:
+
+
+
+---
+
+This is one call: you cannot run commands or open files, and there is nobody to ask. The whole repository is below. Write the plan for the task as your reply: an objective, then the contract as numbered rows, each with a claim (a sentence that could be proved false) and its evidence, then short steps for the coder. Do not quote these instructions or any list of lessons in the plan.
+
+## Lessons learned in this repository
+- The rate limiter lost tokens when the clock went backwards after a balance check or a refused request. The balance it had just reported was apparently not protected against being recalculated from an earlier time. When planning time-based logic, decide what state every operation saves, including reads and refusals, and check that an earlier clock reading can never lower the balance.
+- The rate limit message printed "1.0 s" where the required format is "1.0s", with no space before the unit. User-facing output was not matched character for character against the specified template. When a spec gives an exact message, copy its format as written and check the whole string.
+
+## Task
+
+# Add a token-bucket rate limiter to shipdesk
+
+Add rate limiting to the `shipdesk` project and wire it into its three call sites.
+
+## New module `shipdesk/ratelimit.py`
+
+- `class RateLimited(ShipDeskError)` with attribute `retry_after` (float, seconds until the request would succeed). `str(exc)` should mention the retry time.
+- `class RateLimiter(capacity, refill_rate, clock=time.monotonic)`
+  - `capacity`: maximum tokens a bucket holds; `refill_rate`: tokens added per second. Raise `ValueError` if either is `<= 0`.
+  - Buckets are **per key** (any hashable) and created lazily; a new bucket starts **full**. Keys never affect each other.
+  - Refill is continuous: tokens = `min(capacity, tokens + elapsed * refill_rate)`, computed from the injected `clock()` (a zero-argument callable returning seconds). If the clock goes backwards, do not remove tokens.
+  - `acquire(key, cost=1)`: if the bucket has at least `cost` tokens, deduct them and return `None`. Otherwise deduct nothing and raise `RateLimited(retry_after)` with `retry_after = (cost - tokens) / refill_rate`. If `cost > capacity` raise `ValueError` (it could never succeed). `cost <= 0` is also a `ValueError`.
+  - `tokens(key)`: current (refilled) token count for a key, as a float, without consuming anything.
+
+## Wiring
+
+All three accept an optional `limiter` (default `None` = unlimited, behaviour unchanged).
+
+1. **API client**: `ApiClient(transport, account=None, limiter=None)`. Every public method (`get_order`, `list_orders`, `create_order`, `ship_order`) consumes one token under the key `"api:<account>"` *before* contacting the transport. If limited, `RateLimited` propagates to the caller and the transport must not be called.
+2. **CLI**: `cli.main(argv=None, client=None, out=None, err=None, limiter=None)`. Each command invocation consumes one token under the key `"cli:<command>"` (e.g. `"cli:fetch"`) before doing any work. When limited, print `rate limited: retry after <retry_after:.1f>s` to `err`, write nothing to `out`, make no client call, and return exit code `75`.
+3. **Worker**: `Worker(client, queue, limiter=None)`. Before running a job, `run_once` consumes one token under the key `"worker:<job kind>"`. If limited, the job must stay at the **front** of the queue (use `JobQueue.push_front`), nothing is added to `results` or `failures`, `run_once` returns `"deferred"`, and `worker.retry_after` is set to the exception's `retry_after`. A successful run returns `"done"` as before. `run_until_idle` must stop (not spin) as soon as a run is deferred, and return the number of jobs completed in that call.
+
+Note the worker's client may itself have a limiter; a `RateLimited` raised by the client during a job also counts as deferral (job back at the front of the queue, `"deferred"`), but a token already spent by the worker's own limiter is not refunded.
+
+Keep existing tests passing.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.
+
+## Repository
+
+### README.md
+
+```
+# shipdesk
+
+Small order-desk toolkit: an API client, a CLI and a background worker that
+all talk to the (fake, in-memory) fulfilment backend.
+
+    python -m shipdesk.cli fetch 1001
+    python -m shipdesk.cli list --status open
+
+```
+
+### shipdesk/__init__.py
+
+```
+"""shipdesk: order desk toolkit."""
+__version__ = "0.4.0"
+
+```
+
+### shipdesk/cli.py
+
+```
+"""Command line interface."""
+import argparse
+import json
+import sys
+
+from .client import ApiClient
+from .errors import ShipDeskError
+from .transport import FakeTransport
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="shipdesk")
+    sub = p.add_subparsers(dest="command", required=True)
+    f = sub.add_parser("fetch")
+    f.add_argument("order_id", type=int)
+    l = sub.add_parser("list")
+    l.add_argument("--status")
+    s = sub.add_parser("ship")
+    s.add_argument("order_id", type=int)
+    return p
+
+
+def main(argv=None, client=None, out=None, err=None):
+    out = out or sys.stdout
+    err = err or sys.stderr
+    args = build_parser().parse_args(argv)
+    client = client or ApiClient(FakeTransport())
+    try:
+        if args.command == "fetch":
+            data = client.get_order(args.order_id)
+        elif args.command == "list":
+            data = client.list_orders(args.status)
+        else:
+            data = client.ship_order(args.order_id)
+    except ShipDeskError as exc:
+        print(f"error: {exc}", file=err)
+        return 1
+    print(json.dumps(data, sort_keys=True), file=out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+```
+
+### shipdesk/client.py
+
+```
+"""High level API client."""
+from .config import DEFAULTS
+
+
+class ApiClient:
+    def __init__(self, transport, account=None):
+        self.transport = transport
+        self.account = account or DEFAULTS["account"]
+
+    def _call(self, method, path, params=None, body=None):
+        return self.transport.request(method, path, params=params, body=body)
+
+    def get_order(self, order_id):
+        return self._call("GET", f"/orders/{int(order_id)}")
+
+    def list_orders(self, status=None):
+        params = {"status": status} if status else None
+        return self._call("GET", "/orders", params=params)["items"]
+
+    def create_order(self, customer, items):
+        return self._call("POST", "/orders", body={"customer": customer, "items": list(items)})
+
+    def ship_order(self, order_id):
+        return self._call("POST", f"/orders/{int(order_id)}/ship")
+
+```
+
+### shipdesk/config.py
+
+```
+"""Configuration loading."""
+import os
+
+from .errors import ConfigError
+
+DEFAULTS = {
+    "account": "default",
+    "page_size": 50,
+}
+
+
+def load(env=None):
+    env = os.environ if env is None else env
+    cfg = dict(DEFAULTS)
+    if "SHIPDESK_ACCOUNT" in env:
+        cfg["account"] = env["SHIPDESK_ACCOUNT"]
+    if "SHIPDESK_PAGE_SIZE" in env:
+        try:
+            cfg["page_size"] = int(env["SHIPDESK_PAGE_SIZE"])
+        except ValueError:
+            raise ConfigError("SHIPDESK_PAGE_SIZE must be an integer")
+        if cfg["page_size"] <= 0:
+            raise ConfigError("SHIPDESK_PAGE_SIZE must be positive")
+    return cfg
+
+```
+
+### shipdesk/errors.py
+
+```
+"""Exception hierarchy for shipdesk."""
+
+
+class ShipDeskError(Exception):
+    """Base class for all shipdesk errors."""
+
+
+class ApiError(ShipDeskError):
+    def __init__(self, status, message):
+        super().__init__(f"{status}: {message}")
+        self.status = status
+        self.message = message
+
+
+class NotFound(ApiError):
+    def __init__(self, what):
+        super().__init__(404, f"{what} not found")
+
+
+class ConfigError(ShipDeskError):
+    pass
+
+```
+
+### shipdesk/formatting.py
+
+```
+"""Plain-text rendering helpers (not used by the JSON CLI output yet)."""
+
+
+def render_table(rows, columns):
+    """Render a list of dicts as a fixed-width text table."""
+    widths = {c: len(c) for c in columns}
+    cells = []
+    for row in rows:
+        line = {c: str(row.get(c, "")) for c in columns}
+        for c, v in line.items():
+            widths[c] = max(widths[c], len(v))
+        cells.append(line)
+    header = "  ".join(c.ljust(widths[c]) for c in columns)
+    rule = "  ".join("-" * widths[c] for c in columns)
+    body = ["  ".join(r[c].ljust(widths[c]) for c in columns) for r in cells]
+    return "\n".join([header, rule, *body])
+
+
+def humanize_seconds(s):
+    s = float(s)
+    if s < 1:
+        return f"{int(round(s * 1000))}ms"
+    if s < 60:
+        return f"{s:.1f}s"
+    m, sec = divmod(int(s), 60)
+    return f"{m}m{sec:02d}s"
+
+```
+
+### shipdesk/queue.py
+
+```
+"""A tiny FIFO job queue used by the worker."""
+from collections import deque
+
+
+class JobQueue:
+    def __init__(self, jobs=()):
+        self._jobs = deque(jobs)
+
+    def push(self, job):
+        self._jobs.append(job)
+
+    def push_front(self, job):
+        self._jobs.appendleft(job)
+
+    def pop(self):
+        return self._jobs.popleft() if self._jobs else None
+
+    def __len__(self):
+        return len(self._jobs)
+
+```
+
+### shipdesk/transport.py
+
+```
+"""In-memory stand-in for the fulfilment backend's HTTP layer."""
+import copy
+
+from .errors import ApiError, NotFound
+
+
+class FakeTransport:
+    """Records every request so tests can inspect traffic."""
+
+    def __init__(self, orders=None):
+        self.orders = {o["id"]: dict(o) for o in (orders or [])}
+        self.calls = []
+
+    def request(self, method, path, params=None, body=None):
+        self.calls.append((method, path, dict(params or {}), copy.deepcopy(body)))
+        if method == "GET" and path == "/orders":
+            status = (params or {}).get("status")
+            rows = [o for o in self.orders.values() if status in (None, o["status"])]
+            return {"items": copy.deepcopy(sorted(rows, key=lambda o: o["id"]))}
+        if method == "GET" and path.startswith("/orders/"):
+            oid = int(path.rsplit("/", 1)[1])
+            if oid not in self.orders:
+                raise NotFound(f"order {oid}")
+            return copy.deepcopy(self.orders[oid])
+        if method == "POST" and path == "/orders":
+            oid = max(self.orders, default=1000) + 1
+            self.orders[oid] = {"id": oid, "status": "open", **(body or {})}
+            return copy.deepcopy(self.orders[oid])
+        if method == "POST" and path.endswith("/ship"):
+            oid = int(path.split("/")[2])
+            if oid not in self.orders:
+                raise NotFound(f"order {oid}")
+            self.orders[oid]["status"] = "shipped"
+            return copy.deepcopy(self.orders[oid])
+        raise ApiError(400, f"unsupported {method} {path}")
+
+```
+
+### shipdesk/worker.py
+
+```
+"""Background worker: drains the job queue by calling the API client."""
+from .errors import ShipDeskError
+
+
+class Worker:
+    def __init__(self, client, queue):
+        self.client = client
+        self.queue = queue
+        self.results = []
+        self.failures = []
+
+    def _dispatch(self, job):
+        kind = job["kind"]
+        if kind == "ship":
+            return self.client.ship_order(job["order_id"])
+        if kind == "fetch":
+            return self.client.get_order(job["order_id"])
+        raise ShipDeskError(f"unknown job kind {kind!r}")
+
+    def run_once(self):
+        """Process one job. Returns 'idle' or 'done'."""
+        job = self.queue.pop()
+        if job is None:
+            return "idle"
+        try:
+            self.results.append(self._dispatch(job))
+        except ShipDeskError as exc:
+            self.failures.append((job, exc))
+        return "done"
+
+    def run_until_idle(self):
+        n = 0
+        while self.run_once() != "idle":
+            n += 1
+        return n
+
+```
+
+### tests/__init__.py
+
+```
+
+```
+
+### tests/conftest.py
+
+```
+import pytest
+
+from shipdesk.transport import FakeTransport
+
+
+@pytest.fixture
+def transport():
+    return FakeTransport([
+        {"id": 1001, "status": "open", "customer": "ann"},
+        {"id": 1002, "status": "shipped", "customer": "bob"},
+    ])
+
+```
+
+### tests/test_cli_worker.py
+
+```
+import io
+
+from shipdesk import cli
+from shipdesk.client import ApiClient
+from shipdesk.queue import JobQueue
+from shipdesk.worker import Worker
+
+
+def test_cli_fetch(transport):
+    out, err = io.StringIO(), io.StringIO()
+    rc = cli.main(["fetch", "1001"], client=ApiClient(transport), out=out, err=err)
+    assert rc == 0 and '"customer": "ann"' in out.getvalue()
+
+
+def test_cli_error(transport):
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["fetch", "9"], client=ApiClient(transport), out=out, err=err) == 1
+    assert "not found" in err.getvalue()
+
+
+def test_worker(transport):
+    q = JobQueue([{"kind": "ship", "order_id": 1001}, {"kind": "fetch", "order_id": 77}])
+    w = Worker(ApiClient(transport), q)
+    assert w.run_until_idle() == 2
+    assert w.results[0]["status"] == "shipped" and len(w.failures) == 1
+
+```
+
+### tests/test_client.py
+
+```
+import pytest
+
+from shipdesk.client import ApiClient
+from shipdesk.errors import NotFound
+
+
+def test_get_and_list(transport):
+    c = ApiClient(transport)
+    assert c.get_order(1001)["customer"] == "ann"
+    assert [o["id"] for o in c.list_orders()] == [1001, 1002]
+    assert [o["id"] for o in c.list_orders("open")] == [1001]
+
+
+def test_missing(transport):
+    with pytest.raises(NotFound):
+        ApiClient(transport).get_order(5)
+
+```
+
+### tests/test_formatting.py
+
+```
+from shipdesk.formatting import humanize_seconds, render_table
+
+
+def test_table():
+    t = render_table([{"id": 1, "s": "open"}], ["id", "s"])
+    assert t.splitlines()[0].split() == ["id", "s"]
+    assert "open" in t.splitlines()[2]
+
+
+def test_humanize():
+    assert humanize_seconds(0.25) == "250ms"
+    assert humanize_seconds(2) == "2.0s"
+    assert humanize_seconds(125) == "2m05s"
+
+```

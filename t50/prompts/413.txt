@@ -1,0 +1,632 @@
+Your role:
+
+
+
+---
+
+This is one call: you cannot run commands or open files, and there is nobody to ask. The whole repository is below. Write the plan for the task as your reply: an objective, then the contract as numbered rows, each with a claim (a sentence that could be proved false) and its evidence, then short steps for the coder. Do not quote these instructions or any list of lessons in the plan.
+
+## Lessons learned in this repository
+- Recovery crashed with a raw IsADirectoryError, instead of raising a recovery conflict, when a directory had appeared at a path the pending change set was going to write. The up-front check did not treat a directory as a state that matches neither the old nor the new content, so recovery went ahead and failed while publishing. When planning recovery or apply work, check what kind of thing is at each touched path (file, directory or nothing) before changing anything.
+- Recovery was meant to report a conflict and change nothing when someone had added a file to a directory the change set was replacing with a file, but it crashed partway with "Directory not empty". Checking only the files named in the change set misses other entries inside directories that will be removed. Plans that remove or replace a directory should look for unexpected contents in it before the first change is made.
+- Recovery crashed with NotADirectoryError when a parent directory of a target file had been replaced by a regular file, when it should have reported a conflict before changing anything. The pre-check did not cover the parent directories that each write depends on. Check every ancestor of an affected path, not just the path itself, and confirm that recovery succeeds once the user restores it.
+
+## Task
+
+# Make applying change sets survive crashes
+
+`changekit` applies several file operations to a workspace with a journal (see `README.md`). Users who lost power or killed the process half-way through have ended up with half-applied workspaces, text appended twice, renames that fail on resume, and `recover` itself crashing.
+
+Please make it keep every guarantee listed at the top of `changekit/applier.py`.
+
+`changekit/fs.py` is the model of the disk, including how a crash behaves; keep it as it is (tests rely on its `fault` hook) and do all disk changes through it. Keep the public API: the names exported by `changekit`, `Applier.apply` / `Applier.recover` and their return values, `History.applied()`, and `status.tree(fs)`. The format of the journal is internal and yours to change. Standard library only.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.
+
+## Repository
+
+### README.md
+
+```
+# changekit
+
+Applies a *change set* (several file operations) to a workspace directory, with
+a journal so that an interrupted apply can be resumed.
+
+    fs = FileSystem(root)
+    Applier(fs).apply(ChangeSet("release-7", [Write("VERSION", "7\n")]))
+
+The guarantees an apply must give are listed at the top of
+`changekit/applier.py`. All file access goes through `changekit.fs.FileSystem`,
+whose `fault` hook lets tests kill the process at any individual write.
+
+Run the tests with `python -m pytest -q`.
+
+```
+
+### changekit/__init__.py
+
+```
+"""Apply multi-file change sets with a journal."""
+from .applier import Applier
+from .errors import ChangeError, PreconditionFailed, RecoveryConflict
+from .fs import FileSystem
+from .history import History
+from .model import ANY, Append, ChangeSet, Delete, Rename, Write
+
+__all__ = [
+    "ANY", "Append", "Applier", "ChangeError", "ChangeSet", "Delete",
+    "FileSystem", "History", "PreconditionFailed", "RecoveryConflict",
+    "Rename", "Write",
+]
+
+```
+
+### changekit/applier.py
+
+```
+"""Apply change sets.
+
+Guarantees
+----------
+* The operations of a change set take effect in order, each seeing the result
+  of the ones before it, exactly as if run one at a time (so renames may be
+  chained or used to swap two files, and a file may be replaced by a directory
+  of the same name or the other way round).
+* All or nothing: if any operation cannot be applied, ``apply`` raises
+  ``PreconditionFailed`` and the workspace is left untouched.
+* The process may die at any single write, including in the middle of one, and
+  including during ``recover``. After ``recover`` returns, the user files are
+  exactly as before the ``apply`` or exactly as after a complete one. If any
+  user file had already been changed, it is "after".
+* ``recover`` returns the id of the change set it completed, or None when it
+  completed nothing.
+* A file somebody else edited after the interruption is never overwritten: if a
+  file the interrupted change set affects holds neither its old nor its new
+  content, ``recover`` raises ``RecoveryConflict`` (naming those paths) and
+  changes nothing at all. Once the file holds its old or new content again,
+  ``recover`` succeeds.
+* A change set id appears in ``History.applied()`` only when all its changes
+  are in place, and only once. From then on it is complete: nothing re-applies
+  it or checks its files again, and ``apply`` of the same id returns
+  "skipped" without touching user files.
+* ``apply`` first completes any interrupted change set (as ``recover`` would,
+  with the same errors), then applies the new one and returns "applied".
+* Directories needed by new files are created, and directories emptied by
+  deleting or renaming are removed.
+* All journals and temporary files live under ``.ck/``. After ``apply`` or
+  ``recover`` returns, ``.ck/`` holds nothing but ``history``.
+"""
+from .history import History
+from .journal import Journal
+from .model import Append, Delete, Rename, Write
+from .validate import check
+
+
+class Applier:
+    def __init__(self, fs):
+        self.fs = fs
+        self.journal = Journal(fs)
+        self.history = History(fs)
+
+    def apply(self, changeset):
+        self.recover()
+        if self.history.contains(changeset.id):
+            return "skipped"
+        check(self.fs, changeset)
+        self.journal.begin(changeset)
+        self._run(changeset, 0)
+        return "applied"
+
+    def recover(self):
+        pending = self.journal.load()
+        if pending is None:
+            return None
+        changeset, done = pending
+        self._run(changeset, done)
+        return changeset.id
+
+    def _run(self, changeset, start):
+        for index in range(start, len(changeset.ops)):
+            self._do(changeset.ops[index])
+            self.journal.progress(changeset, index + 1)
+        self.history.record(changeset.id)
+        self.journal.clear()
+
+    def _do(self, op):
+        fs = self.fs
+        if isinstance(op, Write):
+            self._parents(op.path)
+            fs.write(op.path, op.content)
+        elif isinstance(op, Append):
+            fs.append(op.path, op.text)
+        elif isinstance(op, Delete):
+            fs.remove(op.path)
+            self._prune(op.path)
+        elif isinstance(op, Rename):
+            self._parents(op.dst)
+            fs.replace(op.src, op.dst)
+            self._prune(op.src)
+
+    def _parents(self, path):
+        self.fs.makedirs(path.rpartition("/")[0])
+
+    def _prune(self, path):
+        parent = path.rpartition("/")[0]
+        while parent and not self.fs.listdir(parent):
+            self.fs.rmdir(parent)
+            parent = parent.rpartition("/")[0]
+
+```
+
+### changekit/cli.py
+
+```
+"""``python -m changekit.cli ROOT MANIFEST | ROOT --recover``."""
+import sys
+
+from .applier import Applier
+from .errors import ChangeError
+from .fs import FileSystem
+from .manifest import loads
+from .preview import preview
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    applier = Applier(FileSystem(argv[0]))
+    try:
+        if argv[1] == "--recover":
+            print(applier.recover() or "nothing to recover")
+        else:
+            with open(argv[1], encoding="utf-8") as fh:
+                changeset = loads(fh.read())
+            print(preview(changeset))
+            print(applier.apply(changeset))
+    except ChangeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+```
+
+### changekit/errors.py
+
+```
+"""Exceptions."""
+
+
+class ChangeError(Exception):
+    """Base class."""
+
+
+class PreconditionFailed(ChangeError):
+    """An operation cannot be applied to the workspace as it is."""
+
+
+class RecoveryConflict(ChangeError):
+    """Files of an interrupted change set were edited by somebody else."""
+
+    def __init__(self, paths):
+        super().__init__("edited since the interruption: " + ", ".join(sorted(paths)))
+        self.paths = sorted(paths)
+
+```
+
+### changekit/fs.py
+
+```
+"""The only door to the disk.
+
+Paths are relative, ``/``-separated, and resolved under ``root``.
+
+Every primitive change calls ``fault(op, path)`` first. If the hook raises, the
+"process" is dead: the change does not happen, and every later change through
+this object raises too (so ``except``/``finally`` clean-up cannot run, just as
+after a real crash). A fresh ``FileSystem`` on the same root plays the part of
+the restarted process.
+
+``write`` and ``append`` are NOT atomic: the hook is called again when half of
+the text is on disk, so a crash can leave a torn file. ``replace`` (rename,
+overwriting the destination), ``remove``, ``mkdir`` and ``rmdir`` are atomic.
+"""
+import os
+
+from .errors import ChangeError
+
+
+class Dead(ChangeError):
+    """A change was attempted after the simulated crash."""
+
+
+class FileSystem:
+    def __init__(self, root, fault=None):
+        self.root = os.fspath(root)
+        self.fault = fault
+        self._dead = False
+
+    def _abs(self, path):
+        return os.path.join(self.root, *path.split("/")) if path else self.root
+
+    def _point(self, op, path):
+        if self._dead:
+            raise Dead(f"{op} {path} after crash")
+        if self.fault is not None:
+            try:
+                self.fault(op, path)
+            except BaseException:
+                self._dead = True
+                raise
+
+    # -- reading ---------------------------------------------------------
+
+    def read(self, path):
+        """The text of file ``path``; None if there is no such file."""
+        try:
+            with open(self._abs(path), encoding="utf-8", newline="") as fh:
+                return fh.read()
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+            return None
+
+    def is_file(self, path):
+        return os.path.isfile(self._abs(path))
+
+    def is_dir(self, path):
+        return os.path.isdir(self._abs(path))
+
+    def listdir(self, path=""):
+        try:
+            return sorted(os.listdir(self._abs(path)))
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+
+    # -- changing --------------------------------------------------------
+
+    def _put(self, op, path, text, mode):
+        self._point(op, path)
+        half = len(text) // 2
+        with open(self._abs(path), mode, encoding="utf-8", newline="") as fh:
+            fh.write(text[:half])
+            fh.flush()
+            self._point(op, path)
+            fh.write(text[half:])
+
+    def write(self, path, text):
+        self._put("write", path, text, "w")
+
+    def append(self, path, text):
+        self._put("append", path, text, "a")
+
+    def replace(self, src, dst):
+        self._point("replace", dst)
+        os.replace(self._abs(src), self._abs(dst))
+
+    def remove(self, path):
+        self._point("remove", path)
+        os.remove(self._abs(path))
+
+    def mkdir(self, path):
+        self._point("mkdir", path)
+        os.mkdir(self._abs(path))
+
+    def rmdir(self, path):
+        self._point("rmdir", path)
+        os.rmdir(self._abs(path))
+
+    def makedirs(self, path):
+        """Create ``path`` and its missing parents."""
+        done = ""
+        for part in filter(None, path.split("/")):
+            done = f"{done}/{part}" if done else part
+            if not self.is_dir(done):
+                self.mkdir(done)
+
+```
+
+### changekit/history.py
+
+```
+"""Which change sets have been applied: ``.ck/history``, one id per line."""
+
+PATH = ".ck/history"
+
+
+class History:
+    def __init__(self, fs):
+        self.fs = fs
+
+    def applied(self):
+        text = self.fs.read(PATH)
+        return text.splitlines() if text else []
+
+    def contains(self, changeset_id):
+        return changeset_id in self.applied()
+
+    def record(self, changeset_id):
+        self.fs.makedirs(".ck")
+        self.fs.append(PATH, changeset_id + "\n")
+
+```
+
+### changekit/journal.py
+
+```
+"""The journal of the change set being applied: ``.ck/journal``."""
+import json
+
+from .model import ANY, Append, ChangeSet, Delete, Rename, Write
+
+PATH = ".ck/journal"
+_KINDS = {"write": Write, "delete": Delete, "rename": Rename, "append": Append}
+
+
+def encode_op(op):
+    data = {"kind": type(op).__name__.lower()}
+    for name in op.__dataclass_fields__:
+        value = getattr(op, name)
+        if value is not ANY:
+            data[name] = value
+    return data
+
+
+def decode_op(data):
+    data = dict(data)
+    return _KINDS[data.pop("kind")](**data)
+
+
+class Journal:
+    def __init__(self, fs):
+        self.fs = fs
+
+    def begin(self, changeset):
+        self.fs.makedirs(".ck")
+        self._store(changeset, done=0)
+
+    def progress(self, changeset, done):
+        self._store(changeset, done)
+
+    def _store(self, changeset, done):
+        body = {"id": changeset.id, "done": done,
+                "ops": [encode_op(o) for o in changeset.ops]}
+        self.fs.write(PATH, json.dumps(body))
+
+    def load(self):
+        """Return ``(changeset, done)`` or None when nothing is pending."""
+        text = self.fs.read(PATH)
+        if text is None:
+            return None
+        body = json.loads(text)
+        ops = [decode_op(o) for o in body["ops"]]
+        return ChangeSet(body["id"], ops), body["done"]
+
+    def clear(self):
+        self.fs.remove(PATH)
+
+```
+
+### changekit/manifest.py
+
+```
+"""Read a change set from its JSON manifest."""
+import json
+
+from .journal import decode_op
+from .model import ChangeSet
+
+
+def loads(text):
+    data = json.loads(text)
+    try:
+        return ChangeSet(data["id"], [decode_op(o) for o in data["ops"]])
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"bad manifest: {exc}") from None
+
+```
+
+### changekit/model.py
+
+```
+"""Operations and change sets."""
+from dataclasses import dataclass
+
+
+class _Any:
+    def __repr__(self):
+        return "ANY"
+
+
+ANY = _Any()
+"""Default ``expect``: no requirement on the current content."""
+
+
+@dataclass(frozen=True)
+class Write:
+    """Create or overwrite ``path``.
+
+    ``expect`` is the content the file must have at that moment: a string,
+    ``None`` for "must not exist", or ``ANY``.
+    """
+    path: str
+    content: str
+    expect: object = ANY
+
+
+@dataclass(frozen=True)
+class Delete:
+    """Remove ``path``, which must be an existing file."""
+    path: str
+    expect: object = ANY
+
+
+@dataclass(frozen=True)
+class Rename:
+    """Move file ``src`` (which must exist) to ``dst`` (which must not)."""
+    src: str
+    dst: str
+
+
+@dataclass(frozen=True)
+class Append:
+    """Append ``text`` to the existing file ``path``."""
+    path: str
+    text: str
+
+
+@dataclass(frozen=True)
+class ChangeSet:
+    id: str
+    ops: tuple
+
+    def __init__(self, id, ops):
+        if not id or "\n" in id:
+            raise ValueError("bad change set id")
+        object.__setattr__(self, "id", id)
+        object.__setattr__(self, "ops", tuple(ops))
+
+
+def paths_of(op):
+    if isinstance(op, Rename):
+        return (op.src, op.dst)
+    return (op.path,)
+
+```
+
+### changekit/preview.py
+
+```
+"""Human-readable preview of a change set."""
+from .model import Append, Delete, Rename, Write
+
+
+def describe(op):
+    if isinstance(op, Write):
+        return f"write  {op.path} ({len(op.content)} chars)"
+    if isinstance(op, Delete):
+        return f"delete {op.path}"
+    if isinstance(op, Rename):
+        return f"rename {op.src} -> {op.dst}"
+    if isinstance(op, Append):
+        return f"append {op.path} (+{len(op.text)} chars)"
+    raise TypeError(op)
+
+
+def preview(changeset):
+    lines = [f"change set {changeset.id}: {len(changeset.ops)} operation(s)"]
+    lines += ["  " + describe(op) for op in changeset.ops]
+    return "\n".join(lines)
+
+```
+
+### changekit/status.py
+
+```
+"""What is in the workspace."""
+
+
+def walk(fs, top=""):
+    """Yield every file path under ``top``, skipping the ``.ck`` directory."""
+    for name in fs.listdir(top):
+        path = f"{top}/{name}" if top else name
+        if path == ".ck":
+            continue
+        if fs.is_dir(path):
+            yield from walk(fs, path)
+        else:
+            yield path
+
+
+def tree(fs):
+    """``{path: content}`` for all user files."""
+    return {path: fs.read(path) for path in walk(fs)}
+
+```
+
+### changekit/validate.py
+
+```
+"""Checks run before anything is applied."""
+from .errors import PreconditionFailed
+from .model import ANY, Append, Delete, Rename, Write, paths_of
+
+META = ".ck"
+
+
+def check_path(path):
+    parts = path.split("/")
+    if any(p in ("", ".", "..") for p in parts) or "\\" in path:
+        raise PreconditionFailed(f"bad path {path!r}")
+    if parts[0] == META:
+        raise PreconditionFailed(f"{path!r} is reserved")
+
+
+def check(fs, changeset):
+    """Raise PreconditionFailed if the change set cannot be applied."""
+    for op in changeset.ops:
+        for path in paths_of(op):
+            check_path(path)
+        if isinstance(op, (Write, Delete)) and op.expect is not ANY:
+            if fs.read(op.path) != op.expect:
+                raise PreconditionFailed(f"{op.path}: unexpected content")
+        if isinstance(op, (Delete, Append)) and not fs.is_file(op.path):
+            raise PreconditionFailed(f"{op.path}: no such file")
+        if isinstance(op, Rename):
+            if not fs.is_file(op.src):
+                raise PreconditionFailed(f"{op.src}: no such file")
+            if fs.is_file(op.dst):
+                raise PreconditionFailed(f"{op.dst}: already exists")
+        if isinstance(op, Write) and fs.is_dir(op.path):
+            raise PreconditionFailed(f"{op.path}: is a directory")
+
+```
+
+### tests/__init__.py
+
+```
+
+```
+
+### tests/test_apply.py
+
+```
+import tempfile
+import unittest
+
+from changekit import (Applier, ChangeSet, Delete, FileSystem, History,
+                       PreconditionFailed, Write)
+
+
+class ApplyTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.fs = FileSystem(tmp.name)
+        self.fs.write("a.txt", "a")
+
+    def test_apply(self):
+        cs = ChangeSet("1", [Write("d/b.txt", "b"), Delete("a.txt")])
+        self.assertEqual(Applier(self.fs).apply(cs), "applied")
+        self.assertEqual(self.fs.read("d/b.txt"), "b")
+        self.assertIsNone(self.fs.read("a.txt"))
+        self.assertEqual(History(self.fs).applied(), ["1"])
+
+    def test_precondition(self):
+        cs = ChangeSet("1", [Write("a.txt", "x", expect="other")])
+        with self.assertRaises(PreconditionFailed):
+            Applier(self.fs).apply(cs)
+        self.assertEqual(self.fs.read("a.txt"), "a")
+
+    def test_nothing_to_recover(self):
+        self.assertIsNone(Applier(self.fs).recover())
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+```

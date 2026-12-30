@@ -1,0 +1,713 @@
+Your role:
+
+
+
+---
+
+This is one call: you cannot run commands or open files, and there is nobody to ask. The whole repository is below. Write the plan for the task as your reply: an objective, then the contract as numbered rows, each with a claim (a sentence that could be proved false) and its evidence, then short steps for the coder. Do not quote these instructions or any list of lessons in the plan.
+
+## Task
+
+# Stop outdated approvals from letting unreviewed content be merged
+
+`reviews` is a small change-request service (see `README.md`). We found changes on the target branch that nobody had approved in the form they were merged: an approval keeps counting after the content has changed.
+
+Please make the package follow the review rules written at the top of `reviews/service.py`. All of them apply, for every way the files of a change request can be altered, including the helper modules that work on the store directly (`reviews/importer.py`, `reviews/rebase.py`, `reviews/suggestions.py`) and the pre-merge hooks.
+
+Keep the public API as it is: the classes exported by `reviews`, the method names and signatures of `ReviewService`, `Store` and `TargetBranch`, and the functions `importer.import_bundle` and `rebase.rebase`. Errors are the existing exception classes (`InvalidState` for touching a merged or closed change, `MergeBlocked` when requirements are not met). Standard library only.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.
+
+## Repository
+
+### README.md
+
+```
+# reviews
+
+A small in-memory change-request service. A *change request* holds a set of
+proposed file changes against a target branch; reviewers approve it or ask for
+changes, and once the review policy is met it is merged.
+
+Files can change in several ways: the author edits them, someone applies a
+review suggestion, a bulk import overwrites many of them at once, a rebase
+brings in newer target content, or a pre-merge hook rewrites them.
+
+The review rules are documented at the top of `reviews/service.py`.
+
+Run the tests with `python -m pytest -q`.
+
+```
+
+### reviews/__init__.py
+
+```
+"""In-memory change-request review service."""
+from .errors import (Conflict, InvalidState, MergeBlocked, NotAllowed,
+                     NotFound, ReviewError)
+from .models import ChangeRequest, Review, Status, Suggestion
+from .policy import Policy
+from .service import ReviewService
+from .store import Store, TargetBranch
+
+__all__ = [
+    "ChangeRequest", "Conflict", "InvalidState", "MergeBlocked", "NotAllowed",
+    "NotFound", "Policy", "Review", "ReviewError", "ReviewService", "Status",
+    "Store", "Suggestion", "TargetBranch",
+]
+
+```
+
+### reviews/errors.py
+
+```
+"""Exceptions raised by the review service."""
+
+
+class ReviewError(Exception):
+    """Base class for all errors in this package."""
+
+
+class NotFound(ReviewError):
+    """No change request (or suggestion) with that id."""
+
+
+class InvalidState(ReviewError):
+    """The change request is merged or closed and cannot be modified."""
+
+
+class NotAllowed(ReviewError):
+    """The user may not perform this action."""
+
+
+class MergeBlocked(ReviewError):
+    """The review requirements are not met."""
+
+    def __init__(self, reasons):
+        super().__init__("; ".join(reasons))
+        self.reasons = list(reasons)
+
+
+class Conflict(ReviewError):
+    """The target branch and the change disagree about a file."""
+
+    def __init__(self, paths):
+        super().__init__("conflicting paths: " + ", ".join(sorted(paths)))
+        self.paths = sorted(paths)
+
+```
+
+### reviews/hooks.py
+
+```
+"""Stock pre-merge hooks. A hook takes ``{path: text-or-None}`` and returns it."""
+
+
+def strip_trailing_whitespace(files):
+    return {p: None if t is None else "\n".join(l.rstrip() for l in t.split("\n"))
+            for p, t in files.items()}
+
+
+def final_newline(files):
+    return {p: t if not t or t.endswith("\n") else t + "\n"
+            for p, t in files.items()}
+
+```
+
+### reviews/importer.py
+
+```
+"""Bulk import: overwrite many files of a change from an external export.
+
+Used by release tooling to push regenerated files (translations, API stubs)
+into an existing change request in one go.
+"""
+import json
+
+
+def parse_bundle(text):
+    """Parse ``{"files": {path: text-or-null}, "prefix": "..."}``."""
+    data = json.loads(text)
+    files = data.get("files")
+    if not isinstance(files, dict):
+        raise ValueError("bundle has no files")
+    prefix = data.get("prefix", "")
+    out = {}
+    for path, body in files.items():
+        if body is not None and not isinstance(body, str):
+            raise ValueError(f"bad content for {path}")
+        out[normalize(prefix + path)] = body
+    return out
+
+
+def normalize(path):
+    parts = [p for p in path.replace("\\", "/").split("/") if p not in ("", ".")]
+    if ".." in parts or not parts:
+        raise ValueError(f"bad path {path!r}")
+    return "/".join(parts)
+
+
+def import_bundle(store, target, cr_id, actor, text, now=0.0):
+    """Write the bundle's files into change ``cr_id``; returns changed paths."""
+    files = parse_bundle(text)
+    cr = store.get(cr_id)
+    changed = []
+    for path, body in files.items():
+        if path in cr.files and cr.files[path] == body:
+            continue
+        cr.base.setdefault(path, target.read(path))
+        cr.files[path] = body
+        changed.append(path)
+    store.save(cr, actor=actor, action="import", now=now)
+    return sorted(changed)
+
+```
+
+### reviews/models.py
+
+```
+"""Plain data objects.
+
+In a change request's ``files`` mapping the value is the full proposed text of
+the file, or ``None`` when the change deletes the file. ``base`` holds, for the
+same paths, what the target branch contained when the change was started or
+last rebased (``None`` when the file did not exist).
+"""
+from dataclasses import dataclass, field
+
+APPROVE = "approve"
+REQUEST_CHANGES = "request_changes"
+
+OPEN = "open"
+MERGED = "merged"
+CLOSED = "closed"
+
+
+@dataclass
+class Review:
+    """One reviewer's verdict."""
+    user: str
+    verdict: str
+    content_id: str
+    at: float
+    comment: str = ""
+
+
+@dataclass
+class Suggestion:
+    """A reviewer's proposed replacement of one piece of text in one file."""
+    id: int
+    user: str
+    path: str
+    old: str
+    new: str
+    applied: bool = False
+
+
+@dataclass
+class ChangeRequest:
+    id: int
+    author: str
+    title: str
+    files: dict
+    base: dict
+    description: str = ""
+    state: str = OPEN
+    revision: int = 1
+    reviews: list = field(default_factory=list)
+    suggestions: list = field(default_factory=list)
+    auto_merge_by: str | None = None
+    history: list = field(default_factory=list)
+
+
+@dataclass
+class Status:
+    """What a user sees about a change request.
+
+    ``approvals``: users whose approval currently counts, sorted.
+    ``blocking``: users whose "changes requested" currently blocks, sorted.
+    ``missing``: human-readable requirements that are not yet met.
+    ``mergeable``: true when the change is open and nothing is missing.
+    """
+    state: str
+    content_id: str
+    approvals: list
+    blocking: list
+    missing: list
+    mergeable: bool
+    auto_merge: bool
+
+```
+
+### reviews/policy.py
+
+```
+"""Who has to approve what."""
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Policy:
+    """Review requirements.
+
+    ``min_approvals``: how many counting approvals every change needs.
+    ``owners``: ``{path_prefix: {users}}``. For each file in a change, the
+    longest matching prefix (if any) applies, and at least one counting
+    approval must come from one of that prefix's owners.
+    ``maintainers``: users who may dismiss a "changes requested" verdict.
+    """
+    min_approvals: int = 1
+    owners: dict = field(default_factory=dict)
+    maintainers: set = field(default_factory=set)
+
+    def owner_prefix(self, path):
+        matches = [p for p in self.owners if path.startswith(p)]
+        return max(matches, key=len) if matches else None
+
+    def required_prefixes(self, paths):
+        found = {self.owner_prefix(p) for p in paths}
+        found.discard(None)
+        return sorted(found)
+
+    def missing(self, paths, approvals):
+        """Unmet requirements for ``paths`` given the counting approvers."""
+        out = []
+        if len(approvals) < self.min_approvals:
+            out.append(f"needs {self.min_approvals} approval(s), has {len(approvals)}")
+        for prefix in self.required_prefixes(paths):
+            if not set(self.owners[prefix]) & set(approvals):
+                out.append(f"needs an owner of {prefix!r}")
+        return out
+
+```
+
+### reviews/rebase.py
+
+```
+"""Bring a change request up to date with its target branch.
+
+The merge is a deliberately small line-based three-way merge: it succeeds when
+the change and the target edited different lines of a file that kept the same
+number of lines, or when only one side changed the file at all.
+"""
+from .errors import Conflict
+
+
+def merge_text(base, ours, theirs):
+    """Return the merged text, or raise ValueError on a conflict."""
+    if ours == theirs:
+        return ours
+    if ours == base:
+        return theirs
+    if theirs == base:
+        return ours
+    if None in (base, ours, theirs):
+        raise ValueError("edit/delete conflict")
+    b, o, t = (x.split("\n") for x in (base, ours, theirs))
+    if not len(b) == len(o) == len(t):
+        raise ValueError("both sides changed the line count")
+    merged = []
+    for bl, ol, tl in zip(b, o, t):
+        if ol == bl:
+            merged.append(tl)
+        elif tl in (bl, ol):
+            merged.append(ol)
+        else:
+            raise ValueError("same line changed")
+    return "\n".join(merged)
+
+
+def rebase(store, target, cr_id, actor, now=0.0):
+    """Rebase change ``cr_id`` onto the current target; all or nothing."""
+    cr = store.get(cr_id)
+    files, base, conflicts = {}, {}, []
+    for path, ours in cr.files.items():
+        theirs = target.read(path)
+        try:
+            files[path] = merge_text(cr.base.get(path), ours, theirs)
+        except ValueError:
+            conflicts.append(path)
+            continue
+        base[path] = theirs
+    if conflicts:
+        raise Conflict(conflicts)
+    cr.files = files
+    cr.base = base
+    store.save(cr, actor=actor, action="rebase", now=now)
+
+```
+
+### reviews/render.py
+
+```
+"""Plain-text rendering of a change request for chat notifications."""
+
+
+def summary(service, cr_id):
+    cr = service.store.get(cr_id)
+    status = service.status(cr_id)
+    lines = [f"#{cr.id} {cr.title} by {cr.author} [{status.state}]"]
+    lines.append(f"{len(cr.files)} file(s): " + ", ".join(sorted(cr.files)))
+    lines.append("approved by: " + (", ".join(status.approvals) or "nobody"))
+    if status.blocking:
+        lines.append("blocked by: " + ", ".join(status.blocking))
+    for item in status.missing:
+        lines.append(f"- {item}")
+    if status.auto_merge and status.state == "open":
+        lines.append("auto-merge is on")
+    return "\n".join(lines)
+
+
+def history(service, cr_id):
+    cr = service.store.get(cr_id)
+    return [f"{at:g} {actor}: {action}" for at, actor, action in cr.history]
+
+```
+
+### reviews/service.py
+
+```
+"""The review service.
+
+Review rules
+------------
+* An approval is given for one exact *content*: the set of paths in the change
+  and, for each, its proposed text (or its deletion). It counts only while the
+  change's files are exactly that content, no matter who or what changed them
+  (an edit, an applied suggestion, a bulk import, a rebase, a pre-merge hook).
+  If the files later become exactly that content again, it counts again.
+* Actions that leave the files identical (retitling, editing the description,
+  importing the same text, a rebase that alters nothing) keep approvals.
+* ``content_id`` names a content: identical files give the same id, different
+  files give different ids. A client shows a reviewer the files together with
+  their id and passes it back as ``seen``; the verdict is then about that
+  content, even if the files have changed in the meantime.
+* Only each reviewer's latest verdict matters. A "changes requested" verdict
+  blocks merging, whatever happens to the files, until that reviewer gives a
+  newer verdict or a maintainer dismisses it.
+* The author's approval never counts, and neither does the approval of anyone
+  who has changed the files (by an edit, including dropping a path, or an import
+  that altered them, or, for an applied suggestion, both the person who suggested it and the person who
+  applied it). Rebasing and pre-merge hooks do not make anyone a contributor.
+  This also applies to approvals given before the user changed the files.
+* Merged and closed change requests cannot be modified in any way.
+* Merging runs the pre-merge hooks first. If they alter the files, the altered
+  files are saved to the change request and the requirements are judged against
+  them. What reaches the target branch is always exactly the content that was
+  judged.
+* Auto-merge is enabled for the content the change has at that moment. It
+  merges the change as soon as an approval or a dismissal makes it mergeable
+  (or at once, if it already is) while its files are that content; it never merges any other content. A failed
+  automatic attempt does not make ``approve`` or ``dismiss`` raise.
+"""
+from . import suggestions as suggestions_mod
+from .errors import Conflict, InvalidState, MergeBlocked, NotAllowed
+from .models import (APPROVE, CLOSED, MERGED, OPEN, REQUEST_CHANGES,
+                     ChangeRequest, Review, Status)
+
+
+class ReviewService:
+    def __init__(self, store, target, policy, hooks=(), clock=lambda: 0.0):
+        """``hooks`` are callables ``files -> files`` run before merging."""
+        self.store = store
+        self.target = target
+        self.policy = policy
+        self.hooks = list(hooks)
+        self.clock = clock
+
+    # -- creating and editing -------------------------------------------
+
+    def create(self, author, title, files, description=""):
+        base = {path: self.target.read(path) for path in files}
+        cr = ChangeRequest(id=self.store.new_id(), author=author, title=title,
+                           files=dict(files), base=base,
+                           description=description)
+        self.store.add(cr)
+        return cr.id
+
+    def edit(self, cr_id, actor, changes):
+        """Set ``{path: text-or-None}`` in the change."""
+        cr = self._open(cr_id)
+        for path, text in changes.items():
+            cr.base.setdefault(path, self.target.read(path))
+            cr.files[path] = text
+        cr.revision += 1
+        self._save(cr, actor, "edit")
+
+    def drop_path(self, cr_id, actor, path):
+        """Remove ``path`` from the change altogether."""
+        cr = self._open(cr_id)
+        cr.files.pop(path, None)
+        cr.base.pop(path, None)
+        cr.revision += 1
+        self._save(cr, actor, "drop")
+
+    def retitle(self, cr_id, actor, title, description=None):
+        cr = self._open(cr_id)
+        cr.title = title
+        if description is not None:
+            cr.description = description
+        self._save(cr, actor, "retitle")
+
+    def close(self, cr_id, actor):
+        cr = self._open(cr_id)
+        cr.state = CLOSED
+        self._save(cr, actor, "close")
+
+    # -- reviewing ------------------------------------------------------
+
+    def content_id(self, cr_id):
+        """The id of the change's current content (see the rules above)."""
+        cr = self.store.get(cr_id)
+        return f"{cr.id}:r{cr.revision}"
+
+    def approve(self, cr_id, user, seen=None, comment=""):
+        self._review(cr_id, user, APPROVE, seen, comment)
+        self._try_auto_merge(cr_id)
+
+    def request_changes(self, cr_id, user, seen=None, comment=""):
+        self._review(cr_id, user, REQUEST_CHANGES, seen, comment)
+
+    def dismiss(self, cr_id, actor, user):
+        """A maintainer removes ``user``'s verdict."""
+        if actor not in self.policy.maintainers:
+            raise NotAllowed(f"{actor} is not a maintainer")
+        cr = self._open(cr_id)
+        cr.reviews = [r for r in cr.reviews if r.user != user]
+        self._save(cr, actor, "dismiss")
+        self._try_auto_merge(cr_id)
+
+    def suggest(self, cr_id, user, path, old, new):
+        cr = self._open(cr_id)
+        sid = suggestions_mod.add(cr, user, path, old, new)
+        self._save(cr, user, "suggest")
+        return sid
+
+    def apply_suggestion(self, cr_id, actor, suggestion_id):
+        cr = self._open(cr_id)
+        suggestions_mod.apply(cr, suggestion_id)
+        cr.revision += 1
+        self._save(cr, actor, "apply-suggestion")
+
+    def status(self, cr_id):
+        cr = self.store.get(cr_id)
+        approvals = sorted({r.user for r in cr.reviews
+                            if r.verdict == APPROVE and r.user != cr.author})
+        blocking = sorted({r.user for r in cr.reviews
+                           if r.verdict == REQUEST_CHANGES})
+        missing = self.policy.missing(cr.files, approvals)
+        missing += [f"changes requested by {u}" for u in blocking]
+        return Status(state=cr.state, content_id=self.content_id(cr_id),
+                      approvals=approvals, blocking=blocking, missing=missing,
+                      mergeable=cr.state == OPEN and not missing,
+                      auto_merge=cr.auto_merge_by is not None)
+
+    # -- merging --------------------------------------------------------
+
+    def enable_auto_merge(self, cr_id, actor):
+        cr = self._open(cr_id)
+        cr.auto_merge_by = actor
+        self._save(cr, actor, "auto-merge-on")
+        self._try_auto_merge(cr_id)
+
+    def disable_auto_merge(self, cr_id, actor):
+        cr = self._open(cr_id)
+        cr.auto_merge_by = None
+        self._save(cr, actor, "auto-merge-off")
+
+    def merge(self, cr_id, actor):
+        cr = self._open(cr_id)
+        status = self.status(cr_id)
+        if not status.mergeable:
+            raise MergeBlocked(status.missing)
+        moved = [p for p in cr.files if self.target.read(p) != cr.base.get(p)]
+        if moved:
+            raise Conflict(moved)
+        files = self._run_hooks(cr.files)
+        self.target.commit(files, f"merge #{cr.id}: {cr.title}")
+        cr.state = MERGED
+        self._save(cr, actor, "merge")
+
+    # -- helpers --------------------------------------------------------
+
+    def _open(self, cr_id):
+        cr = self.store.get(cr_id)
+        if cr.state != OPEN:
+            raise InvalidState(f"change request {cr_id} is {cr.state}")
+        return cr
+
+    def _save(self, cr, actor, action):
+        self.store.save(cr, actor=actor, action=action, now=self.clock())
+
+    def _review(self, cr_id, user, verdict, seen, comment):
+        cr = self._open(cr_id)
+        content = seen if seen is not None else self.content_id(cr_id)
+        cr.reviews.append(Review(user, verdict, content, self.clock(), comment))
+        self._save(cr, user, verdict)
+
+    def _run_hooks(self, files):
+        files = dict(files)
+        for hook in self.hooks:
+            files = hook(dict(files))
+        return files
+
+    def _try_auto_merge(self, cr_id):
+        cr = self.store.get(cr_id)
+        if cr.state != OPEN or cr.auto_merge_by is None:
+            return
+        try:
+            self.merge(cr_id, cr.auto_merge_by)
+        except (MergeBlocked, Conflict):
+            pass
+
+```
+
+### reviews/store.py
+
+```
+"""Storage for change requests and the target branch they merge into."""
+import copy
+
+from .errors import NotFound
+
+
+class Store:
+    """Keeps change requests. ``get`` hands out copies; ``save`` writes back."""
+
+    def __init__(self):
+        self._items = {}
+        self._next_id = 1
+
+    def new_id(self):
+        cr_id = self._next_id
+        self._next_id += 1
+        return cr_id
+
+    def add(self, cr):
+        self._items[cr.id] = copy.deepcopy(cr)
+
+    def get(self, cr_id):
+        try:
+            return copy.deepcopy(self._items[cr_id])
+        except KeyError:
+            raise NotFound(f"no change request {cr_id}") from None
+
+    def save(self, cr, actor=None, action="update", now=0.0):
+        """Persist ``cr``. Every modification goes through here."""
+        if cr.id not in self._items:
+            raise NotFound(f"no change request {cr.id}")
+        cr.history.append((now, actor, action))
+        self._items[cr.id] = copy.deepcopy(cr)
+
+    def ids(self, state=None):
+        return sorted(i for i, cr in self._items.items()
+                      if state is None or cr.state == state)
+
+
+class TargetBranch:
+    """The branch changes are merged into: a mapping of path to text."""
+
+    def __init__(self, files=None):
+        self._files = dict(files or {})
+        self.commits = []
+
+    def read(self, path):
+        """Return the text of ``path`` or None when it does not exist."""
+        return self._files.get(path)
+
+    def snapshot(self):
+        return dict(self._files)
+
+    def commit(self, changes, message):
+        """Apply ``{path: text-or-None}`` as one commit."""
+        for path, text in changes.items():
+            if text is None:
+                self._files.pop(path, None)
+            else:
+                self._files[path] = text
+        self.commits.append((message, dict(changes)))
+
+```
+
+### reviews/suggestions.py
+
+```
+"""Review suggestions: small text replacements the reviewer proposes."""
+from .errors import Conflict, InvalidState, NotFound
+from .models import Suggestion
+
+
+def add(cr, user, path, old, new):
+    """Attach a suggestion to ``cr`` and return its id."""
+    if path not in cr.files or cr.files[path] is None:
+        raise NotFound(f"{path} is not edited by this change")
+    sid = len(cr.suggestions) + 1
+    cr.suggestions.append(Suggestion(sid, user, path, old, new))
+    return sid
+
+
+def find(cr, suggestion_id):
+    for s in cr.suggestions:
+        if s.id == suggestion_id:
+            return s
+    raise NotFound(f"no suggestion {suggestion_id}")
+
+
+def apply(cr, suggestion_id):
+    """Apply a pending suggestion to the change's files (in place)."""
+    s = find(cr, suggestion_id)
+    if s.applied:
+        raise InvalidState("suggestion already applied")
+    text = cr.files.get(s.path)
+    if text is None or s.old not in text:
+        raise Conflict([s.path])
+    cr.files[s.path] = text.replace(s.old, s.new, 1)
+    s.applied = True
+    return s
+
+```
+
+### tests/__init__.py
+
+```
+
+```
+
+### tests/test_review.py
+
+```
+import unittest
+
+from reviews import MergeBlocked, Policy, ReviewService, Store, TargetBranch
+
+
+class ReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.target = TargetBranch({"a.txt": "one\n"})
+        self.svc = ReviewService(Store(), self.target, Policy())
+
+    def test_merge_needs_approval(self):
+        cr = self.svc.create("ann", "t", {"a.txt": "two\n"})
+        with self.assertRaises(MergeBlocked):
+            self.svc.merge(cr, "ann")
+        self.svc.approve(cr, "bob")
+        self.svc.merge(cr, "ann")
+        self.assertEqual(self.target.read("a.txt"), "two\n")
+
+    def test_author_cannot_self_approve(self):
+        cr = self.svc.create("ann", "t", {"a.txt": "two\n"})
+        self.svc.approve(cr, "ann")
+        self.assertFalse(self.svc.status(cr).mergeable)
+
+    def test_edit_after_approval_needs_new_approval(self):
+        cr = self.svc.create("ann", "t", {"a.txt": "two\n"})
+        self.svc.approve(cr, "bob")
+        self.svc.edit(cr, "ann", {"a.txt": "three\n"})
+        with self.assertRaises(MergeBlocked):
+            self.svc.merge(cr, "ann")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+```

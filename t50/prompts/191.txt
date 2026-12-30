@@ -1,0 +1,607 @@
+Your role:
+
+
+
+---
+
+This is one call: you cannot run commands or open files, and there is nobody to ask. The whole repository is below. Write the plan for the task as your reply: an objective, then the contract as numbered rows, each with a claim (a sentence that could be proved false) and its evidence, then short steps for the coder. Do not quote these instructions or any list of lessons in the plan.
+
+## Task
+
+# Make payout batches safe to rerun
+
+Last month a crashed run paid some suppliers twice and others not at all. Make `payouts.runner.Runner.run` safe: **for every item, the supplier is paid exactly once and gets exactly one receipt, however often the batch is run and wherever a run is interrupted.**
+
+A run can die at any moment: before or after any gateway call, before, during or after any `Journal.append` (which may then leave half a line). The rerun may happen seconds or weeks later (see the key lifetime in `payouts/gateway.py`), and by then the batch file may have been edited. The gateway may also fail as documented in `gateway.py`.
+
+Rules (item statuses are those in the `run` docstring):
+
+- Item ids identify items: rows may be reordered, added or removed between runs. Different batches may reuse item ids, and those are different payments. A file with the same item id twice raises `ValueError` before anything is sent.
+- Account and amount may be corrected as long as no money has left for that item: the current values are paid. Once it has been paid, an item whose account or amount no longer matches that payment is `"conflict"`: it is recorded, and nothing further is sent for it. The email address may be corrected until the receipt is sent.
+- A declined item is `"failed"` and is not tried again unless its account or amount has changed.
+- `GatewayUnavailable` and `GatewayTimeout` are retried, at most `max_attempts` calls of the same operation per item per run, waiting through the injected `sleep`. When they run out the item is `"pending"` and the run goes on with the next item.
+- `report.summary` must be right after any of this, once a run has completed: each payment the bank made and each receipt sent appears exactly once, a payment whose answer was lost included. It keeps reading the journal as its docstring describes.
+
+Keep the constructor and `run` signatures, keep the journal in `<state_dir>/<batch_id>.journal` written through `Journal.append`, and do not change `gateway.py`. Runs of one batch never overlap. Standard library only.
+
+Also add pytest tests for your change under `agent_tests/`, using only the public interface described above.
+
+## Repository
+
+### README.md
+
+```
+# payouts
+
+Pays a batch of suppliers and emails each one a receipt.
+
+    python -m payouts.cli run march.csv --state-dir state/
+    python -m payouts.cli summary march --state-dir state/
+
+The batch file has the columns `id,account,amount,email`; the file name without
+`.csv` is the batch id. Operations fix mistakes by editing the file and running
+it again.
+
+```
+
+### payouts/__init__.py
+
+```
+"""Supplier payouts."""
+from .models import Batch, Item
+from .runner import Runner
+
+__all__ = ["Batch", "Item", "Runner"]
+
+```
+
+### payouts/accounts.py
+
+```
+"""IBAN helpers used by the onboarding form (batch files are already checked there)."""
+import string
+
+LENGTHS = {"AT": 20, "BE": 16, "DE": 22, "ES": 24, "FR": 27, "IT": 27, "NL": 18, "PT": 25}
+
+
+def normalise(iban):
+    """Upper case without spaces."""
+    return "".join(iban.split()).upper()
+
+
+def checksum_ok(iban):
+    """The ISO 13616 mod-97 check."""
+    text = normalise(iban)
+    if len(text) < 5 or any(c not in string.ascii_uppercase + string.digits for c in text):
+        return False
+    moved = text[4:] + text[:4]
+    return int("".join(str(int(c, 36)) for c in moved)) % 97 == 1
+
+
+def valid(iban):
+    text = normalise(iban)
+    expected = LENGTHS.get(text[:2])
+    if expected is not None and len(text) != expected:
+        return False
+    return checksum_ok(text)
+
+
+def masked(iban):
+    """For logs: country and last four characters only."""
+    text = normalise(iban)
+    return f"{text[:2]}...{text[-4:]}" if len(text) > 6 else "..."
+
+```
+
+### payouts/checkpoint.py
+
+```
+"""Where a batch had got to, so a rerun can carry on from there."""
+
+
+def next_index(records):
+    """Position in the batch of the first item still to do."""
+    position = 0
+    for record in records:
+        if record["event"] == "checkpoint":
+            position = record["next"]
+    return position
+
+
+def mark(journal, index):
+    journal.append({"event": "checkpoint", "next": index + 1})
+
+```
+
+### payouts/cli.py
+
+```
+"""Command line front end (runs against the stand-in gateway)."""
+import argparse
+import sys
+import time
+
+from .gateway import Gateway
+from .loader import BatchError, load_batch
+from .preview import render
+from .report import summary
+from .runner import Runner
+from .templates import euros
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="payouts")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    run = sub.add_parser("run")
+    run.add_argument("file")
+    run.add_argument("--state-dir", default="state")
+    show = sub.add_parser("summary")
+    show.add_argument("batch_id")
+    show.add_argument("--state-dir", default="state")
+    look = sub.add_parser("preview")
+    look.add_argument("file")
+    args = parser.parse_args(argv)
+    if args.cmd == "preview":
+        try:
+            print(render(load_batch(args.file)))
+        except (BatchError, ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        return 0
+    if args.cmd == "run":
+        try:
+            batch = load_batch(args.file)
+        except (BatchError, ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        statuses = Runner(Gateway(time.time), args.state_dir, time.time, time.sleep).run(batch)
+        for item_id, status in statuses.items():
+            print(f"{item_id}: {status}")
+        return 0 if all(s == "done" for s in statuses.values()) else 1
+    data = summary(args.state_dir, args.batch_id)
+    print(f"{data['payments']} payments, {euros(data['paid_cents'])}, {data['receipts']} receipts")
+    for key in ("failed", "conflicts"):
+        if data[key]:
+            print(f"{key}: {', '.join(data[key])}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+```
+
+### payouts/gateway.py
+
+```
+"""The bank and mail provider (an in-memory stand-in with the real one's rules).
+
+This module describes an outside service: it is not ours to change.
+
+* `pay` and `send_receipt` take an idempotency key. A call with a key the
+  service has seen in the last `key_ttl` seconds does nothing and returns the
+  first result; the same key with different arguments raises `KeyConflict`.
+  After `key_ttl` seconds the key is forgotten and the call is carried out again.
+* `reference` is our own label for a transaction. The service does not check it
+  for uniqueness, but keeps it forever and can search by it.
+* A call may raise `GatewayUnavailable` (nothing happened) or `GatewayTimeout`
+  (no answer: it may or may not have happened). `Declined` means the service
+  refuses this payment as it is; nothing happened.
+"""
+from dataclasses import dataclass
+
+
+class GatewayError(Exception):
+    pass
+
+
+class GatewayUnavailable(GatewayError):
+    pass
+
+
+class GatewayTimeout(GatewayError):
+    pass
+
+
+class Declined(GatewayError):
+    pass
+
+
+class KeyConflict(GatewayError):
+    pass
+
+
+@dataclass(frozen=True)
+class Payment:
+    payment_id: str
+    reference: str
+    account: str
+    amount_cents: int
+
+
+@dataclass(frozen=True)
+class Receipt:
+    message_id: str
+    reference: str
+    email: str
+    body: str
+
+
+class Gateway:
+    def __init__(self, clock, key_ttl=24 * 3600):
+        self.clock = clock
+        self.key_ttl = key_ttl
+        self.payments = []
+        self.receipts = []
+        self.declined_accounts = set()
+        self._keys = {}  # key -> (arguments, result, stored_at)
+
+    def pay(self, key, account, amount_cents, reference):
+        def act():
+            if account in self.declined_accounts:
+                raise Declined(f"account {account} refused")
+            payment = Payment(f"pay_{len(self.payments) + 1}", reference, account, amount_cents)
+            self.payments.append(payment)
+            return payment
+
+        return self._once(key, ("pay", account, amount_cents, reference), act)
+
+    def send_receipt(self, key, email, reference, body):
+        def act():
+            receipt = Receipt(f"msg_{len(self.receipts) + 1}", reference, email, body)
+            self.receipts.append(receipt)
+            return receipt
+
+        return self._once(key, ("receipt", email, reference, body), act)
+
+    def find_payments(self, reference):
+        return [p for p in self.payments if p.reference == reference]
+
+    def find_receipts(self, reference):
+        return [r for r in self.receipts if r.reference == reference]
+
+    def _once(self, key, arguments, act):
+        now = self.clock()
+        seen = self._keys.get(key)
+        if seen and now - seen[2] < self.key_ttl:
+            if seen[0] != arguments:
+                raise KeyConflict(key)
+            return seen[1]
+        result = act()
+        self._keys[key] = (arguments, result, now)
+        return result
+
+```
+
+### payouts/journal.py
+
+```
+"""Append-only record of what a batch has done: one JSON object per line."""
+import json
+import os
+from pathlib import Path
+
+
+class Journal:
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def append(self, record):
+        """Write one record and make sure it is on disk. A crash during the
+        write can leave only the first part of the line in the file."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, sort_keys=True) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+
+    def records(self):
+        if not self.path.exists():
+            return []
+        with self.path.open(encoding="utf-8") as fh:
+            return [json.loads(line) for line in fh if line.strip()]
+
+
+def journal_for(state_dir, batch_id):
+    return Journal(Path(state_dir) / f"{batch_id}.journal")
+
+```
+
+### payouts/loader.py
+
+```
+"""Reading batch files."""
+import csv
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+from .models import Batch, Item
+
+COLUMNS = ["id", "account", "amount", "email"]
+
+
+class BatchError(ValueError):
+    pass
+
+
+def parse_cents(text):
+    """"12.50" -> 1250. At most two decimals."""
+    try:
+        cents = Decimal(text.strip()) * 100
+    except InvalidOperation:
+        raise BatchError(f"bad amount {text!r}") from None
+    if not cents.is_finite() or cents != cents.to_integral_value():
+        raise BatchError(f"bad amount {text!r}")
+    return int(cents)
+
+
+def load_batch(path):
+    path = Path(path)
+    with path.open(newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        if reader.fieldnames != COLUMNS:
+            raise BatchError(f"expected columns {','.join(COLUMNS)}")
+        items = [
+            Item(row["id"].strip(), row["account"].strip(), parse_cents(row["amount"]), row["email"].strip())
+            for row in reader
+        ]
+    return Batch(path.stem, items)
+
+```
+
+### payouts/models.py
+
+```
+"""What gets paid."""
+import re
+from dataclasses import dataclass
+
+_ID = re.compile(r"[A-Za-z0-9_-]+")
+
+
+@dataclass(frozen=True)
+class Item:
+    """One payment and its receipt. `id` is unique within its batch and stays the
+    same when the batch file is edited or reordered."""
+    id: str
+    account: str
+    amount_cents: int
+    email: str
+
+    def __post_init__(self):
+        if not _ID.fullmatch(self.id):
+            raise ValueError(f"bad item id {self.id!r}")
+        if type(self.amount_cents) is not int or self.amount_cents <= 0:
+            raise ValueError(f"item {self.id}: amount must be a positive number of cents")
+
+
+@dataclass(frozen=True)
+class Batch:
+    """Batch ids are unique over time; item ids are only unique inside one batch."""
+    batch_id: str
+    items: tuple
+
+    def __post_init__(self):
+        if not _ID.fullmatch(self.batch_id):
+            raise ValueError(f"bad batch id {self.batch_id!r}")
+        object.__setattr__(self, "items", tuple(self.items))
+
+```
+
+### payouts/preview.py
+
+```
+"""What operations look at before pressing run. Reads the batch, sends nothing."""
+from collections import defaultdict
+
+from .templates import euros
+
+LARGE_CENTS = 1_000_000
+
+
+def totals(batch):
+    """{"items", "total_cents", "largest_cents"} of a batch."""
+    amounts = [item.amount_cents for item in batch.items]
+    return {
+        "items": len(amounts),
+        "total_cents": sum(amounts),
+        "largest_cents": max(amounts, default=0),
+    }
+
+
+def warnings(batch):
+    """Things worth a second look. None of them stops a run."""
+    found = []
+    accounts = defaultdict(list)
+    for item in batch.items:
+        accounts[item.account].append(item.id)
+        if item.amount_cents >= LARGE_CENTS:
+            found.append(f"{item.id}: large payment of {euros(item.amount_cents)}")
+        if "@" not in item.email:
+            found.append(f"{item.id}: {item.email!r} does not look like an email address")
+    for account, ids in sorted(accounts.items()):
+        if len(ids) > 1:
+            found.append(f"account {account} is paid more than once ({', '.join(ids)})")
+    return found
+
+
+def render(batch):
+    """The preview as printed by the command line."""
+    figures = totals(batch)
+    lines = [
+        f"batch {batch.batch_id}: {figures['items']} items, {euros(figures['total_cents'])}",
+        f"largest: {euros(figures['largest_cents'])}",
+    ]
+    lines.extend(f"warning: {text}" for text in warnings(batch))
+    return "\n".join(lines)
+
+
+def changes(old, new):
+    """How an edited batch file differs from an earlier copy of it, by item id."""
+    before = {item.id: item for item in old.items}
+    after = {item.id: item for item in new.items}
+    return {
+        "added": sorted(after.keys() - before.keys()),
+        "removed": sorted(before.keys() - after.keys()),
+        "edited": sorted(i for i in before.keys() & after.keys() if before[i] != after[i]),
+    }
+
+```
+
+### payouts/report.py
+
+```
+"""The finance summary, built from the journal alone.
+
+Records it understands (others are ignored):
+
+    {"event": "paid", "item", "amount_cents", "payment_id"}   one per payment the bank made
+    {"event": "receipt_sent", "item", "message_id"}           one per receipt sent
+    {"event": "failed", "item"}                               the bank declined the item
+    {"event": "conflict", "item"}                             the file disagrees with a payment made
+"""
+from .journal import journal_for
+
+
+def summary(state_dir, batch_id):
+    records = journal_for(state_dir, batch_id).records()
+    paid = [r for r in records if r["event"] == "paid"]
+    done = {r["item"] for r in paid}
+    return {
+        "payments": len(paid),
+        "paid_cents": sum(r["amount_cents"] for r in paid),
+        "receipts": sum(1 for r in records if r["event"] == "receipt_sent"),
+        "failed": sorted({r["item"] for r in records if r["event"] == "failed"} - done),
+        "conflicts": sorted({r["item"] for r in records if r["event"] == "conflict"}),
+    }
+
+```
+
+### payouts/retry.py
+
+```
+"""Retrying calls to the outside world."""
+from .gateway import GatewayTimeout, GatewayUnavailable
+
+TRANSIENT = (GatewayUnavailable, GatewayTimeout)
+
+
+def backoff(attempt, base=1.0, cap=30.0):
+    """Seconds to wait after failed attempt number `attempt` (1, 2, ...)."""
+    return min(cap, base * 2 ** (attempt - 1))
+
+
+def call_with_retries(call, attempts, sleep):
+    """Run `call(attempt)` until it works, for at most `attempts` tries.
+
+    Only transient errors are retried; the last one is raised.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            return call(attempt)
+        except TRANSIENT:
+            if attempt == attempts:
+                raise
+            sleep(backoff(attempt))
+
+```
+
+### payouts/runner.py
+
+```
+"""Run a batch: pay every item and email its receipt."""
+from . import checkpoint
+from .gateway import Declined
+from .journal import journal_for
+from .retry import TRANSIENT, call_with_retries
+from .templates import receipt_body
+
+
+class Runner:
+    def __init__(self, gateway, state_dir, clock, sleep, max_attempts=3):
+        self.gateway = gateway
+        self.state_dir = state_dir
+        self.clock = clock
+        self.sleep = sleep
+        self.max_attempts = max_attempts
+
+    def run(self, batch):
+        """Returns {item_id: status} for every item of the batch.
+
+        "done"     paid and receipt sent
+        "failed"   the bank declined the payment
+        "pending"  the bank or mail service did not cooperate; run again later
+        "conflict" the file no longer matches the payment already made
+        """
+        journal = journal_for(self.state_dir, batch.batch_id)
+        start = checkpoint.next_index(journal.records())
+        statuses = {item.id: "done" for item in batch.items[:start]}
+        for index, item in enumerate(batch.items[start:], start):
+            statuses[item.id] = self._process(journal, batch.batch_id, index, item)
+            if statuses[item.id] != "pending":
+                checkpoint.mark(journal, index)
+        return statuses
+
+    def _process(self, journal, batch_id, index, item):
+        try:
+            payment = call_with_retries(
+                lambda attempt: self.gateway.pay(
+                    f"{batch_id}-{index}-{attempt}", item.account, item.amount_cents, item.id),
+                self.max_attempts, self.sleep)
+            journal.append({"event": "paid", "item": item.id, "amount_cents": payment.amount_cents,
+                            "account": payment.account, "payment_id": payment.payment_id, "at": self.clock()})
+            body = receipt_body(batch_id, item.id, payment.amount_cents, payment.payment_id)
+            receipt = call_with_retries(
+                lambda attempt: self.gateway.send_receipt(
+                    f"{batch_id}-{index}-{attempt}-mail", item.email, item.id, body),
+                self.max_attempts, self.sleep)
+            journal.append({"event": "receipt_sent", "item": item.id, "message_id": receipt.message_id})
+        except Declined as exc:
+            journal.append({"event": "failed", "item": item.id, "reason": str(exc)})
+            return "failed"
+        except TRANSIENT:
+            return "pending"
+        return "done"
+
+```
+
+### payouts/templates.py
+
+```
+"""Text of the receipt email."""
+
+
+def euros(cents):
+    return f"{cents // 100}.{cents % 100:02d} EUR"
+
+
+def receipt_body(batch_id, item_id, amount_cents, payment_id):
+    return (
+        f"We have sent {euros(amount_cents)} to your account.\n"
+        f"Batch {batch_id}, item {item_id}, payment {payment_id}.\n"
+    )
+
+```
+
+### tests/__init__.py
+
+```
+
+```
+
+### tests/test_runner.py
+
+```
+from payouts import Batch, Item, Runner
+from payouts.gateway import Gateway
+
+
+def test_pays_once(tmp_path):
+    gateway = Gateway(lambda: 0)
+    batch = Batch("march", [Item("s1", "DE1", 500, "a@example.com")])
+    runner = Runner(gateway, tmp_path, lambda: 0, lambda s: None)
+    assert runner.run(batch) == {"s1": "done"}
+    assert runner.run(batch) == {"s1": "done"}
+    assert len(gateway.payments) == 1 and len(gateway.receipts) == 1
+
+```
