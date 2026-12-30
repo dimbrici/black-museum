@@ -10,6 +10,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { GATE_USAGE, isGateVerb, runGate, type GateVerb } from './gates.ts';
+import { LESSON_USAGE, runLessons } from './lessons.ts';
 import { checkFlags, readPiPackages, type PiPackage } from './packages.ts';
 import { runUpdate, type MachineOptions } from './machine.ts';
 import {
@@ -97,6 +98,7 @@ export function usage(): string[] {
     '  bm check   [--project <dir>]',
     '  bm upgrade [--to <version>] [--dry-run] [--force]',
     ...GATE_USAGE,
+    ...LESSON_USAGE,
     '  bm --help',
     '  bm --version',
     '',
@@ -112,6 +114,7 @@ export function usage(): string[] {
     '',
     '`open`, `next` and `verdict` take one task from the request to the merge, for an agent',
     'that works without the orchestrator. How to use them: .planning/orch/roles/client.md.',
+    '`lessons` lists what this repository learned from its bugs; `lessons learn` adds one.',
     '',
     'options:',
     '  --home <dir>            machine home (default: $HOME)',
@@ -397,6 +400,15 @@ async function runUpgradeVerb(options: Options): Promise<number> {
   }
 }
 
+function runLessonsVerb(args: string[]): number {
+  try {
+    return runLessons(args, sink);
+  } catch (error) {
+    if (error instanceof BmError && error.kind === 'usage') throw error;
+    return exitCodeFor(reportError(error));
+  }
+}
+
 async function runGateVerb(verb: GateVerb, args: string[]): Promise<number> {
   try {
     return await runGate(verb, args, sink);
@@ -411,6 +423,7 @@ export async function main(argv: string[]): Promise<number> {
   let options: Options;
   try {
     if (isGateVerb(argv[0])) return await runGateVerb(argv[0], argv.slice(1));
+    if (argv[0] === 'lessons') return runLessonsVerb(argv.slice(1));
     options = parseArgs(argv);
   } catch (error) {
     if (error instanceof BmError) {

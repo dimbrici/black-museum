@@ -1,0 +1,236 @@
+/**
+ * Lessons: what went wrong before in this repository, and the rule it taught.
+ *
+ *   .planning/lessons/index.md     built here from the two folders, never by hand
+ *   .planning/lessons/bugs/        one file per bug with its failing test, written once
+ *   .planning/lessons/rules/       one file per lesson: the rule, and the bugs behind it
+ *
+ * The files are meant to be committed. The link from a lesson to its bugs is kept only in the
+ * lesson, so a bug file never has to change. A person may edit a lesson file by hand; the only
+ * line written again here is `bugs:`. Nothing is judged and no model is asked.
+ */
+
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export const LESSONS_DIR = ".planning/lessons";
+
+const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const STATUSES = ["on", "off", "locked"];
+const IN_PLAN = ["yes", "no", "unknown"];
+const FIELDS = ["lesson", "rule", "should_have", "did", "test", "fix", "in_plan", "planner_had"];
+
+export interface Learned {
+  bug: string;
+  /** False when a bug with the same test was saved before. */
+  saved: boolean;
+  lesson: string;
+  notes: string[];
+}
+
+interface Lesson {
+  name: string;
+  rule: string;
+  bugs: string[];
+  status: string;
+  reason: string;
+}
+
+interface Bug {
+  id: string;
+  test: string;
+  plannerHad: string[];
+}
+
+const folder = (repo: string, ...parts: string[]) => join(repo, LESSONS_DIR, ...parts);
+const names = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((file) => file.endsWith(".md")).sort() : []);
+const list = (value: string) => value.split(",").map((part) => part.trim()).filter(Boolean);
+/** What makes two tests the same one: an editor or a commit hook may trim spaces and lines. */
+const same = (test: string) => test.replace(/[ \t\r]+$/gm, "").replace(/^\n+|\n+$/g, "");
+
+/** `key: value` lines; an indented line goes on with the value above it. */
+function fields(text: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  let key = "";
+  for (const line of text.split(/\r?\n/)) {
+    const start = /^([a-z][a-z ]*):(.*)$/.exec(line);
+    if (start) {
+      key = start[1];
+      found[key] = start[2].trim();
+    } else if (key && /^\s+\S/.test(line)) found[key] = `${found[key]} ${line.trim()}`.trim();
+    else key = "";
+  }
+  return found;
+}
+
+function readLesson(repo: string, file: string): Lesson {
+  const found = fields(readFileSync(folder(repo, "rules", file), "utf8"));
+  return {
+    name: file.slice(0, -".md".length),
+    rule: found.rule ?? "",
+    bugs: list(found.bugs ?? ""),
+    status: found.status ?? "",
+    reason: found.reason ?? "",
+  };
+}
+
+function readBug(repo: string, file: string): Bug {
+  const text = readFileSync(folder(repo, "bugs", file), "utf8");
+  const [head, ...rest] = text.split(/^test:[ \t]*$/m);
+  const fenced = /^\s*(`{3,})[^\n]*\n([\s\S]*?)\n\1\s*$/.exec(rest.join("test:"));
+  const had = fields(head)["planner had the lesson"] ?? "";
+  return { id: file.slice(0, -".md".length), test: fenced ? fenced[2] : "", plannerHad: list(had) };
+}
+
+const lessons = (repo: string) => names(folder(repo, "rules")).map((file) => readLesson(repo, file));
+const bugsOf = (repo: string) => names(folder(repo, "bugs")).map((file) => readBug(repo, file));
+
+/** The count of a lesson is worked out here, never typed. */
+function ranked(repo: string): { lesson: Lesson; line: string }[] {
+  const bugs = new Map(bugsOf(repo).map((bug) => [bug.id, bug]));
+  return lessons(repo)
+    .map((lesson) => {
+      const linked = lesson.bugs.flatMap((id) => bugs.get(id) ?? []);
+      const after = linked.filter((bug) => bug.plannerHad.includes(lesson.name)).length;
+      const count = `${linked.length} bug${linked.length === 1 ? "" : "s"} (${after} after the planner had it)`;
+      return { lesson, size: linked.length, after, line: `${count} | ${lesson.name} | ${lesson.rule}` };
+    })
+    .sort((a, b) => b.size - a.size || b.after - a.after || a.lesson.name.localeCompare(b.lesson.name));
+}
+
+/** The lessons that are on, strongest first. Writes nothing. */
+export function listLessons(repo: string): string[] {
+  return ranked(repo).filter(({ lesson }) => lesson.status !== "off").map(({ line }) => line);
+}
+
+function rebuildIndex(repo: string): void {
+  const off = ranked(repo).filter(({ lesson }) => lesson.status === "off");
+  const parts = ["# Lessons", "Built from bugs/ and rules/. Do not edit."];
+  const on = listLessons(repo);
+  if (on.length > 0) parts.push(on.join("\n"));
+  if (off.length > 0) parts.push("## Off", off.map(({ lesson, line }) => `${line} (off: ${lesson.reason})`).join("\n"));
+  writeFileSync(folder(repo, "index.md"), `${parts.join("\n\n")}\n`);
+}
+
+/** Everything is checked before anything is written. */
+function parse(input: Record<string, unknown>) {
+  for (const key of Object.keys(input)) if (!FIELDS.includes(key)) throw new Error(`unknown field "${key}"; the fields are ${FIELDS.join(", ")}`);
+  const line = (key: string, fallback?: string): string => {
+    const value = input[key] ?? fallback;
+    if (typeof value !== "string" || !value.trim()) throw new Error(`the lesson needs "${key}"`);
+    if (value.trim().includes("\n")) throw new Error(`"${key}" must be one line`);
+    return value.trim();
+  };
+  const lesson = line("lesson");
+  if (!NAME.test(lesson)) throw new Error(`a lesson name is small letters, digits and hyphens, such as outside-calls-can-fail; not ${JSON.stringify(lesson)}`);
+  const test = typeof input.test === "string" ? same(input.test) : "";
+  if (!test.trim()) throw new Error("a lesson needs the failing test that shows the bug, copied in full");
+  const inPlan = line("in_plan", "unknown");
+  if (!IN_PLAN.includes(inPlan)) throw new Error(`"in_plan" is one of ${IN_PLAN.join(", ")}`);
+  return {
+    lesson,
+    test,
+    inPlan,
+    rule: input.rule === undefined ? undefined : line("rule"),
+    shouldHave: line("should_have"),
+    did: line("did"),
+    fix: line("fix", "unknown"),
+    plannerHad: line("planner_had", "none"),
+  };
+}
+
+function saveBug(repo: string, bug: ReturnType<typeof parse>, date: string, linked: string[]): string {
+  const used = [...names(folder(repo, "bugs")).map((file) => file.slice(0, -3)), ...linked];
+  const id = `B${String(1 + Math.max(0, ...used.map((name) => Number(name.slice(1)) || 0))).padStart(3, "0")}`;
+  const longest = Math.max(2, ...(bug.test.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(longest + 1);
+  const head = [
+    `id: ${id}`,
+    `date: ${date}`,
+    `should have: ${bug.shouldHave}`,
+    `did: ${bug.did}`,
+    `fix: ${bug.fix}`,
+    `in the plan: ${bug.inPlan}`,
+    `planner had the lesson: ${bug.plannerHad}`,
+  ].join("\n");
+  mkdirSync(folder(repo, "bugs"), { recursive: true });
+  writeFileSync(folder(repo, "bugs", `${id}.md`), `${head}\n\ntest:\n\n${fence}\n${bug.test}\n${fence}\n`, { flag: "wx" });
+  return id;
+}
+
+/** A new lesson file, or one more bug on the `bugs:` line of an old one. */
+function link(repo: string, name: string, id: string, rule: string): void {
+  const file = folder(repo, "rules", `${name}.md`);
+  if (!existsSync(file)) {
+    mkdirSync(folder(repo, "rules"), { recursive: true });
+    writeFileSync(file, `rule: ${rule}\nbugs: ${id}\nstatus: on\nreason:\n`, { flag: "wx" });
+    return;
+  }
+  const { bugs } = readLesson(repo, `${name}.md`);
+  if (bugs.includes(id)) return;
+  const text = readFileSync(file, "utf8");
+  const line = `bugs: ${[...bugs, id].join(", ")}`;
+  const old = /^bugs:.*(\n[ \t]+\S.*)*/m;
+  writeFileSync(file, old.test(text) ? text.replace(old, line) : `${text.replace(/\n*$/, "\n")}${line}\n`);
+}
+
+/**
+ * Save the bug, link it to its lesson and rebuild the index. The same test learned again saves
+ * no second bug, so a call that was cut off can simply be made again.
+ */
+export function learn(repo: string, input: Record<string, unknown>, date: string): Learned {
+  const bug = parse(input);
+  const known = lessons(repo);
+  const lesson = known.find(({ name }) => name === bug.lesson);
+  if (!lesson && !bug.rule) throw new Error(`${bug.lesson} is a new lesson, so it needs "rule"`);
+  if (lesson && bug.rule && lesson.rule !== bug.rule) {
+    throw new Error(`${bug.lesson} already says: ${lesson.rule}\nLeave "rule" out to add the bug to it, or give the new lesson another name. To change the words, edit the file.`);
+  }
+  const old = bugsOf(repo).find(({ test }) => test === bug.test);
+  const id = old?.id ?? saveBug(repo, bug, date, known.flatMap(({ bugs }) => bugs));
+  link(repo, bug.lesson, id, bug.rule ?? "");
+  rebuildIndex(repo);
+  const notes = old ? [`${id} was saved before with this test; its file stays as it was.`] : [];
+  if (lesson?.status === "off") notes.push(`${lesson.name} is off: ${lesson.reason}`);
+  return { bug: id, saved: !old, lesson: bug.lesson, notes };
+}
+
+/**
+ * A bug file is evidence: its content must be what the commit that added it holds. Without a
+ * Git history there is nothing to compare with.
+ */
+function rewritten(repo: string): string[] {
+  const git = (...args: string[]) => spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+  const log = git("log", "--reverse", "--no-renames", "--diff-filter=A", "--relative", "--name-only", "--format=commit %H", "--", `${LESSONS_DIR}/bugs`);
+  if (log.status !== 0) return [];
+  const first = new Map<string, string>();
+  let commit = "";
+  for (const line of log.stdout.split("\n")) {
+    if (line.startsWith("commit ")) commit = line.slice("commit ".length);
+    else if (line && !first.has(line)) first.set(line, commit);
+  }
+  return [...first].flatMap(([file, added]) => {
+    if (!existsSync(join(repo, file))) return [`${file} was removed; bug files are never removed`];
+    const then = git("show", `${added}:./${file}`).stdout;
+    return then === readFileSync(join(repo, file), "utf8") ? [] : [`${file} was changed; bug files are never changed`];
+  });
+}
+
+/** What is wrong with the store, one line each. */
+export function checkLessons(repo: string): string[] {
+  const ids = bugsOf(repo).map(({ id }) => id);
+  const all = lessons(repo);
+  const problems = all.flatMap(({ name, rule, bugs, status, reason }) => {
+    const at = `${LESSONS_DIR}/rules/${name}.md`;
+    return [
+      ...(rule ? [] : [`${at} has no rule`]),
+      ...(STATUSES.includes(status) ? [] : [`${at}: status must be on, off or locked`]),
+      ...(status === "off" && !reason ? [`${at} is off and gives no reason`] : []),
+      ...(bugs.length > 0 ? [] : [`${at} links no bug`]),
+      ...bugs.filter((id) => !ids.includes(id)).map((id) => `${at} links ${id}, which does not exist`),
+    ];
+  });
+  const orphans = ids.filter((id) => !all.some(({ bugs }) => bugs.includes(id))).map((id) => `${id} is linked by no lesson`);
+  return [...problems, ...orphans, ...rewritten(repo)];
+}

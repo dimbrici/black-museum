@@ -153,3 +153,13 @@ When a worker stands still, a watcher will wake it or the Orchestrator has been 
 Kept in: `pi-extensions/lib/relay-script.mjs`, `pi-extensions/lib/run-relay.mjs`
 
 Test: `pi-extensions/test/worker-idle.test.mjs`
+
+## R18: A saved bug is never changed
+
+Learning a lesson writes each bug file once and never writes it again.
+
+Known gap: an edit by hand is only reported, by `bm lessons learn`, and only against a committed version.
+
+Kept in: `pi-extensions/lib/lessons.ts`
+
+Test: `pi-extensions/test/lessons.test.mjs`
