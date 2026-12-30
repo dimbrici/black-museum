@@ -26,6 +26,13 @@ bm next T1                               # does every open step, then says what 
 bm verdict T1 verdict.json               # the reviewer hands in its verdict and its tests
 ```
 
+A bug that got through can be kept as a lesson, with its failing test, under `.planning/lessons/`:
+
+```bash
+bm lessons                     # what this repository has learned
+bm lessons learn lesson.json   # adds one bug and its rule; client.md has the fields
+```
+
 One-off use without installing globally:
 
 ```bash
