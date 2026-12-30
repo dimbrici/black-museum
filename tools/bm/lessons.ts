@@ -40,6 +40,7 @@ function list(cwd: string, print: Print): number {
   const lines = listLessons(cwd);
   for (const line of lines.length > 0 ? lines : ['no lessons yet']) print(line);
   print('Add one with `bm lessons learn <lesson.json>`.');
+  for (const problem of checkLessons(cwd)) print(`WARNING: ${problem}`);
   return 0;
 }
 

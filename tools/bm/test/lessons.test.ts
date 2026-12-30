@@ -90,6 +90,12 @@ describe('bm lessons', () => {
     assert.match(bm(lesson()).out, /WARNING: .*typo\.md links B009/);
   });
 
+  test('warns when it lists a store with something wrong', () => {
+    assert.equal(bm(lesson()).code, 0);
+    fs.writeFileSync(stored('rules/typo.md'), 'rule: x\nbugs:\nstatus: of\n');
+    assert.match(bm(['lessons']).out, /WARNING: .*typo\.md: status must be/);
+  });
+
   test('refuses other words', () => {
     assert.equal(bm(['lessons', 'forget']).code, 1);
   });
