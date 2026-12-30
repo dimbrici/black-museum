@@ -24,6 +24,7 @@ const facts = (over = {}) => ({
   handoffReady: false,
   verdict: null,
   fixCycles: 0,
+  earlierFixCycles: 0,
   fixingHead: null,
   merged: false,
   mergeAuthorized: false,
@@ -105,7 +106,20 @@ describe("nextStep: the fix loop", () => {
       assert.equal(step.do, "decide");
       assert.match(step.why, new RegExp(`${limit} fix cycle`));
     });
+    test(`${route} stops after ${limit} cycle(s) when the package it replaces used them`, () => {
+      const step = nextStep(failed({ route, planChecked: true, earlierFixCycles: limit }));
+      assert.equal(step.do, "decide");
+      assert.match(step.why, new RegExp(`${limit} fix cycle.*of the packages it replaces`));
+    });
   }
+  test("the cycles a replaced package left over are still there", () => {
+    assert.deepEqual(nextStep(failed({ route: "high-risk", planChecked: true, earlierFixCycles: 2 })), { do: "start", work: "fix", cycle: 1 });
+  });
+  test("cycles of a replaced package change nothing else: the plan is read back and the first review is a full one", () => {
+    assert.deepEqual(nextStep(facts({ route: "high-risk", earlierFixCycles: 3 })), { do: "start", work: "readback" });
+    assert.deepEqual(nextStep(facts({ earlierFixCycles: 1 })), { do: "start", work: "implementation" });
+    assert.deepEqual(nextStep(built({ handoffReady: true, earlierFixCycles: 1 })), { do: "start", work: "review" });
+  });
 });
 
 describe("nextStep: what only a person or the Orchestrator can settle", () => {
@@ -145,6 +159,7 @@ const anyFacts = gen.record({
   handoffReady: gen.bool(),
   verdict: gen.pick([null, "PASS", "FAIL"]),
   fixCycles: gen.int(0, 3),
+  earlierFixCycles: gen.int(0, 3),
   fixingHead: gen.pick([null, HEAD, "b".repeat(40)]),
   merged: gen.bool(),
   mergeAuthorized: gen.bool(),
@@ -175,7 +190,41 @@ describe("nextStep: for every record", () => {
   test("a fix cycle never goes past the route's limit", () => {
     forAll(anyFacts, (f) => {
       const step = nextStep(f);
-      if (step.work === "fix") assert.ok(step.cycle >= 1 && step.cycle <= (f.route === "high-risk" ? 3 : 1), `cycle ${step.cycle}`);
+      if (step.work !== "fix") return;
+      const limit = f.route === "high-risk" ? 3 : 1;
+      assert.ok(step.cycle >= 1 && step.cycle + f.earlierFixCycles <= limit, `cycle ${step.cycle} after ${f.earlierFixCycles}`);
+    });
+  });
+
+  test("R11 on the high-risk route never starts implementation while the plan is unchecked, unless there was code before", () => {
+    forAll(anyFacts, (f) => {
+      if (f.route !== "high-risk" || f.planChecked) return;
+      const codeBefore = f.implementation.state === "reported" || f.handoffReady || f.fixCycles > 0;
+      const step = nextStep(f);
+      assert.ok(
+        codeBefore || !(step.do === "start" && step.work === "implementation"),
+        `started implementation without a checked plan: ${JSON.stringify(f)}`
+      );
+    });
+
+    const uncheckedNoCode = (rand) => {
+      const f = anyFacts(rand);
+      return {
+        ...f,
+        route: "high-risk",
+        planChecked: false,
+        handoffReady: false,
+        fixCycles: 0,
+        verdict: gen.pick([null, "PASS"])(rand),
+        implementation: gen.pick([absent, running, { state: "lost" }])(rand),
+      };
+    };
+    forAll(uncheckedNoCode, (f) => {
+      const step = nextStep(f);
+      assert.ok(
+        !(step.do === "start" && step.work === "implementation"),
+        `started implementation with no code before and an unchecked plan: ${JSON.stringify(f)}`
+      );
     });
   });
 });

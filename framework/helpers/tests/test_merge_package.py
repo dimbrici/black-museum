@@ -11,6 +11,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import checks_record
+import package_file
 from pkgtest import (
     BASE_PKG,
     HELPERS_DIR,
@@ -513,6 +514,7 @@ def test_status_reports_what_the_merge_would_check_and_changes_nothing(env):
         "reason": got["reason"],
         "report": env.report,
         "replaced_by": None,
+        "replaces": [],
     }
     assert env.head() == before
 
@@ -525,6 +527,13 @@ def test_a_replaced_package_is_not_merged(env):
     assert res.returncode == 3
     assert "T1 was replaced by T2" in res.stdout + res.stderr
     assert env.head() == before
+
+
+def test_status_names_every_package_it_replaces_newest_first(env):
+    for new, old in (("T1", "T0"), ("T2", "T1"), ("T3", "T2")):
+        write_package(env.repo, new, text=BASE_PKG.format(id=new, report="r.md") + f"replaces: {old}\n")
+    assert package_file.replaces(env.repo, "T3") == ["T2", "T1", "T0"]
+    assert status_of(env)["replaces"] == ["T0"]
 
 
 def test_status_of_a_package_without_a_ledger_file_or_records(env):

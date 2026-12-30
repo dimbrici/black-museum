@@ -4,11 +4,12 @@
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { afterEach, before, beforeEach, describe, test } from "node:test";
 import { inOwnFolder } from "../lib/own-folder.ts";
 import { GIT_REFUSED, ORCHESTRATOR_GIT_REFUSED, decide, gitMutations, isSecretPath, piSessions, secretReads } from "../lib/guard.mjs";
 import { jitiStaticPath } from "./jiti-path.mjs";
+import { forAll, gen } from "./property.mjs";
 
 // guard.ts, loaded as pi loads it.
 let entry;
@@ -387,6 +388,39 @@ describe("decide: the orchestrator", () => {
     assert.equal(orch("edit", { path: ".env" }, true).block, true);
   });
 
+  test("R14 refuses edit and write exactly when not in its own folder or R15 refuses the path", () => {
+    const refCheckList = (path) => {
+      const norm = posix.normalize(path).replace(/^\/+/, "").toLowerCase();
+      const list = ".planning/orch/roles/checks.yaml";
+      const scripts = ".planning/checks";
+      return (
+        norm === list || norm.endsWith("/" + list) ||
+        norm === scripts || norm.endsWith("/" + scripts) ||
+        norm.startsWith(scripts + "/") || norm.includes("/" + scripts + "/")
+      );
+    };
+    const paths = [
+      "src/a.py", "README.md", "docs/x.md", "tests/t.py", "own/T1/src/a.py",
+      "own/T2/a.py", "./own/T1/a.py", "own/T1/sub/../a.py", "own/T10/a.py",
+      ".planning/orch/roles/checks.yaml", ".planning/checks/own.py", "/repo/.planning/checks/x.sh",
+    ];
+    const pathGen = gen.pick(paths);
+    const caseGen = gen.record({
+      toolName: gen.pick(["edit", "write"]),
+      path: pathGen,
+      ownFolder: gen.bool(),
+    });
+    forAll(caseGen, ({ toolName, path, ownFolder }) => {
+      const blocked = Boolean(decide({ role: "orchestrator", toolName, input: { path }, ownFolder }));
+      const expected = !ownFolder || refCheckList(path);
+      assert.equal(
+        blocked,
+        expected,
+        `orchestrator ${toolName} path=${path} ownFolder=${ownFolder}: blocked=${blocked}, rule says ${expected}`,
+      );
+    }, { runs: 300, seed: 5150 });
+  });
+
   test("an unnamed session is not the orchestrator", async (t) => {
     if (!needs(t)) return;
     const bare = await load("", undefined);
@@ -477,6 +511,43 @@ describe("the list of checks", () => {
         }
       }
     }
+  });
+
+  test("R15 every role, edit and write, on every generated spelling of the checks list and checks folder", () => {
+    const bases = [
+      ".planning/orch/roles/checks.yaml",
+      ".planning/checks/own.py",
+      ".planning/checks",
+      ".planning/checks/sub/x.sh",
+    ];
+    const spellings = bases.flatMap((base) => [
+      base,
+      "./" + base,
+      "../repo/" + base,
+      "/repo/" + base,
+      base.toUpperCase(),
+      base.replace(".planning", ".Planning"),
+      base.replace("/", "//"),
+      base.replace("/checks", "/./checks"),
+      base.replace(".planning/", ".planning/x/../"),
+      ...(base.endsWith("checks") ? [base + "/"] : []),
+    ]);
+    const roles = [
+      "orchestrator", "implementation", "reviewer", "reviewer_backup", "executor",
+      "planner", "planning", "architect", "interlocutor", "deliberation", "research",
+    ];
+    const cases = [];
+    for (const role of roles) {
+      for (const toolName of ["edit", "write"]) {
+        for (const path of spellings) cases.push({ role, toolName, path });
+      }
+    }
+    let index = 0;
+    forAll(() => cases[index++], ({ role, toolName, path }) => {
+      const res = decide({ role, toolName, input: { path }, ownFolder: true });
+      assert.equal(res?.block, true, `${role} ${toolName} ${path}: not refused`);
+      assert.match(res.reason, /only the human changes/);
+    }, { runs: cases.length, seed: 31 });
   });
 
   test("reading it, its source in the framework and other files of that folder stay open", () => {

@@ -1,0 +1,10 @@
+--- a/layercfg/cache.py
++++ b/layercfg/cache.py
+@@ -20,7 +20,6 @@
+         tuple(sorted((k, v) for k, v in env.items() if k.startswith(loader.prefix))),
+         repr(loader.overrides),
+         loader.strict,
+-        loader.selected_profile(),
+     )
+ 
+ 

@@ -1,0 +1,11 @@
+--- a/shopaccess/directory.py
++++ b/shopaccess/directory.py
+@@ -50,8 +50,6 @@
+     def remove_group(self, group):
+         """Delete the group with its memberships and its place in other groups."""
+         self._check_group(group)
+-        for user in self._members[group]:
+-            self.user_versions.bump(user)
+         if self._subgroups[group] or any(group in c for c in self._subgroups.values()):
+             self.nesting.bump()
+         del self._members[group]

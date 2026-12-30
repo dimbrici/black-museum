@@ -24,7 +24,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   // The Orchestrator is the session that pi or herdr calls orchestrator[-x], the same test that
-  // hands out the rulebook and the orch_* tools. herdr is a process to start, so it is asked once per prompt.
+  // hands out the rulebook and the Orchestrator's tools. herdr is a process to start, so it is asked once per prompt.
   let orchestrator: boolean | undefined;
   pi.on("before_agent_start", async () => {
     orchestrator = undefined;

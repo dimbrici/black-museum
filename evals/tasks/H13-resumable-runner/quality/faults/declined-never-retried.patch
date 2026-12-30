@@ -1,0 +1,11 @@
+--- a/payouts/runner.py
++++ b/payouts/runner.py
+@@ -53,7 +53,7 @@
+                 paid = self._record_paid(journal, item, found[0])
+         if paid is None:
+             failed = seen.get("failed")
+-            if failed and (failed["account"], failed["amount_cents"]) == wanted:
++            if failed:
+                 return "failed"
+             try:
+                 payment = self._retry(lambda: self.gateway.pay(

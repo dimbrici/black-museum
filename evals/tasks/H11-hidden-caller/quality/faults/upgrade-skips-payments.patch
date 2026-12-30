@@ -1,0 +1,10 @@
+--- a/ledgerbook/store.py
++++ b/ledgerbook/store.py
+@@ -41,7 +41,6 @@
+         **d,
+         "total": to_minor(d["total"], cur),
+         "lines": [{**x, "unit_price": to_minor(x["unit_price"], cur)} for x in d["lines"]],
+-        "payments": [{**p, "amount": to_minor(p["amount"], cur)} for p in d["payments"]],
+     }
+ 
+ 

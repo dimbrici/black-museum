@@ -36,6 +36,8 @@ export interface PackageFacts {
   /** Fix cycles recorded so far, and the commit the last one set out to fix. */
   fixCycles: number;
   fixingHead: string | null;
+  /** Fix cycles of the packages this one replaces. They count toward the route's limit and nothing else. */
+  earlierFixCycles: number;
   merged: boolean;
   mergeAuthorized: boolean;
   /** A fix cycle was recorded and nothing says yet that the loop stopped. */
@@ -101,19 +103,21 @@ function planCheck({ route, planChecked, readback, implementation: lane, handoff
   return stopped("readback", readback);
 }
 
-function fix({ verdict, fixCycles, fixingHead, head, implementation: lane }: PackageFacts, route: Route): Step | null {
+function fix({ verdict, fixCycles, earlierFixCycles, fixingHead, head, implementation: lane }: PackageFacts, route: Route): Step | null {
   const limit = MAX_FIX_CYCLES[route];
-  const overLimit = () => decide(`the review still fails after ${limit} fix cycle(s), the limit on the ${route} route${route === "medium-risk" ? "; to go on, write a new package with route: high-risk" : ""}`);
+  const used = earlierFixCycles + fixCycles;
+  const earlier = earlierFixCycles > 0 ? ` (${earlierFixCycles} of the packages it replaces)` : "";
+  const overLimit = () => decide(`the review still fails after ${used} fix cycle(s)${earlier}, and ${limit} is the limit on the ${route} route${route === "medium-risk" ? "; to go on, write a new package with route: high-risk" : ""}`);
   // A cycle is still open until its worker reports, and its commit is not the one it set out to fix.
   const open = fixCycles > 0 && (lane.state !== "reported" || (verdict === "FAIL" && fixingHead === head));
   if (open) {
-    if (fixCycles > limit) return overLimit();
+    if (used > limit) return overLimit();
     if (lane.state !== "reported") return { do: "start", work: "fix", cycle: fixCycles };
     if (lane.outcome === "ready") return decide(`fix cycle ${fixCycles} was reported ready with no new commit`, "implementation");
     return stopped("implementation", lane);
   }
   if (verdict !== "FAIL") return null;
-  return fixCycles >= limit ? overLimit() : { do: "start", work: "fix", cycle: fixCycles + 1 };
+  return used >= limit ? overLimit() : { do: "start", work: "fix", cycle: fixCycles + 1 };
 }
 
 function implementation({ implementation: lane, handoffReady }: PackageFacts): Step | null {

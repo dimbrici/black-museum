@@ -1,0 +1,11 @@
+--- a/ledgerbook/dunning.py
++++ b/ledgerbook/dunning.py
+@@ -26,7 +26,7 @@
+         if late <= 0 or inv.balance <= 0:
+             continue
+         rule = settings.get("fees", {}).get(inv.currency, {})
+-        if inv.balance < to_minor(rule.get("min_balance", 0), inv.currency):
++        if inv.balance < rule.get("min_balance", 0):
+             continue
+         fee = to_minor(rule.get("flat", 0), inv.currency) + percent_of(inv.balance, percent)
+         out.append({

@@ -261,7 +261,7 @@ the point of reading the model back at all. Never a prefix, never a substring.
 | `an agent named 'x' already exists` | stop it first, or pick another name |
 | `could not confirm that no agent named 'x' exists` | herdr did not answer `agent get` (timeout or error); check herdr, then dispatch again |
 | `give either pane ... or tabLabel` | neither supplied |
-| `the loaded orch_consult predates the brief cross-check` | session predates the change: run `/reload` |
+| `the loaded extension predates the brief cross-check` | session predates the change: run `/reload` |
 
 ---
 
@@ -463,7 +463,7 @@ that fails, since old and new could not be compared. A check that only fails tod
 `replaces: <id>` corrects an open package. The other fields are copied, the new branch starts from the old
 one's work, the old file stays as it is, and the old package is closed: `bm_next` and the merge refuse it.
 The correction starts at least on the route the old package had reached, so own work that a check raised goes
-on with a worker.
+on with a worker. The fix cycles the old package used count toward the correction's limit.
 It also saves what the human typed in this session, word for word, in `.planning/ledger/<id>.request.json`
 (`lib/request.ts`). `bm_next` does the same for a package file that a Planner wrote. The file is written once:
 a later message does not change what the package was opened for. Messages from relays (`RELAY_EVENT:`) are left

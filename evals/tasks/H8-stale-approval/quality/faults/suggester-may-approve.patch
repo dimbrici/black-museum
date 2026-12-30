@@ -1,0 +1,11 @@
+--- a/reviews/service.py
++++ b/reviews/service.py
+@@ -120,7 +120,7 @@
+         before = dict(cr.files)
+         suggestion = suggestions_mod.apply(cr, suggestion_id)
+         if cr.files != before:
+-            cr.contributors.add(suggestion.user)
++            pass
+         cr.revision += 1
+         self._save(cr, actor, "apply-suggestion")
+ 

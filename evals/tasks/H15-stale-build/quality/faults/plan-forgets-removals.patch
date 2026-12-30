@@ -1,0 +1,11 @@
+--- a/minibuild/builder.py
++++ b/minibuild/builder.py
+@@ -85,7 +85,7 @@
+     def plan(self):
+         """See `Plan`. Changes nothing."""
+         config, state, targets, orphans = self._load()
+-        plan = Plan(remove=orphans)
++        plan = Plan()
+         changing = set()
+         for target in targets:
+             stale = any(p in changing or not self.fs.exists(p) for p in target.inputs)

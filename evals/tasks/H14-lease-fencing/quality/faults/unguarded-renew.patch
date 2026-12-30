@@ -1,0 +1,10 @@
+--- a/leases/manager.py
++++ b/leases/manager.py
+@@ -84,7 +84,6 @@
+         record["expires_at"] = self.clock.now() + self.ttl
+         self.disk.commit(
+             [("put", ("lease", lease.resource), record)],
+-            guard=lambda: self.require(lease),
+         )
+         return self._lease(lease.resource, record)
+ 

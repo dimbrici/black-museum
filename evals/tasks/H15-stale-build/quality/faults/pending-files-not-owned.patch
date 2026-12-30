@@ -1,0 +1,8 @@
+--- a/minibuild/state.py
++++ b/minibuild/state.py
+@@ -33,4 +33,4 @@
+ 
+     def outputs(self):
+         """Paths of the files the tool has generated, sorted."""
+-        return sorted(self.records)
++        return sorted(p for p, r in self.records.items() if r.get("signature"))

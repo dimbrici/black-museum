@@ -1,0 +1,11 @@
+--- a/stockroom/inventory.py
++++ b/stockroom/inventory.py
+@@ -72,7 +72,7 @@
+         existing = self.store.reservation(rid)
+         if existing is not None:
+             tombstone = existing.sku is None
+-            if not tombstone and (existing.sku, existing.qty, existing.ttl) != (sku, qty, ttl):
++            if (existing.sku, existing.qty, existing.ttl) != (sku, qty, ttl):
+                 raise ConflictError(f"{rid} reused for a different hold")
+             return self.get(rid, now=now)
+         available = self.stock(sku, now=now).available

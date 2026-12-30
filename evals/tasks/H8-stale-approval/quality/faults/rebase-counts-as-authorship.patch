@@ -1,0 +1,11 @@
+--- a/reviews/store.py
++++ b/reviews/store.py
+@@ -33,7 +33,7 @@
+         old = self._items[cr.id]
+         if old.state != OPEN:
+             raise InvalidState(f"change request {cr.id} is {old.state}")
+-        if old.files != cr.files and action not in ("rebase", "hooks"):
++        if old.files != cr.files and action != "hooks":
+             cr.contributors.add(actor)
+         cr.history.append((now, actor, action))
+         self._items[cr.id] = copy.deepcopy(cr)

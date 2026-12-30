@@ -153,6 +153,10 @@ export default function (pi: ExtensionAPI) {
     kind = flag("orch-kind") || "other";
     if (!resultPath) return;
     if (!(kind in TOOL_OUTCOMES)) kind = "other";
+    if (kind === "review") {
+      const existing = process.env.PYTEST_ADDOPTS?.trim();
+      process.env.PYTEST_ADDOPTS = existing ? `${existing} --ignore=review_cases` : "--ignore=review_cases";
+    }
     const allowedOutcomes: readonly string[] = TOOL_OUTCOMES[kind as keyof typeof TOOL_OUTCOMES];
     const stopIsEnough = kind === "implementation" || kind === "other";
     pi.registerTool({

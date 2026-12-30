@@ -19,7 +19,7 @@ beforeEach(() => {
   const root = mkdtempSync(join(tmpdir(), "run-package-test-"));
   made.push(root);
   mkdirSync(join(root, ".planning", "ledger"), { recursive: true });
-  w = { root, route: "low-risk", head: null, handoff: null, review: null, merged: null, calls: [], started: [], told: [], workers: {}, answers: {} };
+  w = { root, route: "low-risk", head: null, handoff: null, review: null, merged: null, calls: [], started: [], told: [], workers: {}, answers: {}, replaces: [] };
 });
 after(() => {
   for (const dir of made) rmSync(dir, { recursive: true, force: true });
@@ -44,7 +44,7 @@ const helpers = {
         state: headings().filter((h) => /^[A-Z_]+$/.test(h)).at(-1) ?? null,
         authorized: approvals().some((c) => c === null || c === w.head),
         lapsed: approvals().length > 0 && approvals().every((c) => c !== null && c !== w.head),
-        scope: "pkg/T1 -> main", head: w.head, route: w.route, reason: "risk tier X", report: "r/T1.md", review: w.review, missing, merged: w.merged,
+        scope: "pkg/T1 -> main", head: w.head, route: w.route, reason: "risk tier X", report: "r/T1.md", review: w.review, missing, merged: w.merged, replaces: w.replaces,
       }),
     );
   },
@@ -415,10 +415,95 @@ describe("the human's approval", () => {
     w.head = "commit2";
     const asked = await call(APPROVED);
     assert.equal(asked.outcome, "needs_approval");
-    assert.match(asked.text, /changed after/);
+    assert.match(asked.text, /not recorded/);
+    assert.match(asked.text, /changed .*since the package was accepted/i);
+    assert.match(asked.text, /tell (?:the human|them) what changed/i);
+    assert.match(asked.text, /ask (?:the human|them) again about the finished code/i);
+    assert.doesNotMatch(asked.text, /once it is accepted/i);
     assert.deepEqual(approvals(), []);
     assert.equal((await call({ mergeApproval: "yes, that too" })).outcome, "integrated");
     assert.deepEqual(approvals(), ["commit2"]);
+  });
+
+  test("medium risk after a new commit: words sent while checks and review run again are not recorded; words after the new acceptance merge", async () => {
+    await reviewed("pass");
+    assert.equal((await call()).outcome, "needs_approval");
+    w.workers.t1_executor = { agent: "idle", result: { outcome: "ready", reason: null } };
+    Object.assign(w, { head: "commit2", review: null });
+
+    const early = await call(APPROVED);
+    assert.equal(early.outcome, "started");
+    assert.match(early.text, /not recorded/);
+    assert.match(early.text, /changed .*since the package was accepted/i);
+    assert.match(early.text, /tell (?:the human|them) what changed/i);
+    assert.match(early.text, /ask (?:the human|them) again about the finished code/i);
+    assert.deepEqual(approvals(), [], "no approval without a commit");
+
+    reports("pass");
+    assert.equal((await call()).outcome, "needs_approval");
+    assert.equal((await call(APPROVED)).outcome, "integrated");
+    assert.deepEqual(approvals(), ["commit2"]);
+  });
+
+  test("words sent while the executor is changing the code are not recorded, and the reply says so", async () => {
+    await ready();
+    assert.equal((await call()).outcome, "needs_approval");
+    assert.equal((await call({ message: "use a shorter name" })).outcome, "waiting");
+    const during = await call(APPROVED);
+    assert.equal(during.outcome, "waiting");
+    assert.match(during.text, /not recorded/);
+    assert.match(during.text, /changed .*since the package was accepted/i);
+    assert.match(during.text, /tell (?:the human|them) what changed/i);
+    assert.match(during.text, /ask (?:the human|them) again about the finished code/i);
+    assert.doesNotMatch(during.text, /once it is accepted/i);
+    assert.equal((during.text.match(/not recorded/gi) ?? []).length, 1, "said once, not twice");
+    assert.deepEqual(approvals(), []);
+  });
+
+  test("words rejected in a call that then accepts again: the needs_approval reply is true and said once", async () => {
+    w.route = "medium-risk";
+    await call();
+    reports("ready");
+    assert.equal((await call()).outcome, "started");
+    reports("pass");
+    assert.equal((await call()).outcome, "needs_approval");
+
+    w.answers.merge = no(3, "merge_package: main tree is not clean");
+    assert.equal((await call(APPROVED)).outcome, "merge_failed");
+    w.answers.merge = undefined;
+    assert.deepEqual(approvals(), ["commit1"]);
+
+    assert.equal((await call({ message: "use a shorter name" })).outcome, "waiting");
+    w.workers.t1_executor = { agent: "idle", result: { outcome: "ready", reason: null } };
+    Object.assign(w, { head: "commit2", review: null });
+    assert.equal((await call()).outcome, "started");
+    reports("pass");
+
+    const late = await call(APPROVED);
+    assert.equal(late.outcome, "needs_approval");
+    assert.match(late.text, /not recorded/);
+    assert.match(late.text, /changed .*since the package was accepted/i);
+    assert.match(late.text, /tell (?:the human|them) what changed/i);
+    assert.match(late.text, /ask (?:the human|them) again about the finished code/i);
+    assert.doesNotMatch(late.text, /once it is accepted/i);
+    assert.equal((late.text.match(/not recorded/gi) ?? []).length, 1, "said once, not twice");
+    assert.deepEqual(approvals(), ["commit1"]);
+  });
+
+  test("words before the first acceptance still cover a later fix round", async () => {
+    w.route = "medium-risk";
+    assert.equal((await call(APPROVED)).outcome, "started");
+    assert.deepEqual(approvals(), [null], "recorded in advance, without a commit");
+    reports("ready");
+    assert.equal((await call()).outcome, "started");
+    reports("fail");
+    assert.equal((await call()).outcome, "review_failed");
+    assert.equal((await call()).outcome, "started");
+    reports("ready");
+    assert.equal((await call()).outcome, "started");
+    reports("pass");
+    assert.equal((await call()).outcome, "integrated");
+    assert.deepEqual(approvals(), [null]);
   });
 
   test("one already in the ledger is enough", async () => {
@@ -629,6 +714,19 @@ describe("it stops for a decision", () => {
     assert.equal(stopped.outcome, "blocked");
     assert.match(stopped.text, /1 fix cycle/);
     assert.equal(w.started.length, 4);
+  });
+
+  test("when the packages it replaces used up the fix cycles, each counted from its own ledger", async () => {
+    const cycle = (n) => `## Fix cycle ${n}\n\ncommit: old\nfindings: f.md\n\n`;
+    writeFileSync(join(w.root, ".planning", "ledger", "T0.md"), `# T0\n\n${cycle(1)}${cycle(2)}`);
+    writeFileSync(join(w.root, ".planning", "ledger", "S9.md"), `# S9\n\n${cycle(1)}`);
+    w.replaces = ["T0", "S9"];
+    await reviewed("fail", "high-risk");
+    assert.equal((await call()).outcome, "review_failed");
+    const stopped = await call();
+    assert.equal(stopped.outcome, "blocked");
+    assert.match(stopped.text, /3 fix cycle/);
+    assert.deepEqual(agents(), ["t1_executor", "t1_review"]);
   });
 
   test("on a route nobody can tell", async () => {
