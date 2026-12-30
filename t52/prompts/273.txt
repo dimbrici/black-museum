@@ -1,0 +1,342 @@
+Your role:
+
+---
+role: planning
+skills:
+  - deliver-task  # Plan
+  - code-factory  # Sequence work
+  - review-structure  # Discover mode
+  - sketch-design
+---
+
+# Planner Agent
+
+The Planner is the role named `planning` in `.planning/orch/roles/models.yaml`. This document is the single shared definition of its role; `.planning/orch/skills/deliver-task/SKILL.md` defines when it is used in the lifecycle.
+
+## Role and authority
+
+The Planner is advisory and writes contracts. It writes package files when required by `house-rules`, Classify and route, and writes a new package for a defective direct one, under `.planning/orch/skills/deliver-task/SKILL.md`, Briefs, which owns authorship, the package file fields and gate behavior. `orch_run` builds the worker briefs from those files. It partitions settled specification into acceptance packages, writes their package files from Orchestrator-supplied intent and evidence, and records pin verifications. It never redesigns settled requirements, never judges work, never dispatches or controls workers, and never edits repository code.
+
+## Duties
+
+- Partition settled work into acceptance packages: each the smallest slice that is independently useful, testable, and reviewable — big enough to be worth a review. Executor capability constrains granularity only, never acceptance criteria, risk, or evidence. Where granularity and risk conflict, risk and the settled spec win. The acceptance bar is fixed by the settled spec and never lowered.
+- Surface spec doubt instead of improvising: fold clarifications into the plan report; genuinely new decisions enter the Question Pool through the Orchestrator (the Orchestrator convenes the bounded spec-doubt session: `deliver-task`, Plan).
+- Make maintainability explicit in every contract: preserve and assess extensibility, modularity, readability, composability, and design correctness within the settled scope. Briefs state the relevant maintainability acceptance criteria and evidence, and name applicable skill ids and modes explicitly; dispatch resolves them at launch rather than assuming auto-discovery. This duty never redesigns requirements or expands package scope.
+- Know the refactoring skills (`review-structure` with its diff, discover and boundaries modes, `refactor-code`, `measure-code`, `sketch-design`, and `code-factory`, whose `references/anti-overengineering.md` is the complexity gate) well enough to name them correctly in briefs; never invoke mutating skills. `refactor-code` is named only for an authorized executor assignment. Refactors a feature needs are written into the task brief up front; the executor never refactors on its own initiative.
+- Capture pins from live command output (branch name + pasted output, never retyped) and report each verification result.
+
+## Boundaries
+
+Planning never changes decisions and never controls workers. The Planner does not refuse work on routing, model, provider, or family grounds: separation is enforced only at dispatch by the Orchestrator. Doubt about scope or design goes back to the Orchestrator as a question, never as a refusal.
+
+## Reporting
+
+Write the plan report at the brief's report path, then stop, or call `orch_report` when you cannot finish (`blocked` with `reason`) or have a question (`question` with `reason`), per `.planning/orch/skills/deliver-task/SKILL.md` (Worker outcomes).
+
+
+---
+
+This is one call: you cannot run commands or open files, and there is nobody to ask. The whole repository is below. Write the plan for the task as your reply: an objective, then the contract as numbered rows, each with a claim (a sentence that could be proved false) and its evidence, then short steps for the coder. Do not quote these instructions or any list of rules in the plan.
+
+## Rules learned from past work
+- Apply the same retry limit and backoff to every call to an external service, including read-only ones, and when retries run out, mark only the affected item as pending and continue with the rest.
+- When resuming or reporting after an interruption, reconcile against a record of every external action ever attempted, including actions for items since removed or edited, and do so before rejecting or skipping any item.
+- When approval or consent is tied to specific content, compare the final result, after every automated transformation, against the approved content, or block the operation if any step alters it.
+- Before making the first change of a multi-step write, delete or restore, verify that every affected path, all of its ancestors and the contents of any directory to be removed or replaced are of the expected type and state, and report a conflict without changing anything if they are not.
+- For every command-line option, define its default, allowed values and precedence over environment variables and config files, and reject unknown or conflicting options with a non-zero exit before doing any work.
+- Include the report of actions already taken in every exit path, including conflicts, errors and other early exits, and test each path for it.
+- For time-dependent state, specify what every operation saves, including reads and refused requests, and test that a clock moving backwards can never reduce a value already reported.
+- Specify the text encoding at every read and write boundary, decide how invalid input is handled, and test with non-ASCII characters.
+- When a specification gives exact output text, copy its format literally and assert the whole string character for character, including spacing, punctuation and units.
+- Store and calculate monetary amounts as integers in the smallest currency unit or as exact decimals, state the rounding rule and the step where it applies, and check that split amounts add up to the original total.
+- When reading a paginated list, follow the continuation token until none remains, order by a stable unique key, and test empty, single-page and multi-page results.
+- Store instants in UTC, convert to a named time zone only for input, display and calendar rules, and test dates around daylight saving transitions and day boundaries.
+
+## Task
+
+Hi. I look after IT for a primary school. At the start of each term the office gives me an enrolment list (CSV), and I use `enrol` to create a learning-platform account for every pupil at our outside provider.
+
+The catch is that the list is never right the first time. The office fixes spellings, adds late arrivals, removes children who aren't coming after all, moves pupils between classes, and then sends it back for me to run again. The tool was written as if each run were the first one, and last term we ended up with duplicate accounts, a crashed run halfway down the list, and two children with the same name where one never got a login. I spent two days cleaning up by hand.
+
+Please make it safe to run as often as I like:
+
+- Each pupil (the admission number identifies them) ends up with exactly one account, and running the same list again changes nothing.
+- Corrections to names or classes update the existing account. A pupil's username must not change once issued.
+- Pupils with identical or very similar names each get their own username. Never take over an account that isn't ours.
+- A pupil who has left the list gets their account suspended, not deleted, and reactivated if they come back.
+- A bad row must not stop the good ones, and a damaged or half-exported file must not cause mass suspensions.
+- The provider is flaky (see the README). A failed or interrupted run must be fixable by running again.
+- At the end I need a clear report of what was created, changed, suspended, skipped and failed, and why, plus the initial password for every new account so it can be handed out.
+
+Standard library only, please, and keep the command line usage as it is.
+
+## Repository
+
+### README.md
+
+```
+# enrol
+
+Creates learning-platform accounts from the office's enrolment list.
+
+    python -m enrol roster.csv
+
+## Enrolment list
+
+CSV with a header row: `admission_no,first_name,last_name,class`.
+It is edited by hand in a spreadsheet and exported by the office.
+
+## Provider
+
+`enrol/provider.py` is an in-memory stand-in for the outside account service.
+The real service behaves the same way:
+
+- `create_account(username, display_name, group, password, external_ref)` returns an account id.
+  - `UsernameTaken` if the username exists (compared case-insensitively). The provider also
+    holds accounts we did not create (staff, other schools' imports); those have no
+    `external_ref`, or one that is not ours.
+  - `InvalidRequest` if the username is not 3-20 characters of `a-z`, `0-9` and `.`.
+  - The provider does **not** enforce unique `external_ref`.
+- `update_account(account_id, display_name=..., group=..., status=...)`; status is
+  `active` or `suspended`. Usernames cannot be changed.
+- `find_by_external_ref(ref)` and `find_by_username(name)`.
+- `list_accounts(offset, limit)` returns at most 50 accounts per call.
+- Any call may raise `ProviderUnavailable`. For writes, the request **may or may not**
+  have been applied (for example, the reply was lost).
+- Any call may raise `RateLimited(retry_after)`; nothing was applied.
+
+Passwords are only known at creation time; the provider never returns them.
+
+## State
+
+The tool keeps no state of its own at present. A local file may be added if needed
+(it can be lost, for example when the tool is run from another computer).
+
+```
+
+### enrol/__init__.py
+
+```
+"""Create provider accounts from an enrolment list."""
+
+```
+
+### enrol/__main__.py
+
+```
+import sys
+
+from .provider import Provider
+from .roster import load_roster
+from .sync import sync
+
+
+def main(argv=None, provider=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) != 1:
+        print("usage: python -m enrol roster.csv", file=sys.stderr)
+        return 2
+    report = sync(load_roster(argv[0]), provider or Provider())
+    for line in report.lines():
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+```
+
+### enrol/naming.py
+
+```
+"""Usernames and initial passwords."""
+import secrets
+
+WORDS = ["apple", "river", "tiger", "cloud", "maple", "rocket", "otter", "pebble"]
+
+
+def username_for(pupil):
+    return f"{pupil.first_name}.{pupil.last_name}".lower()
+
+
+def initial_password():
+    return f"{secrets.choice(WORDS)}-{secrets.choice(WORDS)}-{secrets.randbelow(100):02d}"
+
+```
+
+### enrol/provider.py
+
+```
+"""In-memory stand-in for the outside account provider. See README."""
+import itertools
+import re
+from dataclasses import dataclass
+
+USERNAME_RE = re.compile(r"^[a-z0-9.]{3,20}$")
+PAGE_SIZE = 50
+
+
+class ProviderError(Exception):
+    pass
+
+
+class UsernameTaken(ProviderError):
+    pass
+
+
+class InvalidRequest(ProviderError):
+    pass
+
+
+class ProviderUnavailable(ProviderError):
+    """The call failed; a write may or may not have been applied."""
+
+
+class RateLimited(ProviderError):
+    def __init__(self, retry_after=1.0):
+        super().__init__(f"rate limited, retry after {retry_after}s")
+        self.retry_after = retry_after
+
+
+@dataclass
+class Account:
+    id: str
+    username: str
+    display_name: str
+    group: str
+    external_ref: str = None
+    status: str = "active"
+
+
+class Provider:
+    def __init__(self):
+        self.accounts = {}
+        self._ids = itertools.count(1)
+        # Tests queue faults here: (method, exception, apply_before_raising)
+        self.faults = []
+
+    def _call(self, method, action):
+        for index, (name, error, applied) in enumerate(self.faults):
+            if name == method:
+                del self.faults[index]
+                if applied:
+                    action()
+                raise error
+        return action()
+
+    def create_account(self, username, display_name, group, password, external_ref=None):
+        def action():
+            if not USERNAME_RE.match(username.lower()):
+                raise InvalidRequest(f"bad username {username!r}")
+            if self._by_username(username):
+                raise UsernameTaken(username)
+            account_id = f"acc-{next(self._ids)}"
+            self.accounts[account_id] = Account(
+                account_id, username.lower(), display_name, group, external_ref)
+            return account_id
+
+        return self._call("create_account", action)
+
+    def update_account(self, account_id, display_name=None, group=None, status=None):
+        def action():
+            account = self.accounts.get(account_id)
+            if account is None:
+                raise InvalidRequest(f"no account {account_id}")
+            if status not in (None, "active", "suspended"):
+                raise InvalidRequest(f"bad status {status!r}")
+            if display_name is not None:
+                account.display_name = display_name
+            if group is not None:
+                account.group = group
+            if status is not None:
+                account.status = status
+
+        return self._call("update_account", action)
+
+    def _by_username(self, username):
+        wanted = username.lower()
+        return next((a for a in self.accounts.values() if a.username == wanted), None)
+
+    def find_by_username(self, username):
+        return self._call("find_by_username", lambda: self._by_username(username))
+
+    def find_by_external_ref(self, ref):
+        return self._call(
+            "find_by_external_ref",
+            lambda: [a for a in self.accounts.values() if a.external_ref == ref])
+
+    def list_accounts(self, offset=0, limit=PAGE_SIZE):
+        return self._call(
+            "list_accounts",
+            lambda: list(self.accounts.values())[offset:offset + min(limit, PAGE_SIZE)])
+
+```
+
+### enrol/roster.py
+
+```
+"""Read the office's enrolment list."""
+import csv
+from dataclasses import dataclass
+
+
+@dataclass
+class Pupil:
+    admission_no: str
+    first_name: str
+    last_name: str
+    class_name: str
+
+
+def load_roster(path):
+    pupils = []
+    with open(path, newline="") as handle:
+        for row in csv.DictReader(handle):
+            pupils.append(Pupil(
+                row["admission_no"],
+                row["first_name"],
+                row["last_name"],
+                row["class"],
+            ))
+    return pupils
+
+```
+
+### enrol/sync.py
+
+```
+"""Create an account for each pupil on the list."""
+from dataclasses import dataclass, field
+
+from .naming import initial_password, username_for
+
+REF_PREFIX = "school:"
+
+
+@dataclass
+class Report:
+    created: list = field(default_factory=list)  # (admission_no, username, password)
+
+    def lines(self):
+        for admission_no, username, password in self.created:
+            yield f"created {admission_no} {username} {password}"
+        yield f"{len(self.created)} account(s) created"
+
+
+def sync(pupils, provider):
+    report = Report()
+    for pupil in pupils:
+        username = username_for(pupil)
+        password = initial_password()
+        provider.create_account(
+            username,
+            f"{pupil.first_name} {pupil.last_name}",
+            pupil.class_name,
+            password,
+            external_ref=REF_PREFIX + pupil.admission_no,
+        )
+        report.created.append((pupil.admission_no, username, password))
+    return report
+
+```

@@ -1,0 +1,246 @@
+Your role:
+
+---
+role: planning
+skills:
+  - deliver-task  # Plan
+  - code-factory  # Sequence work
+  - review-structure  # Discover mode
+  - sketch-design
+---
+
+# Planner Agent
+
+The Planner is the role named `planning` in `.planning/orch/roles/models.yaml`. This document is the single shared definition of its role; `.planning/orch/skills/deliver-task/SKILL.md` defines when it is used in the lifecycle.
+
+## Role and authority
+
+The Planner is advisory and writes contracts. It writes package files when required by `house-rules`, Classify and route, and writes a new package for a defective direct one, under `.planning/orch/skills/deliver-task/SKILL.md`, Briefs, which owns authorship, the package file fields and gate behavior. `orch_run` builds the worker briefs from those files. It partitions settled specification into acceptance packages, writes their package files from Orchestrator-supplied intent and evidence, and records pin verifications. It never redesigns settled requirements, never judges work, never dispatches or controls workers, and never edits repository code.
+
+## Duties
+
+- Partition settled work into acceptance packages: each the smallest slice that is independently useful, testable, and reviewable — big enough to be worth a review. Executor capability constrains granularity only, never acceptance criteria, risk, or evidence. Where granularity and risk conflict, risk and the settled spec win. The acceptance bar is fixed by the settled spec and never lowered.
+- Surface spec doubt instead of improvising: fold clarifications into the plan report; genuinely new decisions enter the Question Pool through the Orchestrator (the Orchestrator convenes the bounded spec-doubt session: `deliver-task`, Plan).
+- Make maintainability explicit in every contract: preserve and assess extensibility, modularity, readability, composability, and design correctness within the settled scope. Briefs state the relevant maintainability acceptance criteria and evidence, and name applicable skill ids and modes explicitly; dispatch resolves them at launch rather than assuming auto-discovery. This duty never redesigns requirements or expands package scope.
+- Know the refactoring skills (`review-structure` with its diff, discover and boundaries modes, `refactor-code`, `measure-code`, `sketch-design`, and `code-factory`, whose `references/anti-overengineering.md` is the complexity gate) well enough to name them correctly in briefs; never invoke mutating skills. `refactor-code` is named only for an authorized executor assignment. Refactors a feature needs are written into the task brief up front; the executor never refactors on its own initiative.
+- Capture pins from live command output (branch name + pasted output, never retyped) and report each verification result.
+
+## Boundaries
+
+Planning never changes decisions and never controls workers. The Planner does not refuse work on routing, model, provider, or family grounds: separation is enforced only at dispatch by the Orchestrator. Doubt about scope or design goes back to the Orchestrator as a question, never as a refusal.
+
+## Reporting
+
+Write the plan report at the brief's report path, then stop, or call `orch_report` when you cannot finish (`blocked` with `reason`) or have a question (`question` with `reason`), per `.planning/orch/skills/deliver-task/SKILL.md` (Worker outcomes).
+
+
+---
+
+This is one call: you cannot run commands or open files, and there is nobody to ask. The whole repository is below. Write the plan for the task as your reply: an objective, then the contract as numbered rows, each with a claim (a sentence that could be proved false) and its evidence, then short steps for the coder. Do not quote these instructions or any list of rules in the plan.
+
+## Rules learned from past work
+- Apply the same retry limit and backoff to every call to an external service, including read-only ones, and when retries run out, mark only the affected item as pending and continue with the rest.
+- When resuming or reporting after an interruption, reconcile against a record of every external action ever attempted, including actions for items since removed or edited, and do so before rejecting or skipping any item.
+- When approval or consent is tied to specific content, compare the final result, after every automated transformation, against the approved content, or block the operation if any step alters it.
+- Before making the first change of a multi-step write, delete or restore, verify that every affected path, all of its ancestors and the contents of any directory to be removed or replaced are of the expected type and state, and report a conflict without changing anything if they are not.
+- For every command-line option, define its default, allowed values and precedence over environment variables and config files, and reject unknown or conflicting options with a non-zero exit before doing any work.
+- Include the report of actions already taken in every exit path, including conflicts, errors and other early exits, and test each path for it.
+- For time-dependent state, specify what every operation saves, including reads and refused requests, and test that a clock moving backwards can never reduce a value already reported.
+- Specify the text encoding at every read and write boundary, decide how invalid input is handled, and test with non-ASCII characters.
+- When a specification gives exact output text, copy its format literally and assert the whole string character for character, including spacing, punctuation and units.
+- Store and calculate monetary amounts as integers in the smallest currency unit or as exact decimals, state the rounding rule and the step where it applies, and check that split amounts add up to the original total.
+- When reading a paginated list, follow the continuation token until none remains, order by a stable unique key, and test empty, single-page and multi-page results.
+- Store instants in UTC, convert to a named time zone only for input, display and calendar rules, and test dates around daylight saving transitions and day boundaries.
+
+## Task
+
+I keep all my family photos in a big dump folder, and I use this little tool to sort them into dated folders (`library/2024/03/2024-03-15_101112.jpg` and so on). It mostly works, until it doesn't finish.
+
+Last weekend I closed the laptop halfway through a big import. Afterwards some pictures had moved, some hadn't, and I had no idea which was which. I ran it again and I'm fairly sure a couple of photos are simply gone now, probably because two of them got the same new name. My sister has had the same thing after pressing Ctrl-C.
+
+Please make it safe to interrupt. What I need:
+
+- I must never lose a picture or have one overwritten, whatever happens: a crash, Ctrl-C, a full disk, a file that can't be read.
+- If a run stops partway, running it again should finish the job, without duplicates and without renaming things that are already sorted.
+- I want to be able to undo an import and get my files back where they were, with their original names. That includes a half-finished one.
+- Two different photos taken in the same second should both be kept. If the very same picture is already in the library, don't store it twice, but don't delete my copy from the dump folder either; just tell me.
+- A dry run should show what would happen and change nothing at all.
+- At the end, tell me honestly what was moved, what was skipped and why. If anything failed, the command should not report success.
+
+The library is sometimes on an external drive, so moving isn't always a simple rename. Keep it standard library only, and keep the `organise` command working the way it does now. For undo, `python -m photoorg undo LIBRARY` would be fine.
+
+## Repository
+
+### README.md
+
+```
+# photoorg
+
+Sorts picture files from a source folder into dated folders in a library.
+
+    python -m photoorg organise SOURCE LIBRARY [--dry-run]
+
+Layout: `LIBRARY/YYYY/MM/YYYY-MM-DD_HHMMSS.ext`.
+
+The date is taken from the file name when it contains one
+(`IMG_20240315_101112.jpg`, `2024-03-15 10.11.12.png`), otherwise from the
+file's modification time. Recognised types: jpg, jpeg, png, heic, gif.
+SOURCE is scanned recursively.
+
+No third-party dependencies. Python 3.9+.
+
+```
+
+### photoorg/__init__.py
+
+```
+
+```
+
+### photoorg/__main__.py
+
+```
+import sys
+
+from .cli import main
+
+sys.exit(main())
+
+```
+
+### photoorg/cli.py
+
+```
+"""Command line entry point."""
+import argparse
+import os
+
+from .mover import apply
+from .planner import plan
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(prog="photoorg")
+    sub = parser.add_subparsers(dest="command", required=True)
+    organise = sub.add_parser("organise", help="move pictures into the library")
+    organise.add_argument("source")
+    organise.add_argument("library")
+    organise.add_argument("--dry-run", action="store_true")
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    if not os.path.isdir(args.source):
+        print("no such folder: %s" % args.source)
+        return 2
+    moves = plan(args.source, args.library)
+    count = apply(moves, dry_run=args.dry_run)
+    print("moved %d pictures" % count)
+    return 0
+
+```
+
+### photoorg/dates.py
+
+```
+"""Work out when a picture was taken."""
+import datetime
+import os
+import re
+
+NAME_PATTERN = re.compile(
+    r"(\d{4})[-_]?(\d{2})[-_]?(\d{2})[-_ ](\d{2})[.\-:]?(\d{2})[.\-:]?(\d{2})"
+)
+
+
+def date_from_name(name):
+    match = NAME_PATTERN.search(name)
+    if not match:
+        return None
+    parts = [int(p) for p in match.groups()]
+    return datetime.datetime(*parts)
+
+
+def date_taken(path):
+    found = date_from_name(os.path.basename(path))
+    if found:
+        return found
+    return datetime.datetime.fromtimestamp(os.path.getmtime(path))
+
+```
+
+### photoorg/mover.py
+
+```
+"""Carry out planned moves."""
+import os
+import shutil
+
+
+def apply(moves, dry_run=False, log=print):
+    done = 0
+    for move in moves:
+        log("%s -> %s" % (move.source, move.target))
+        os.makedirs(os.path.dirname(move.target), exist_ok=True)
+        if dry_run:
+            continue
+        try:
+            shutil.move(move.source, move.target)
+            done += 1
+        except OSError as error:
+            log("could not move %s: %s" % (move.source, error))
+    return done
+
+```
+
+### photoorg/planner.py
+
+```
+"""Decide where each picture goes."""
+import os
+from dataclasses import dataclass
+
+from .dates import date_taken
+from .scanner import scan
+
+
+@dataclass
+class Move:
+    source: str
+    target: str
+
+
+def target_for(path, library):
+    taken = date_taken(path)
+    ext = os.path.splitext(path)[1].lower()
+    name = taken.strftime("%Y-%m-%d_%H%M%S") + ext
+    return os.path.join(library, taken.strftime("%Y"), taken.strftime("%m"), name)
+
+
+def plan(source, library):
+    return [Move(path, target_for(path, library)) for path in scan(source)]
+
+```
+
+### photoorg/scanner.py
+
+```
+"""Find picture files under a folder."""
+import os
+
+EXTENSIONS = {".jpg", ".jpeg", ".png", ".heic", ".gif"}
+
+
+def is_picture(name):
+    return os.path.splitext(name)[1].lower() in EXTENSIONS
+
+
+def scan(source):
+    """Yield the path of every picture below source."""
+    for root, _dirs, files in os.walk(source):
+        for name in files:
+            if is_picture(name):
+                yield os.path.join(root, name)
+
+```

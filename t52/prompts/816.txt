@@ -1,0 +1,336 @@
+Your role:
+
+---
+role: planning
+skills:
+  - deliver-task  # Plan
+  - code-factory  # Sequence work
+  - review-structure  # Discover mode
+  - sketch-design
+---
+
+# Planner Agent
+
+The Planner is the role named `planning` in `.planning/orch/roles/models.yaml`. This document is the single shared definition of its role; `.planning/orch/skills/deliver-task/SKILL.md` defines when it is used in the lifecycle.
+
+## Role and authority
+
+The Planner is advisory and writes contracts. It writes package files when required by `house-rules`, Classify and route, and writes a new package for a defective direct one, under `.planning/orch/skills/deliver-task/SKILL.md`, Briefs, which owns authorship, the package file fields and gate behavior. `orch_run` builds the worker briefs from those files. It partitions settled specification into acceptance packages, writes their package files from Orchestrator-supplied intent and evidence, and records pin verifications. It never redesigns settled requirements, never judges work, never dispatches or controls workers, and never edits repository code.
+
+## Duties
+
+- Partition settled work into acceptance packages: each the smallest slice that is independently useful, testable, and reviewable — big enough to be worth a review. Executor capability constrains granularity only, never acceptance criteria, risk, or evidence. Where granularity and risk conflict, risk and the settled spec win. The acceptance bar is fixed by the settled spec and never lowered.
+- Surface spec doubt instead of improvising: fold clarifications into the plan report; genuinely new decisions enter the Question Pool through the Orchestrator (the Orchestrator convenes the bounded spec-doubt session: `deliver-task`, Plan).
+- Make maintainability explicit in every contract: preserve and assess extensibility, modularity, readability, composability, and design correctness within the settled scope. Briefs state the relevant maintainability acceptance criteria and evidence, and name applicable skill ids and modes explicitly; dispatch resolves them at launch rather than assuming auto-discovery. This duty never redesigns requirements or expands package scope.
+- Know the refactoring skills (`review-structure` with its diff, discover and boundaries modes, `refactor-code`, `measure-code`, `sketch-design`, and `code-factory`, whose `references/anti-overengineering.md` is the complexity gate) well enough to name them correctly in briefs; never invoke mutating skills. `refactor-code` is named only for an authorized executor assignment. Refactors a feature needs are written into the task brief up front; the executor never refactors on its own initiative.
+- Capture pins from live command output (branch name + pasted output, never retyped) and report each verification result.
+
+## Boundaries
+
+Planning never changes decisions and never controls workers. The Planner does not refuse work on routing, model, provider, or family grounds: separation is enforced only at dispatch by the Orchestrator. Doubt about scope or design goes back to the Orchestrator as a question, never as a refusal.
+
+## Reporting
+
+Write the plan report at the brief's report path, then stop, or call `orch_report` when you cannot finish (`blocked` with `reason`) or have a question (`question` with `reason`), per `.planning/orch/skills/deliver-task/SKILL.md` (Worker outcomes).
+
+
+---
+
+This is one call: you cannot run commands or open files, and there is nobody to ask. The whole repository is below. Write the plan for the task as your reply: an objective, then the contract as numbered rows, each with a claim (a sentence that could be proved false) and its evidence, then short steps for the coder. Do not quote these instructions or any list of rules in the plan.
+
+## Task
+
+We send a weekly newsletter with this tool. The flow is: a writer drafts the issue, an editor signs it off, the formatting steps run (tidy the text, add links tracking, add the footer), and then it goes to subscribers.
+
+Twice now something has gone out that the editor never approved. Once a writer fixed "one little thing" after sign-off and broke a price. Another time the send died halfway through the list, somebody ran it again, and half our readers got the issue twice. We also had a footer appear twice.
+
+Please make this trustworthy. The rules as I see them:
+
+- Only what the editor signed off may be sent. If the content changes after sign-off (subject or body), it needs a new sign-off.
+- The person who wrote an issue can't sign it off, and only people listed as editors can sign off.
+- The automatic formatting steps are fine and don't need a second approval, but running them again must not pile up changes.
+- If a formatting step or the send fails, we should be able to run the command again and have it pick up safely.
+- No subscriber should get the same issue twice. If it's unclear whether someone received it, I'd rather you flag it to me than guess and send again.
+- Somebody unsubscribed means they don't get it, even if they unsubscribed after sign-off.
+- When a command refuses or only partly works, say why and don't report success.
+
+Keep it standard library only and keep the existing commands (`draft`, `edit`, `signoff`, `format`, `send`). The outbox-folder transport is just our stand-in for the mail provider, so keep sending behind that interface.
+
+## Repository
+
+### README.md
+
+```
+# newsletter
+
+Draft, sign off, format and send newsletter issues. State lives in a data folder.
+
+    python -m newsletter --data DIR draft ISSUE --author NAME --subject TEXT --body-file FILE
+    python -m newsletter --data DIR edit ISSUE [--subject TEXT] [--body-file FILE]
+    python -m newsletter --data DIR signoff ISSUE --editor NAME
+    python -m newsletter --data DIR format ISSUE
+    python -m newsletter --data DIR send ISSUE
+
+Files in DIR:
+
+- `editors.txt`: one editor name per line
+- `subscribers.txt`: one address per line
+- `issues/ISSUE.json`: the issue
+- `outbox/`: the mail transport writes one file per delivered message
+
+No third-party dependencies. Python 3.9+.
+
+```
+
+### newsletter/__init__.py
+
+```
+
+```
+
+### newsletter/__main__.py
+
+```
+import sys
+
+from .cli import main
+
+sys.exit(main())
+
+```
+
+### newsletter/cli.py
+
+```
+"""Command line entry point."""
+import argparse
+import sys
+
+from . import workflow
+from .formatting import format_issue
+from .sender import send_issue
+from .store import Store
+from .transport import OutboxTransport
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(prog="newsletter")
+    parser.add_argument("--data", required=True)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("draft", "edit", "signoff", "format", "send"):
+        command = sub.add_parser(name)
+        command.add_argument("issue")
+        if name == "draft":
+            command.add_argument("--author", required=True)
+            command.add_argument("--subject", required=True)
+            command.add_argument("--body-file", required=True)
+        elif name == "edit":
+            command.add_argument("--subject")
+            command.add_argument("--body-file")
+        elif name == "signoff":
+            command.add_argument("--editor", required=True)
+    return parser
+
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def run(args):
+    store = Store(args.data)
+    if args.command == "draft":
+        workflow.draft(store, args.issue, args.author, args.subject, read(args.body_file))
+    elif args.command == "edit":
+        body = read(args.body_file) if args.body_file else None
+        workflow.edit(store, args.issue, args.subject, body)
+    elif args.command == "signoff":
+        workflow.sign_off(store, args.issue, args.editor)
+    elif args.command == "format":
+        format_issue(store, args.issue)
+    else:
+        count = send_issue(store, OutboxTransport(args.data), args.issue)
+        print("sent to %d subscribers" % count)
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    try:
+        run(args)
+    except (workflow.WorkflowError, OSError) as error:
+        print("error: %s" % error, file=sys.stderr)
+        return 1
+    return 0
+
+```
+
+### newsletter/formatting.py
+
+```
+"""Formatting steps run between sign-off and sending."""
+import re
+
+from .workflow import WorkflowError
+
+FOOTER = "\n\n--\nYou get this because you subscribed. Reply STOP to unsubscribe.\n"
+URL = re.compile(r"https?://[^\s)>\"]+")
+
+
+def tidy(issue):
+    lines = [line.rstrip() for line in issue["body"].splitlines()]
+    issue["body"] = re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
+
+
+def track_links(issue):
+    def add_tag(match):
+        url = match.group(0)
+        joiner = "&" if "?" in url else "?"
+        return url + joiner + "utm_source=newsletter&utm_campaign=" + issue["id"]
+
+    issue["body"] = URL.sub(add_tag, issue["body"])
+
+
+def add_footer(issue):
+    issue["body"] += FOOTER
+
+
+STEPS = [tidy, track_links, add_footer]
+
+
+def format_issue(store, issue_id):
+    issue = store.load(issue_id)
+    if issue["status"] not in ("signed_off", "formatted"):
+        raise WorkflowError("issue is not signed off")
+    for step in STEPS:
+        step(issue)
+        store.save(issue)
+    issue["status"] = "formatted"
+    store.save(issue)
+    return issue
+
+```
+
+### newsletter/sender.py
+
+```
+"""Deliver a formatted issue."""
+from .workflow import WorkflowError
+
+
+def send_issue(store, transport, issue_id):
+    issue = store.load(issue_id)
+    if issue["status"] not in ("formatted", "sent"):
+        raise WorkflowError("issue is not ready to send")
+    count = 0
+    for address in store.subscribers():
+        transport.send(address, issue["subject"], issue["body"])
+        count += 1
+    issue["status"] = "sent"
+    store.save(issue)
+    return count
+
+```
+
+### newsletter/store.py
+
+```
+"""Read and write the data folder."""
+import json
+import os
+
+
+class Store:
+    def __init__(self, root):
+        self.root = root
+
+    def issue_path(self, issue_id):
+        return os.path.join(self.root, "issues", issue_id + ".json")
+
+    def load(self, issue_id):
+        with open(self.issue_path(issue_id), encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def save(self, issue):
+        path = self.issue_path(issue["id"])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(issue, handle, indent=2)
+
+    def _lines(self, name):
+        path = os.path.join(self.root, name)
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as handle:
+            return [line.strip() for line in handle if line.strip()]
+
+    def editors(self):
+        return self._lines("editors.txt")
+
+    def subscribers(self):
+        return self._lines("subscribers.txt")
+
+```
+
+### newsletter/transport.py
+
+```
+"""Stand-in for the mail provider: one file per delivered message."""
+import os
+import uuid
+
+
+class OutboxTransport:
+    def __init__(self, root):
+        self.folder = os.path.join(root, "outbox")
+
+    def send(self, address, subject, body):
+        os.makedirs(self.folder, exist_ok=True)
+        path = os.path.join(self.folder, uuid.uuid4().hex + ".eml")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("To: %s\nSubject: %s\n\n%s" % (address, subject, body))
+
+```
+
+### newsletter/workflow.py
+
+```
+"""Drafting and sign-off."""
+
+
+class WorkflowError(Exception):
+    pass
+
+
+def draft(store, issue_id, author, subject, body):
+    issue = {
+        "id": issue_id,
+        "author": author,
+        "subject": subject,
+        "body": body,
+        "status": "draft",
+        "signed_off_by": None,
+    }
+    store.save(issue)
+    return issue
+
+
+def edit(store, issue_id, subject=None, body=None):
+    issue = store.load(issue_id)
+    if subject is not None:
+        issue["subject"] = subject
+    if body is not None:
+        issue["body"] = body
+    store.save(issue)
+    return issue
+
+
+def sign_off(store, issue_id, editor):
+    issue = store.load(issue_id)
+    if editor not in store.editors():
+        raise WorkflowError("%s is not an editor" % editor)
+    issue["status"] = "signed_off"
+    issue["signed_off_by"] = editor
+    store.save(issue)
+    return issue
+
+```
