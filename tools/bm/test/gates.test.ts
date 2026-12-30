@@ -304,6 +304,26 @@ describe('a client agent without an orchestrator', { skip }, () => {
       assert.match(handIn(), /start a fresh agent/i);
     });
 
+    test('made a branch that fails its checks beside the new base, and is gone: the client sorts it out', () => {
+      accepted({ gone: true });
+      put('app/test_calc.py', 'from calc import add\nassert add(1, 2) == 3\nimport other\n');
+      put('app/other.py', 'from calc import add\nassert add.__code__.co_argcount == 2\n');
+      git('add', '-A');
+      git('commit', '-qm', 'meanwhile');
+      const answer = next('--approved', 'merge it');
+      assert.match(answer, /The other side is now in your folder[^]*NEXT: run `bm next T1 --done/);
+      assert.ok(fs.existsSync(path.join(folder(), 'other.py')));
+    });
+
+    for (const kind of ['fix1', 'merge']) {
+      test(`got a ${kind} brief of its own: it counts as there`, () => {
+        open();
+        orchestratorsWorker(null, {}, { gone: true });
+        put(`worker.${kind}.brief.md`, 'brief\n');
+        assertForTheOrchestrator(next());
+      });
+    }
+
     test('made a branch that cannot merge now, for a reason outside it', () => {
       accepted({ gone: false });
       put('app/calc.py', 'not committed\n');

@@ -237,7 +237,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
         if (merged.code === 0) return integrated(/COMMIT=(\S+)/.exec(merged.stdout)?.[1]);
         const own = ownWork(workers);
         if (own) return ownMergeFailed(own, merged.code, output(merged));
-        if (merged.code === MERGE_CONFLICT || merged.code === MERGE_REGRESSION) return handBack(merged.code, output(merged));
+        if (merged.code === MERGE_CONFLICT || merged.code === MERGE_REGRESSION) return handBack(output(merged));
         return {
           outcome: "merge_failed",
           text: `${output(merged)}\nNEXT: ${caller.writesCode ? `put that right, then ${caller.goOn(id)} again` : "when the branch has to change, call bm_next with message telling the executor what to do"}.`,
@@ -354,24 +354,28 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       return { outcome: "merge_failed", text: `${why}\nNEXT: put that right, then ${caller.goOn(id)} again; after a change in ${own.own}, ${caller.handIn(id)}.` };
     }
     reopen(own);
+    return withBase(own, `${why}\nThe other side is now in your folder, with conflict markers. Keep what both sides meant.`);
+  }
+
+  async function withBase(own: Dispatch, why: string): Promise<RunResult> {
     await must("ownWork", ["--take-base"]);
-    return { outcome: "merge_failed", text: workOn(own, `${why}\nThe other side is now in your folder, with conflict markers. Keep what both sides meant.`).text };
+    return { outcome: "merge_failed", text: workOn(own, why).text };
   }
 
   /**
    * The finished branch has to change before it can merge. An executor may not run `git merge`, so
    * code brings the base into its folder; it sorts that out, or a new one does when it is gone.
    */
-  async function handBack(code: number, why: string): Promise<RunResult> {
+  async function handBack(why: string): Promise<RunResult> {
     const worker = world.workers.implementation;
     const here = worker && !worker.void && world.seen.implementation!.agent !== "gone" ? worker : null;
-    if (here && here.returned >= MAX_RETURNS) {
-      return { outcome: "merge_failed", text: `${why}\nIt went back to ${here.agent} ${here.returned} times already. ${howToGoOn("implementation")}` };
-    }
     if (caller.writesCode) {
       if (here) return { outcome: "merge_failed", text: `${why}\n${howToGoOn("implementation")}` };
       await startOwn({ do: "start", work: "implementation" });
-      return ownMergeFailed(ownWork(readDispatches(cwd, id))!, code, why);
+      return withBase(ownWork(readDispatches(cwd, id))!, `${why}\nThe other side is now in your folder. Where files clash there are conflict markers. Keep what both sides meant.`);
+    }
+    if (here && here.returned >= MAX_RETURNS) {
+      return { outcome: "merge_failed", text: `${why}\nIt went back to ${here.agent} ${here.returned} times already. ${howToGoOn("implementation")}` };
     }
     await must("prepareFolder");
     await must("ownWork", ["--take-base"]);

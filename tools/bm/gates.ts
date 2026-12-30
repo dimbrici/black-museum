@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { briefPlan } from '../../pi-extensions/lib/built-brief.mjs';
-import { briefOf, CLIENT } from '../../pi-extensions/lib/caller.ts';
+import { CLIENT } from '../../pi-extensions/lib/caller.ts';
 import { readDispatches, type Assignment, type Dispatch } from '../../pi-extensions/lib/lanes.ts';
 import { repoRoot } from '../../pi-extensions/lib/orch-home.mjs';
 import { checkReport, freshResult, isVerdict, resultPathFor, writeResult } from '../../pi-extensions/lib/orch-report.mjs';
@@ -129,14 +129,21 @@ const helperIn = (cwd: string): Helper => async (script, args, timeout = HELPER_
   return { code: res.status ?? 2, stdout: res.stdout, stderr: res.stderr };
 };
 
+/** Whether any brief was written for this report: `.brief.md`, or `.fix1.brief.md` and `.merge.brief.md` (built-brief.mjs). */
+function hasBrief(report: string): boolean {
+  const stem = `${path.basename(report, '.md')}.`;
+  const dir = path.dirname(report);
+  return fs.existsSync(dir) && fs.readdirSync(dir).some((name) => name.startsWith(stem) && name.endsWith('.brief.md'));
+}
+
 function hands(cwd: string): Hands {
   const helper = helperIn(cwd);
   return {
     caller: CLIENT,
     helper,
-    // A reviewer is not ours to see, only its result file. Without a brief, starting it was cut off.
+    // A worker is not ours to see, only its result file. Without a brief, starting it was cut off.
     see: async (worker: Dispatch) => ({
-      agent: worker.own ? 'own' : fs.existsSync(briefOf(path.resolve(cwd, worker.report))) ? 'unknown' : 'gone',
+      agent: worker.own ? 'own' : hasBrief(path.resolve(cwd, worker.report)) ? 'unknown' : 'gone',
       result: freshResult(resultPathFor(path.resolve(cwd, worker.report)), worker.armedAt)?.result ?? null,
     }),
     start: (id, assignment) => briefReviewer(cwd, id, assignment, helper),
