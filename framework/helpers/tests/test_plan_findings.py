@@ -65,6 +65,49 @@ def test_a_bug_the_next_review_writes_again_counts_once(repo):
     assert "1 bug proved" in shown(repo)
 
 
+def replacing(repo, new, old, claim_of_new="a works"):
+    text = BASE_PKG.format(id=new, report=f"{new}.md").replace("a works", claim_of_new) + f"replaces: {old}\n"
+    write_package(repo, new, text=text)
+
+
+def test_an_inherited_bug_the_new_review_writes_again_counts_once(repo):
+    replacing(repo, "T2", "T1")
+    old = bug("refuse a second refund", "missing", folder="/r/T1.md.cases")
+    reviewed(repo, "T1", old)
+    reviewed(repo, "T2", old, bug("refuse a second refund", "missing", folder="/r/T2.md.cases"))
+    assert "1 bug proved" in shown(repo)
+
+
+def test_a_label_given_only_by_a_later_review_is_kept(repo):
+    first = bug("refuse a second refund", folder="/r/rev-1.md.cases")
+    again = bug("refuse a second refund", "missing", folder="/r/rev-2.md.cases")
+    reviewed(repo, "T1", first, again)
+    assert "## Missing from the plan (1)\n- T1: refuse a second refund" in shown(repo)
+
+
+def test_a_bug_belongs_to_the_package_that_had_it_first_whatever_the_names_sort_like(repo):
+    write_package(repo, "T9", text=BASE_PKG.format(id="T9", report="T9.md"))
+    replacing(repo, "T10", "T9", claim_of_new="a works twice")
+    old = bug("refuse a second refund", "wrong", "C1")
+    reviewed(repo, "T9", old)
+    reviewed(repo, "T10", old)
+    text = shown(repo)
+    assert "- T9: refuse a second refund\n  plan: C1: a works\n" in text + "\n"
+    assert "T10:" not in text
+
+
+def test_a_quote_wrapped_differently_is_the_same_bug(repo):
+    reviewed(repo, "T1", bug("refuse a second refund", folder="/r/1"), bug("refuse a\n> second refund", folder="/r/2"))
+    assert "1 bug proved" in shown(repo)
+
+
+def test_a_contract_row_over_several_lines_stays_on_one(repo):
+    text = BASE_PKG.format(id="T1", report="T1.md").replace("a works", "a works\\n## not a heading")
+    write_package(repo, "T1", text=text)
+    reviewed(repo, "T1", bug("refuse a second refund", "wrong", "C1"))
+    assert "plan: C1: a works ## not a heading" in shown(repo)
+
+
 def test_nothing_recorded_yet(repo):
     checks_record.record(repo, "T1", "handoff", commit="c", notes=[])
     assert "0 packages reviewed, 0 bugs proved" in shown(repo)

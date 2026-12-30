@@ -19,6 +19,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import checks_record
 import package_file
+import review_cases
 
 USAGE = "usage: plan_findings.py <repo>"
 LABELS = {
@@ -49,7 +50,11 @@ def plan_row(repo, pkg_id, claim):
         rows = package_file.load(package_file.find(repo, pkg_id))["contract"]
     except package_file.PackageError:
         return None
-    return next((f"{row['id']}: {row['claim']}" for row in rows if row["id"] == claim), None)
+    return next((one_line(f"{row['id']}: {row['claim']}") for row in rows if row["id"] == claim), None)
+
+
+def one_line(text):
+    return " ".join(text.split())
 
 
 def label_of(case):
@@ -58,18 +63,30 @@ def label_of(case):
 
 
 def bugs(repo, found):
-    """{label: [line]} of each proved bug, once."""
-    seen, lines = set(), {label: [] for label in LABELS}
-    for pkg_id, data in found:
+    """{label: [line]} of each proved bug, once.
+
+    The same bug is a case that a replacing package took over, or one that a later review wrote
+    again: the same command and quoted sentence. It belongs to the package that had it first, and
+    takes the first label any review gave it.
+    """
+    seen, once = {}, []
+    # A replaced package comes before the one that replaces it.
+    for pkg_id, data in sorted(found, key=lambda record: len(package_file.replaces(repo, record[0]))):
         for case in data.get("review", {}).get("failed") or []:
-            # The same test taken over by a replacing package, or written again by the next review.
-            taken_over = (case.get("folder"), case["run"], case["quote"])
-            written_again = (pkg_id, case["run"], case["quote"])
-            if taken_over in seen or written_again in seen:
-                continue
-            seen.update((taken_over, written_again))
-            row = plan_row(repo, pkg_id, case["claim"])
-            lines[label_of(case)].append(f"- {pkg_id}: {' '.join(case['quote'].split())}" + (f"\n  plan: {row}" if row else ""))
+            test = (case["run"], review_cases.flat(case["quote"]))
+            keys = [(case.get("folder"), *test), (pkg_id, *test)]
+            entry = next((seen[key] for key in keys if key in seen), None)
+            if entry is None:
+                entry = {"pkg_id": pkg_id, "case": case, "label": None}
+                once.append(entry)
+            entry["label"] = entry["label"] or label_of(case)
+            seen.update(dict.fromkeys(keys, entry))
+
+    lines = {label: [] for label in LABELS}
+    for entry in once:
+        pkg_id, case = entry["pkg_id"], entry["case"]
+        row = plan_row(repo, pkg_id, case["claim"])
+        lines[entry["label"]].append(f"- {pkg_id}: {one_line(case['quote'])}" + (f"\n  plan: {row}" if row else ""))
     return lines
 
 
