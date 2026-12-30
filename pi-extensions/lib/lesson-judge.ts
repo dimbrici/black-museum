@@ -44,13 +44,17 @@ interface Finding {
   claim: string;
   at?: string;
   failedAt: string;
-  test: string;
+  test: Test;
   printed: string;
 }
 
 const ASK_MS = 3 * 60_000;
 const ASK_BYTES = 8 * 1024 * 1024;
-/** Code given to the judge, in characters. A file that does not fit is named instead. */
+/**
+ * Code given to the judge, in characters. The judge was tested with the whole of a small program,
+ * so it gets every source file that fits; a program above this is filled with the changed files
+ * first, then the ones connected to them.
+ */
 const CODE_LIMIT = 200_000;
 const IN_PLAN: Record<string, string> = { missing: "no", right: "yes", wrong: "wrong" };
 const ROLES = ".planning/orch/roles";
@@ -114,11 +118,40 @@ async function judgeRoute(repo: string): Promise<Route | null> {
   return { provider, model, thinking };
 }
 
+/** A case as it was run: its command and the reviewer's files behind it. */
+interface Test {
+  command: string;
+  files: { name: string; text: string }[];
+}
+
+const written = ({ command, files }: Test) => [`run: ${command}`, ...files.map(({ name, text }) => `# review_cases/${name}\n${text.trimEnd()}`)].join("\n\n");
+
+/** Comments and docstrings hold the reviewer's argument; the judge was tested without them. */
+const STRIP = `
+import ast, sys
+tree = ast.parse(sys.stdin.read())
+for node in ast.walk(tree):
+    body = getattr(node, "body", None)
+    if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+        node.body = body[1:] or [ast.Pass()]
+print(ast.unparse(tree))
+`;
+
+async function forJudge({ command, files }: Test): Promise<string> {
+  const bare = [];
+  for (const file of files) {
+    const stripped = file.name.endsWith(".py") ? await run("python3", ["-c", STRIP], { input: file.text }) : null;
+    // A file Python cannot read is shown as it is.
+    bare.push(stripped?.code === 0 ? { ...file, text: stripped.stdout } : file);
+  }
+  return written({ command, files: bare });
+}
+
 /**
  * What was run: the command, and the test files it names with the helpers beside them. A command
  * that names no file of the reviewer is a test by itself.
  */
-function testOf({ folder, run: command }: Case): string | null {
+function testOf({ folder, run: command }: Case): Test | null {
   const all = existsSync(folder)
     ? (readdirSync(folder, { recursive: true, withFileTypes: true }) as import("node:fs").Dirent[])
         .filter((entry) => entry.isFile() && !entry.parentPath.includes("__pycache__"))
@@ -131,7 +164,7 @@ function testOf({ folder, run: command }: Case): string | null {
   if (named.length === 0) wanted = command.includes("review_cases") ? all : [];
   // Files that are gone would leave a bug nobody can run again.
   if (command.includes("review_cases") && wanted.length === 0) return null;
-  return [`run: ${command}`, ...wanted.map((file) => `# review_cases/${file}\n${readFileSync(join(folder, file), "utf8").trimEnd()}`)].join("\n\n");
+  return { command, files: wanted.map((name) => ({ name, text: readFileSync(join(folder, name), "utf8") })) };
 }
 
 interface Package {
@@ -166,7 +199,7 @@ function harvest(repo: string, date: string): Package[] {
       const { bug, saved } = keep(
         repo,
         {
-          test,
+          test: written(test),
           should_have: oneLine(failure.quote),
           did: oneLine(`its test failed: ${lastLine(failure.printed) || "no output"}`),
           fix: `merged${merge ? ` in ${merge}` : ""} (${id})`,
@@ -184,22 +217,45 @@ function harvest(repo: string, date: string): Package[] {
   return found;
 }
 
-/** The files the package had changed when the review failed, as they were then. */
+/** Not part of the program: tests, as in the test of the judge, and files nobody reads. */
+const LEFT_OUT = /(^|\/)(tests?|__tests__|fixtures|node_modules|vendor|dist)\/|(^|\/)test_[^/]*$|[._](test|spec)\.[^/]*$|(^|\/)(package-lock\.json|[^/]*\.lock|[^/]*-lock\.yaml)$/;
+const stem = (file: string) => file.replace(/^.*\//, "").replace(/\..*$/, "");
+
+/** The program as it was when the review failed: what the package changed comes first. */
 async function codeAt(repo: string, base: string, commit: string, more: string[]): Promise<string> {
   const git = (...args: string[]) => run("git", ["-C", repo, ...args]);
-  const changed = await git("diff", "--name-only", `${base}...${commit}`, "--", ".", ":(exclude).planning");
-  if (changed.code !== 0) throw new Error(`cannot read the reviewed code: ${changed.stderr.trim()}`);
+  const names = async (...args: string[]) => {
+    const res = await git(...args);
+    // git grep exits 1 when nothing matches.
+    if (res.code !== 0 && !(args[0] === "grep" && res.code === 1)) throw new Error(`cannot read the reviewed code: ${res.stderr.trim()}`);
+    return res.stdout.split("\n").filter(Boolean);
+  };
+  const mine = (file: string) => !file.startsWith(".planning/");
+  const changed = [...new Set([...(await names("diff", "--name-only", `${base}...${commit}`)), ...more])].filter(mine);
+  const all = (await names("ls-tree", "-r", "--name-only", commit)).filter((file) => mine(file) && !LEFT_OUT.test(file));
+  // Connected: it names a changed file, or a changed file names it.
+  const words = changed.map(stem).filter((word) => word.length > 2);
+  const naming = words.length ? await names("grep", "-l", "-w", "-F", ...words.flatMap((word) => ["-e", word]), commit) : [];
+  const connected = new Set(naming.map((line) => line.slice(line.indexOf(":") + 1)));
+  let ownText = "";
+  for (const file of changed) ownText += (await git("show", `${commit}:${file}`)).stdout;
+  const rank = (file: string) => (connected.has(file) || (stem(file).length > 2 && ownText.includes(stem(file))) ? 0 : 1) * 2 + (file.endsWith(".md") ? 1 : 0);
+  const rest = all.filter((file) => !changed.includes(file)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+
   const parts: string[] = [];
   let size = 0;
-  for (const file of new Set([...changed.stdout.split("\n").filter(Boolean), ...more])) {
+  let left = 0;
+  for (const file of [...changed, ...rest]) {
     const shown = await git("show", `${commit}:${file}`);
     if (shown.code !== 0) parts.push(`## ${file}\n\n(removed by the change)`);
-    else if (size + shown.stdout.length > CODE_LIMIT) parts.push(`## ${file}\n\n(too long to show)`);
+    else if (shown.stdout.includes("\0")) continue;
+    else if (size + shown.stdout.length > CODE_LIMIT) left += 1;
     else {
       size += shown.stdout.length;
       parts.push(`## ${file}\n\n\`\`\`\n${shown.stdout}\`\`\``);
     }
   }
+  if (left > 0) parts.push(`(${left} more ${left === 1 ? "file is" : "files are"} not shown, to keep this short enough to read)`);
   return parts.join("\n\n");
 }
 
@@ -216,12 +272,14 @@ async function promptFor(repo: string, { id, base, findings }: Package): Promise
   // A rule of the repository binds like the request, so the judge has to see it.
   const spec = join(repo, "docs", "SPEC.md");
   const rules = findings.some(({ claim }) => /^R\d+$/.test(claim)) && existsSync(spec) ? [`# Rules of this repository, which every change must keep like the request\n\n${readFileSync(spec, "utf8")}`] : [];
-  const listed = findings.map(({ quote, claim, at, failedAt, test, printed }, n) =>
+  const tests = [];
+  for (const { test } of findings) tests.push(await forJudge(test));
+  const listed = findings.map(({ quote, claim, at, failedAt, printed }, n) =>
     [
       `## Finding ${n + 1}`,
       `Sentence the reviewer says is broken${/^R\d+$/.test(claim) ? ` (rule ${claim}${at ? `, at ${at}` : ""})` : ""}:`,
       `> ${quote.replaceAll("\n", "\n> ")}`,
-      `${commits.length > 1 ? `Failed at ${failedAt.slice(0, 7)}. ` : ""}Test:\n\`\`\`\n${test}\n\`\`\``,
+      `${commits.length > 1 ? `Failed at ${failedAt.slice(0, 7)}. ` : ""}Test:\n\`\`\`\n${tests[n]}\n\`\`\``,
       `Output:\n\`\`\`\n${printed}\n\`\`\``,
     ].join("\n\n"),
   );

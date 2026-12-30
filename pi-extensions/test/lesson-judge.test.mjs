@@ -110,6 +110,45 @@ describe("after a merge", { skip }, () => {
     assert.ok(!prompt.includes("return a + b + c"), "not the fixed code");
   });
 
+  test("a small program is shown whole, as in the test of the judge: unchanged files too, no tests", async () => {
+    put("store.py", "SAVED = []\n");
+    put("README.md", "# calc\n");
+    put("tests/test_old.py", "OLD_TEST = 1\n");
+    put("package-lock.json", '{"LOCKED": 1}\n');
+    commit("more of the program");
+    merged("T1", ["sum"]);
+    const { ask, prompts } = judge();
+    await run(ask);
+    const { prompt } = prompts[0];
+    assert.ok(prompt.includes("SAVED = []") && prompt.includes("# calc"));
+    assert.ok(!prompt.includes("OLD_TEST") && !prompt.includes("LOCKED"));
+    assert.doesNotMatch(prompt, /more files? (is|are) not shown/);
+  });
+
+  test("a large program is filled up to the limit: changed files first, then the ones connected to them", async () => {
+    for (let i = 0; i < 4; i += 1) put(`aaa_big${i}.py`, `FILLER_${i} = "${"x".repeat(60_000)}"\n`);
+    put("zzz_user.py", "from calc import add  # USES_CALC\n");
+    commit("a large program");
+    merged("T1", ["sum"]);
+    const { ask, prompts } = judge();
+    await run(ask);
+    const { prompt } = prompts[0];
+    assert.ok(prompt.length < 220_000, `${prompt.length}`);
+    assert.ok(prompt.indexOf("## calc.py") < prompt.indexOf("## zzz_user.py"));
+    assert.ok(prompt.indexOf("## zzz_user.py") < prompt.indexOf("## aaa_big0.py"));
+    assert.match(prompt, /1 more file is not shown/);
+  });
+
+  test("the judge reads the reviewer's Python test without its comments, and the bug file keeps them", async () => {
+    merged("T1", ["sum"]);
+    put(".planning/reports/T1_review.md.cases/test_sum.py", 'from calc import add\ndef test_sum():\n    """ARGUMENT for the judge"""\n    assert add(1, 2, 3) == 6  # PERSUADE\n');
+    const { ask, prompts } = judge();
+    await run(ask);
+    assert.ok(prompts[0].prompt.includes("assert add(1, 2, 3) == 6"));
+    assert.doesNotMatch(prompts[0].prompt, /ARGUMENT|PERSUADE/);
+    assert.match(read(`bugs/${files("bugs")[0]}`), /ARGUMENT[^]*PERSUADE/);
+  });
+
   for (const verdict of ["wrong", "far-fetched"]) {
     test(`a bug the judge calls ${verdict} is kept and listed as rejected with the reason`, async () => {
       merged("T1", ["sum"]);
