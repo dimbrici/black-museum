@@ -115,6 +115,8 @@ export function usage(): string[] {
     '`open`, `next` and `verdict` take one task from the request to the merge, for an agent',
     'that works without the orchestrator. How to use them: .planning/orch/roles/client.md.',
     '`lessons` lists what this repository learned from its bugs; `lessons learn` adds one.',
+    '`bm findings` lists, across all packages here, the bugs that reviews proved and whether',
+    'the plan missed them, had them wrong, or had them right and the coder missed them.',
     '',
     'options:',
     '  --home <dir>            machine home (default: $HOME)',
@@ -215,7 +217,7 @@ export function parseArgs(argv: string[]): Options {
   const removed = REMOVED_VERBS[first];
   if (removed !== undefined) throw new BmError('usage', removed);
   if (first !== 'update' && first !== 'check' && first !== 'init') {
-    throw new BmError('usage', `unknown verb ${JSON.stringify(first)}; expected update, init, check, upgrade, open, next or verdict`);
+    throw new BmError('usage', `unknown verb ${JSON.stringify(first)}; expected update, init, check, upgrade, open, next, verdict or findings`);
   }
 
   const options = defaultOptions(first, { frameworkRepo: defaultFramework() });

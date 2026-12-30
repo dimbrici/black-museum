@@ -259,6 +259,16 @@ describe("orch-report.ts entry", () => {
     assert.equal(await pi.handlers.agent_before_settle({ entries: [] }, { cwd: dir }), undefined);
   });
 
+  test("a case may say what the plan did about its bug", async (t) => {
+    const register = await load();
+    if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
+    const pi = fakePi({ "orch-result": resultPathFor(join(makeTemp(), "review.md")), "orch-kind": "review" });
+    register(pi);
+    await pi.handlers.session_start?.({}, { cwd: tmpdir() });
+    const { plan } = pi.tools.find((x) => x.name === "orch_report").parameters.properties.cases.items.properties;
+    assert.deepEqual(plan.anyOf.map((x) => x.const), ["missing", "wrong", "right"]);
+  });
+
   test("a verdict its cases do not bear out is refused, and nothing is written", async (t) => {
     const register = await load();
     if (!register) return t.skip("UNVERIFIED: pi's jiti loader not found; set JITI_STATIC");
