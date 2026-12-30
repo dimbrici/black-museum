@@ -49,9 +49,9 @@ describe("learn", () => {
     assert.equal(got.bug, ID);
     assert.equal(
       read(`bugs/${ID}.md`),
-      `id: ${ID}\ndate: 2026-12-30\nshould have: a failed payment lookup is retried\n` +
+      `<!-- markdownlint-disable -->\n<!-- prettier-ignore-start -->\nid: ${ID}\ndate: 2026-12-30\nshould have: a failed payment lookup is retried\n` +
         "did: one failed lookup stopped the whole run\nfix: commit a1b2c3\nin the plan: no\n" +
-        "planner had the lesson: none\n\ntest:\n\n```text\ndef test_lookup():\n    assert run() == 'done'\n```\n",
+        "planner had the lesson: none\n\ntest:\n\n```text\ndef test_lookup():\n    assert run() == 'done'\n```\n<!-- prettier-ignore-end -->\n",
     );
     assert.equal(
       read("rules/outside-calls-can-fail.md"),
@@ -193,6 +193,82 @@ describe("a bug without a lesson", () => {
     assert.match(read("index.md"), new RegExp(`## Waiting for a lesson\n\n${ID}\n`));
     learn(repo, BUG, "2026-12-30");
     assert.doesNotMatch(read("index.md"), /Waiting/);
+  });
+});
+
+describe("files that something else touched", () => {
+  const rules = "rules/outside-calls-can-fail.md";
+
+  test("a bug file starts by telling Markdown tools to leave it alone", () => {
+    learn(repo, BUG, "2026-12-30");
+    assert.match(read(`bugs/${ID}.md`), /^<!-- markdownlint-disable -->\n<!-- prettier-ignore-start -->\nid: /);
+  });
+
+  test("a bug file with other line ends, or rewritten, is still the same bug", () => {
+    learn(repo, BUG, "2026-12-30");
+    commit();
+    const text = read(`bugs/${ID}.md`);
+    fs.writeFileSync(file(`bugs/${ID}.md`), text.replaceAll("\n", "\r\n"));
+    assert.deepEqual(checkLessons(repo), []);
+    assert.equal(learn(repo, BUG, "2026-12-31").saved, false);
+    fs.writeFileSync(file(`bugs/${ID}.md`), "cut off");
+    assert.equal(learn(repo, BUG, "2026-12-31").bug, ID);
+    assert.match(checkLessons(repo).join("\n"), /was changed/);
+  });
+
+  const broken = [
+    ["merge conflict markers", () => "rule: R.\n<<<<<<< HEAD\nbugs: B1\n=======\nbugs: B2\n>>>>>>> one\nstatus: on\nreason:\n", /conflict/],
+    ["a bulleted list of bugs", (id) => `rule: R.\nbugs:\n  - ${id}\nstatus: on\nreason:\n`, /bugs: line/],
+    ["a list that is not indented", (id) => `rule: R.\nbugs:\n- ${id}\nstatus: on\nreason:\n`, /bugs: line/],
+    ["a numbered list of bugs", (id) => `rule: R.\nbugs:\n1. ${id}\nstatus: on\nreason:\n`, /bugs: line/],
+    ["a list that goes on without an indent", (id) => `rule: R.\nbugs: ${id},\n${id}\nstatus: on\nreason:\n`, /bugs: line/],
+    ["a note under the bugs line", (id) => `rule: R.\nbugs: ${id}\n  (keep this one)\nstatus: on\nreason:\n`, /bugs: line/],
+  ];
+  for (const [what, content, message] of broken) {
+    test(`refuses to write into a lesson with ${what}, and the check names it`, () => {
+      learn(repo, BUG, "2026-12-30");
+      const text = content(ID);
+      fs.writeFileSync(file(rules), text);
+      assert.throws(() => learn(repo, other(2), "2026-12-31"), message);
+      assert.equal(read(rules), text);
+      assert.equal(bugs().length, 1);
+      assert.match(checkLessons(repo).join("\n"), message);
+    });
+  }
+
+  test("writes into a lesson with harmless notes, rules and underlines", () => {
+    learn(repo, BUG, "2026-12-30");
+    fs.writeFileSync(file(rules), `Rule: R.\nBugs: ${ID}\n\n- see the runbook\nNotes\n=======\nStatus: on\nReason:\n`);
+    learn(repo, other(2), "2026-12-30");
+    assert.equal(read(rules), `Rule: R.\nbugs: ${ID}, ${idOf("assert 2")}\n\n- see the runbook\nNotes\n=======\nStatus: on\nReason:\n`);
+    assert.deepEqual(checkLessons(repo), []);
+  });
+
+  test("reads a status whatever its capitals", () => {
+    learn(repo, BUG, "2026-12-30");
+    fs.writeFileSync(file(rules), read(rules).replace("status: on", "status: Off").replace("reason:", "reason: gone"));
+    assert.deepEqual(listLessons(repo), []);
+    assert.deepEqual(checkLessons(repo), []);
+  });
+});
+
+describe("a bug that comes back", () => {
+  const back = { ...BUG, planner_had: "outside-calls-can-fail", fix: "commit d4" };
+
+  test("is a new entry once the planner had the lesson, and the old file stays", () => {
+    learn(repo, { ...BUG, fix: "commit a1" }, "2026-12-30");
+    const first = read(`bugs/${ID}.md`);
+    const got = learn(repo, back, "2027-01-02");
+    assert.equal(got.saved, true);
+    assert.equal(read(`bugs/${ID}.md`), first);
+    assert.match(read("index.md"), /^2 bugs \(1 after the planner had it\)/m);
+    assert.equal(learn(repo, back, "2027-01-03").saved, false);
+    assert.equal(learn(repo, { ...back, fix: "commit e5" }, "2027-01-04").saved, true);
+  });
+
+  test("is not counted again because the planner had some other lesson", () => {
+    learn(repo, BUG, "2026-12-30");
+    assert.equal(learn(repo, { ...BUG, planner_had: "something-else" }, "2027-01-02").saved, false);
   });
 });
 

@@ -104,6 +104,7 @@ bm lessons learn lesson.json
 After a merge, each bug the review proved is saved by itself, with no lesson. The `judge` model in `models.yaml` marks it `real` or rejects it (`far-fetched`, `wrong`) in `.planning/lessons/verdicts/`. A rejected bug is kept. When the human disagrees, edit the `verdict:` line.
 
 - To add the bug to a lesson that exists, give its name and leave `rule` out.
+- The same test is the same bug, and is saved once. When a bug comes back although the plan had the lesson, learn it again with `planner_had` and the new `fix`: it is saved as a new entry and counted.
 - `fix`, `in_plan` (`yes`, `no`, `wrong` or `unknown`) and `planner_had` (lesson names the plan was given) may be left out.
 - It writes under `.planning/lessons/` and does not commit. Commit that folder once the package has merged.
 - A bug file is evidence: never edit or remove one. To reword a lesson or switch it off (`status: off` and a `reason:`), tell the human, or edit the file when they ask.

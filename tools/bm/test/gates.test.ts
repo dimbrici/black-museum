@@ -161,7 +161,7 @@ describe('a client agent without an orchestrator', { skip }, () => {
     const merged = next('--approved', 'yes, merge it');
     assert.match(merged, /integrated: T1 is merged[^]*lessons: 1 new bug saved; the judge called 1 real and rejected 0\./);
     const [bug] = fs.readdirSync(path.join(repo, '.planning/lessons/bugs'));
-    assert.match(fs.readFileSync(path.join(repo, '.planning/lessons/verdicts', bug), 'utf8'), /^verdict: real\n/);
+    assert.match(fs.readFileSync(path.join(repo, '.planning/lessons/verdicts', bug), 'utf8'), /^verdict: real$/m);
     assert.match(fs.readFileSync(path.join(root, 'asked.md'), 'utf8'), /Make `add` handle three numbers[^]*return a \+ b\n[^]*Finding 1/);
   });
 

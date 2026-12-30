@@ -91,7 +91,7 @@ describe("after a merge", { skip }, () => {
     const id = bug.slice(0, -3);
     assert.match(read(`bugs/${bug}`), /should have: add takes three numbers \(sum\)\ndid: its test failed: 1 failed\nfix: merged in [0-9a-f]{7} \(T1\)\nin the plan: unknown\nplanner had the lesson: none\n/);
     assert.ok(read(`bugs/${bug}`).includes("assert add(1, 2, 3) == 6  # sum"), "the test itself is kept");
-    assert.equal(read(`verdicts/${bug}`), "verdict: real\nwhy: because of this\nmodel: fake/judge-1\ndate: 2026-12-30\n");
+    assert.match(read(`verdicts/${bug}`), /^<!-- markdownlint-disable -->\n[^]*\nverdict: real\nwhy: because of this\nmodel: fake\/judge-1\ndate: 2026-12-30\n/);
     assert.match(read("index.md"), new RegExp(`## Waiting for a lesson\\n\\n${id} \\(judged real\\)\\n`));
     assert.deepEqual(files("rules"), []);
     assert.deepEqual(checkLessons(repo), []);

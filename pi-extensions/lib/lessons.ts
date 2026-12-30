@@ -15,7 +15,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const LESSONS_DIR = ".planning/lessons";
@@ -25,6 +25,9 @@ const STATUSES = ["on", "off", "locked"];
 const IN_PLAN = ["yes", "no", "wrong", "unknown"];
 /** `real` waits for a lesson; the other two are rejected, and kept. */
 export const VERDICTS = ["real", "far-fetched", "wrong"];
+/** A bug file is evidence, so tools that tidy Markdown are told to leave it alone. */
+const UNTOUCHED = "<!-- markdownlint-disable -->\n<!-- prettier-ignore-start -->\n";
+const UNTOUCHED_END = "<!-- prettier-ignore-end -->\n";
 const FIELDS = ["lesson", "rule", "should_have", "did", "test", "fix", "in_plan", "planner_had"];
 
 export interface Learned {
@@ -41,16 +44,19 @@ interface Lesson {
   bugs: string[];
   status: string;
   reason: string;
+  /** Why bm must not write into the file, if a hand or a merge left it so. */
+  broken: string;
 }
 
 interface Bug {
   id: string;
-  test: string;
   plannerHad: string[];
 }
 
 const folder = (repo: string, ...parts: string[]) => join(repo, LESSONS_DIR, ...parts);
 const names = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((file) => file.endsWith(".md")).sort() : []);
+/** A checkout may give the files other line ends. */
+const read = (file: string) => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 const list = (value: string) => value.split(",").map((part) => part.trim()).filter(Boolean);
 /** What makes two tests the same one: an editor or a commit hook may trim spaces and lines. */
 const same = (test: string) => test.replace(/[ \t\r]+$/gm, "").replace(/^\n+|\n+$/g, "");
@@ -60,9 +66,9 @@ function fields(text: string): Record<string, string> {
   const found: Record<string, string> = {};
   let key = "";
   for (const line of text.split(/\r?\n/)) {
-    const start = /^([a-z][a-z ]*):(.*)$/.exec(line);
+    const start = /^([a-z][a-z ]*):(.*)$/i.exec(line);
     if (start) {
-      key = start[1];
+      key = start[1].toLowerCase();
       found[key] = start[2].trim();
     } else if (key && /^\s+\S/.test(line)) found[key] = `${found[key]} ${line.trim()}`.trim();
     else key = "";
@@ -70,23 +76,34 @@ function fields(text: string): Record<string, string> {
   return found;
 }
 
+/** The `bugs:` line and the indented lines that go on with it. */
+const BUGS_LINE = /^bugs:.*(\r?\n[ \t]+\S.*)*/im;
+
+function broken(text: string, bugs: string[]): string {
+  if (/^(<{7}|>{7})( |$)/m.test(text)) return "has merge conflict markers; solve the conflict first";
+  // An id that starts a line anywhere else is a list written another way.
+  const listed = /^\s*([-*+]|\d+[.)])?\s*B\d{8}-/m.test(text.replace(BUGS_LINE, ""));
+  if (listed || bugs.some((id) => !/^B[\w-]+$/.test(id))) return "needs its bug ids on the bugs: line, with commas between them and nothing else";
+  return "";
+}
+
 function readLesson(repo: string, file: string): Lesson {
-  const found = fields(readFileSync(folder(repo, "rules", file), "utf8"));
+  const text = read(folder(repo, "rules", file));
+  const found = fields(text);
+  const bugs = list(found.bugs ?? "");
   return {
     name: file.slice(0, -".md".length),
     rule: found.rule ?? "",
-    bugs: list(found.bugs ?? ""),
-    status: found.status ?? "",
+    bugs,
+    status: (found.status ?? "").toLowerCase(),
     reason: found.reason ?? "",
+    broken: broken(text, bugs),
   };
 }
 
 function readBug(repo: string, file: string): Bug {
-  const text = readFileSync(folder(repo, "bugs", file), "utf8");
-  const [head, ...rest] = text.split(/^test:[ \t]*$/m);
-  const fenced = /^\s*(`{3,})[^\n]*\n([\s\S]*?)\n\1\s*$/.exec(rest.join("test:"));
-  const had = fields(head)["planner had the lesson"] ?? "";
-  return { id: file.slice(0, -".md".length), test: fenced ? fenced[2] : "", plannerHad: list(had) };
+  const [head] = read(folder(repo, "bugs", file)).split(/^test:[ \t]*$/m);
+  return { id: file.slice(0, -".md".length), plannerHad: list(fields(head)["planner had the lesson"] ?? "") };
 }
 
 const lessons = (repo: string) => names(folder(repo, "rules")).map((file) => readLesson(repo, file));
@@ -121,7 +138,7 @@ export function verdictOn(repo: string, id: string): Verdict | undefined {
   const file = folder(repo, "verdicts", `${id}.md`);
   if (!existsSync(file)) return undefined;
   const found = fields(readFileSync(file, "utf8"));
-  return { verdict: found.verdict ?? "", why: found.why ?? "", model: found.model ?? "" };
+  return { verdict: (found.verdict ?? "").toLowerCase(), why: found.why ?? "", model: found.model ?? "" };
 }
 
 /** Written once. Only a person changes it afterwards. */
@@ -130,7 +147,7 @@ export function recordVerdict(repo: string, id: string, { verdict, why, model }:
   // Another run may have judged it in the meantime; the first verdict stays.
   if (verdictOn(repo, id)) return;
   mkdirSync(folder(repo, "verdicts"), { recursive: true });
-  writeFileSync(folder(repo, "verdicts", `${id}.md`), `verdict: ${verdict}\nwhy: ${oneLine}\nmodel: ${model}\ndate: ${date}\n`, { flag: "wx" });
+  writeFileSync(folder(repo, "verdicts", `${id}.md`), `${UNTOUCHED}verdict: ${verdict}\nwhy: ${oneLine}\nmodel: ${model}\ndate: ${date}\n${UNTOUCHED_END}`, { flag: "wx" });
   rebuildIndex(repo);
 }
 
@@ -198,11 +215,21 @@ function parseBug(input: Record<string, unknown>) {
 }
 
 /**
- * The day and the start of the test's hash, not a counter: two branches that learn different
- * bugs cannot take the same id, and ids still sort by day.
+ * Saves the bug unless it is there already, and says which file holds it.
+ *
+ * The id is the day and a hash, not a counter, so two branches cannot give different bugs the
+ * same one. A bug is known again by the hash in its file name, never by what the file holds,
+ * which a tool or a hand may have changed. Its test is what makes it the same bug. Once the
+ * planner had this lesson, a return with another fix is a new bug: that is what the second count
+ * counts.
  */
-function saveBug(repo: string, bug: ReturnType<typeof parseBug>, date: string): string {
-  const id = `B${date.replaceAll("-", "")}-${createHash("sha256").update(bug.test).digest("hex").slice(0, 8)}`;
+function saveBug(repo: string, bug: ReturnType<typeof parseBug> & { lesson?: string }, date: string): { id: string; saved: boolean } {
+  const returned = bug.lesson !== undefined && list(bug.plannerHad).includes(bug.lesson);
+  const identity = returned ? [bug.test, bug.lesson, bug.fix].join("\0") : bug.test;
+  const hash = createHash("sha256").update(identity).digest("hex").slice(0, 8);
+  const old = names(folder(repo, "bugs")).find((file) => file.endsWith(`-${hash}.md`));
+  if (old) return { id: old.slice(0, -".md".length), saved: false };
+  const id = `B${date.replaceAll("-", "")}-${hash}`;
   const longest = Math.max(2, ...(bug.test.match(/`+/g) ?? []).map((run) => run.length));
   const fence = "`".repeat(longest + 1);
   const head = [
@@ -215,8 +242,11 @@ function saveBug(repo: string, bug: ReturnType<typeof parseBug>, date: string): 
     `planner had the lesson: ${bug.plannerHad}`,
   ].join("\n");
   mkdirSync(folder(repo, "bugs"), { recursive: true });
-  writeFileSync(folder(repo, "bugs", `${id}.md`), `${head}\n\ntest:\n\n${fence}text\n${bug.test}\n${fence}\n`, { flag: "wx" });
-  return id;
+  // Written whole or not at all: a call that is cut off leaves no half a bug behind.
+  const part = folder(repo, "bugs", `${id}.part`);
+  writeFileSync(part, `${UNTOUCHED}${head}\n\ntest:\n\n${fence}text\n${bug.test}\n${fence}\n${UNTOUCHED_END}`);
+  renameSync(part, folder(repo, "bugs", `${id}.md`));
+  return { id, saved: true };
 }
 
 /** A new lesson file, or one more bug on the `bugs:` line of an old one. */
@@ -231,8 +261,7 @@ function link(repo: string, name: string, id: string, rule: string): void {
   if (bugs.includes(id)) return;
   const text = readFileSync(file, "utf8");
   const line = `bugs: ${[...bugs, id].join(", ")}`;
-  const old = /^bugs:.*(\n[ \t]+\S.*)*/m;
-  writeFileSync(file, old.test(text) ? text.replace(old, line) : `${text.replace(/\n*$/, "\n")}${line}\n`);
+  writeFileSync(file, BUGS_LINE.test(text) ? text.replace(BUGS_LINE, line) : `${text.replace(/\n*$/, "\n")}${line}\n`);
 }
 
 /**
@@ -241,11 +270,9 @@ function link(repo: string, name: string, id: string, rule: string): void {
  */
 export function keep(repo: string, input: Record<string, unknown>, date: string): { bug: string; saved: boolean } {
   const bug = parseBug(input);
-  const old = bugsOf(repo).find(({ test }) => test === bug.test);
-  if (old) return { bug: old.id, saved: false };
-  const id = saveBug(repo, bug, date);
-  rebuildIndex(repo);
-  return { bug: id, saved: true };
+  const { id, saved } = saveBug(repo, bug, date);
+  if (saved) rebuildIndex(repo);
+  return { bug: id, saved };
 }
 
 /**
@@ -257,16 +284,16 @@ export function learn(repo: string, input: Record<string, unknown>, date: string
   const known = lessons(repo);
   const lesson = known.find(({ name }) => name === bug.lesson);
   if (!lesson && !bug.rule) throw new Error(`${bug.lesson} is a new lesson, so it needs "rule"`);
+  if (lesson?.broken) throw new Error(`${LESSONS_DIR}/rules/${lesson.name}.md ${lesson.broken}`);
   if (lesson && bug.rule && lesson.rule !== bug.rule) {
     throw new Error(`${bug.lesson} already says: ${lesson.rule}\nLeave "rule" out to add the bug to it, or give the new lesson another name. To change the words, edit the file.`);
   }
-  const old = bugsOf(repo).find(({ test }) => test === bug.test);
-  const id = old?.id ?? saveBug(repo, bug, date);
+  const { id, saved } = saveBug(repo, bug, date);
   link(repo, bug.lesson, id, bug.rule ?? "");
   rebuildIndex(repo);
-  const notes = old ? [`${id} was saved before with this test; its file stays as it was.`] : [];
+  const notes = saved ? [] : [`${id} was saved before with this test; its file stays as it was.`];
   if (lesson?.status === "off") notes.push(`${lesson.name} is off: ${lesson.reason}`);
-  return { bug: id, saved: !old, lesson: bug.lesson, notes };
+  return { bug: id, saved, lesson: bug.lesson, notes };
 }
 
 /**
@@ -286,7 +313,7 @@ function rewritten(repo: string): string[] {
   return [...first].flatMap(([file, added]) => {
     if (!existsSync(join(repo, file))) return [`${file} was removed; bug files are never removed`];
     const then = git("show", `${added}:./${file}`).stdout;
-    return then === readFileSync(join(repo, file), "utf8") ? [] : [`${file} was changed; bug files are never changed`];
+    return then.replace(/\r\n/g, "\n") === read(join(repo, file)) ? [] : [`${file} was changed; bug files are never changed`];
   });
 }
 
@@ -294,8 +321,9 @@ function rewritten(repo: string): string[] {
 export function checkLessons(repo: string): string[] {
   const ids = bugsOf(repo).map(({ id }) => id);
   const all = lessons(repo);
-  const problems = all.flatMap(({ name, rule, bugs, status, reason }) => {
+  const problems = all.flatMap(({ name, rule, bugs, status, reason, broken }) => {
     const at = `${LESSONS_DIR}/rules/${name}.md`;
+    if (broken) return [`${at} ${broken}`];
     return [
       ...(rule ? [] : [`${at} has no rule`]),
       ...(STATUSES.includes(status) ? [] : [`${at}: status must be on, off or locked`]),
