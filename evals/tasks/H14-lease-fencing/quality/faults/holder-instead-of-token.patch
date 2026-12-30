@@ -1,0 +1,11 @@
+--- a/leases/manager.py
++++ b/leases/manager.py
+@@ -44,7 +44,7 @@
+     def require(self, lease):
+         """Return the live record behind `lease`, or raise StaleLease."""
+         record = self._live(lease.resource)
+-        if record is None or record["token"] != lease.token:
++        if record is None or record["holder"] != lease.holder:
+             raise StaleLease(lease.resource, lease.token)
+         return record
+ 

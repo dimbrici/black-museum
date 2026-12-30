@@ -1,0 +1,11 @@
+--- a/dispatch/tracker.py
++++ b/dispatch/tracker.py
+@@ -130,7 +130,7 @@
+         return True
+ 
+     def _apply(self, job, event):
+-        job.deadline = max(job.deadline, event.sent_at + self.lease_ttl)
++        job.deadline = max(job.deadline, self.clock() + self.lease_ttl)
+         if event.type == PROGRESS:
+             last = self._progress_seq.get((job.id, job.attempt))
+             if last is None or event.seq > last:

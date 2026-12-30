@@ -1,0 +1,11 @@
+--- a/payouts/runner.py
++++ b/payouts/runner.py
+@@ -49,7 +49,7 @@
+         paid = seen.get("paid")
+         if paid is None:
+             found = self._retry(lambda: self.gateway.find_payments(reference))
+-            if found:
++            if found and not found:
+                 paid = self._record_paid(journal, item, found[0])
+         if paid is None:
+             failed = seen.get("failed")

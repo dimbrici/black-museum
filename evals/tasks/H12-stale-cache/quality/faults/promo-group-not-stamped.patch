@@ -1,0 +1,11 @@
+--- a/shopaccess/resolver.py
++++ b/shopaccess/resolver.py
+@@ -41,7 +41,7 @@
+         stamp = (
+             self.directory.user_versions.get(user), self.directory.nesting.get(),
+             product.price, tuple(self.catalog.path(product.category)),
+-            tuple((p.percent, p.starts_at, p.ends_at, p.group, p.category) for p in self.promotions.all()),
++            tuple((p.percent, p.starts_at, p.ends_at, p.category) for p in self.promotions.all()),
+         )
+         return self._cached(self._prices, (user, sku), stamp, lambda: self._compute_price(user, sku))
+ 

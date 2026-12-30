@@ -1,0 +1,11 @@
+--- a/minibuild/builder.py
++++ b/minibuild/builder.py
+@@ -72,7 +72,7 @@
+ 
+     def _signature(self, target, sources):
+         rule = target.rule
+-        return digest(json.dumps([rule.command, rule.args, sources], sort_keys=True))
++        return digest(json.dumps([rule.command, sources], sort_keys=True))
+ 
+     def _up_to_date(self, target, record, signature):
+         return (

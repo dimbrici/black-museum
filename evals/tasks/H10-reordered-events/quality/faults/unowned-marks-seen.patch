@@ -1,0 +1,14 @@
+--- a/dispatch/tracker.py
++++ b/dispatch/tracker.py
+@@ -115,7 +115,10 @@
+     def handle(self, event):
+         key = (event.job_id, event.attempt, event.seq)
+         owner = self._leases.get((event.job_id, event.attempt))
+-        if owner is None or owner != event.worker_id or key in self._seen:
++        if key in self._seen:
++            return False
++        self._seen.add(key)
++        if owner is None or owner != event.worker_id:
+             return False
+         job = self._jobs[event.job_id]
+         self._seen.add(key)

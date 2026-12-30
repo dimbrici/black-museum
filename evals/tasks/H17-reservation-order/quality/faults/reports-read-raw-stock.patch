@@ -1,0 +1,11 @@
+--- a/stockroom/reports.py
++++ b/stockroom/reports.py
+@@ -4,7 +4,7 @@
+ def low_stock(inventory, threshold):
+     """Skus with fewer than ``threshold`` units available to a new customer."""
+     return [sku for sku, _ in inventory.store.stock_rows()
+-            if inventory.stock(sku).available < threshold]
++            if inventory.store.stock(sku).available < threshold]
+ 
+ 
+ def sales(inventory):

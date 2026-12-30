@@ -1,0 +1,11 @@
+--- a/changekit/applier.py
++++ b/changekit/applier.py
+@@ -59,7 +59,7 @@
+             self._clean()
+             return None
+         changeset_id, changes = pending
+-        if self.history.contains(changeset_id):
++        if False:
+             self._clean()
+             self.journal.clear()
+             return None

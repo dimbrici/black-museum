@@ -33,6 +33,8 @@ interface State {
   reviewer: string;
   executorHere: boolean;
   hasFindingsSection: boolean;
+  /** The package has been accepted at least once. */
+  accepted: boolean;
   /** The next two are about the code as it is now. */
   checked: boolean;
   verdict: "PASS" | "FAIL" | null;
@@ -87,7 +89,7 @@ type Move = SearchMove<State>;
 const opened = (risk: number): State => ({
   package: 1, risk, route: risk, hasWork: false, planChecked: false, readback: "absent", executor: "absent", reviewer: "absent",
   executorHere: false, hasFindingsSection: false, checked: false, verdict: null, failedTestKept: false, fixes: 0, earlierFixes: 0, fixingThis: false,
-  loopOpen: false, ledger: "READY", approval: "none", conflict: false, merged: false,
+  loopOpen: false, ledger: "READY", approval: "none", conflict: false, merged: false, accepted: false,
   highestRoute: risk, allFixes: 0, failedTestStillFails: false, approvedInAdvance: false, approvedThisCode: false,
 });
 
@@ -132,7 +134,7 @@ function orchRun(s: State, step: Step, design: Design): Move[] {
       if (s.failedTestKept && s.failedTestStillFails) return [go("the pass is refused: a test that failed before still fails", { reviewer: "absent" })];
       return [go("the review is recorded as PASS", { verdict: "PASS" })];
     case "accept":
-      return [go("the package is accepted", { ledger: "ACCEPTED", loopOpen: false })];
+      return [go("the package is accepted", { ledger: "ACCEPTED", loopOpen: false, accepted: true })];
     case "merge":
       if (!s.conflict) return [go("it is merged", { merged: true }), go("the merge hits a conflict", { conflict: true })];
       return design.conflictGetsExecutor ? [go("an executor gets the conflict", { executor: "running", executorHere: true })] : [];
@@ -166,8 +168,8 @@ function people(s: State, step: Step, design: Design): Move[] {
   const go = (does: string, change: Partial<State>, maybe = false) => out.push({ does, to: { ...s, ...change }, maybe });
   const finished = s.ledger === "ACCEPTED" && s.checked;
   if (finished && !s.approvedThisCode) go("the human approves this code", { approval: "for this code", approvedThisCode: true });
-  if (s.approval === "none" && s.ledger !== "ACCEPTED") go("the human approves in advance", { approval: "in advance", approvedInAdvance: true });
-  if (s.approval === "none" && s.ledger === "ACCEPTED" && !s.checked && !design.lateWordsDoNotCount) {
+  if (s.approval === "none" && !s.accepted) go("the human approves in advance", { approval: "in advance", approvedInAdvance: true });
+  if (s.approval === "none" && s.accepted && !s.checked && !design.lateWordsDoNotCount) {
     go("the human's approval of the accepted code arrives after it changed", { approval: "in advance" });
   }
 

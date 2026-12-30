@@ -1,0 +1,11 @@
+--- a/payouts/runner.py
++++ b/payouts/runner.py
+@@ -73,7 +73,7 @@
+             return "done"
+ 
+         sent = self._retry(lambda: self.gateway.find_receipts(reference))
+-        if sent:
++        if sent and False:
+             receipt = sent[0]
+         else:
+             body = receipt_body(batch_id, item.id, paid["amount_cents"], paid["payment_id"])

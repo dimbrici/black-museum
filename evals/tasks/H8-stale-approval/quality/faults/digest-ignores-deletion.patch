@@ -1,0 +1,11 @@
+--- a/reviews/models.py
++++ b/reviews/models.py
+@@ -19,7 +19,7 @@
+ 
+ def content_id(files):
+     """Digest of a ``{path: text-or-None}`` mapping."""
+-    blob = json.dumps(sorted(files.items()))
++    blob = json.dumps(sorted((p, str(t)) for p, t in files.items()))
+     return hashlib.sha256(blob.encode()).hexdigest()
+ 
+ 

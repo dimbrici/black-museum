@@ -1,0 +1,11 @@
+--- a/leases/manager.py
++++ b/leases/manager.py
+@@ -34,7 +34,7 @@
+ 
+     def _live(self, resource):
+         record = self._load(resource)
+-        if record and self.clock.now() < record["expires_at"]:
++        if record and self.clock.now() <= record["expires_at"]:
+             return record
+         return None
+ 

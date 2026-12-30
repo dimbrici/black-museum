@@ -1,0 +1,11 @@
+--- a/shopaccess/resolver.py
++++ b/shopaccess/resolver.py
+@@ -28,7 +28,7 @@
+ 
+     def permissions(self, user):
+         """A new set of the user's effective permissions."""
+-        stamp = (self.directory.user_versions.get(user), self.directory.nesting.get(), self.acl.version_of(user))
++        stamp = (self.directory.user_versions.get(user), self.acl.version_of(user))
+         return set(self._cached(self._permissions, user, stamp, lambda: self._compute_permissions(user)))
+ 
+     def can(self, user, permission):
