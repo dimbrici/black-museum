@@ -58,7 +58,7 @@ const CASES = Type.Array(
     plan: Type.Optional(
       Type.Union([Type.Literal("missing"), Type.Literal("wrong"), Type.Literal("right")], {
         description:
-          "For a case that fails, what the contract did about it: missing (no row mentions this case), wrong (code that follows the row has the bug) or right (the row had it right and the code does not do it). It never changes the verdict",
+          "For a case that fails, what the contract did about it: missing (neither the human's words nor a row mention this case), wrong (code that follows the row has the bug) or right (their words or the row had it right and the code does not do it). It never changes the verdict",
       }),
     ),
   }),

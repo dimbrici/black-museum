@@ -129,6 +129,7 @@ def test_a_heading_that_is_gone_is_refused(repo):
 def test_optional_headings_reach_the_package(repo):
     plan = new(repo)
     fill(repo, plan, **FILLED, Specs="none: x")
+    write(os.path.join(repo, "src/a_test.py"), "")
     with open(os.path.join(repo, plan["path"]), "a", encoding="utf-8") as fh:
         fh.write("\n## Must not change\n\n- src/a_test.py\n\n## Tests that may change\n\n- tests/t.py\n\n## Route\n\nhigh-risk\n")
     assert opened(repo, read(repo, "T1"))["route"] == "high-risk"
@@ -325,3 +326,105 @@ def test_a_refusal_of_the_plan_is_told_apart_from_one_of_the_repository(repo):
     assert res.returncode == 3
     fill(repo, {"id": pkg_id, "path": f".planning/ledger/{pkg_id}.plan.md"}, **{**FILLED, "Checks": "- no-such-command-x"}, Specs="none: x")
     assert run_script("open_package.py", repo, json.dumps(read(repo, pkg_id))).returncode == 2
+
+
+def ready(repo, kind="task", more="", **sections):
+    """The path of a filled plan with `more` written at its end."""
+    plan = new(repo, kind)
+    fill(repo, plan, **{**FILLED, "Specs": "none: x", **sections})
+    path = os.path.join(repo, plan["path"])
+    write(path, plan_file.load(path) + more)
+    return path
+
+
+def test_a_heading_in_a_code_block_is_an_example(repo):
+    design = "Write this:\n\n```markdown\n<!-- keep -->\n## Checks\n\n- rm -r build\n```\n\nand no more."
+    ready(repo, Design=design)
+    got = read(repo, "T1")
+    assert (got["design"], got["checks"], got["from_plan"], got["told"]) == (design, ["true"], [], [])
+
+
+def test_a_code_block_that_is_never_closed_is_refused(repo):
+    ready(repo, Design="```sh\nmake")
+    assert any("never closed" in p for p in refused(repo, read(repo, "T1")))
+
+
+def test_a_heading_inside_the_design_stays_in_it(repo):
+    ready(repo, Design="one\n\n## Order\n\ntwo")
+    got = read(repo, "T1")
+    assert (got["design"], "notes" in got) == ("one\n\n### Order\n\ntwo", False)
+
+
+def test_only_a_comment_that_stands_alone_is_taken_out(repo):
+    ready(repo, Checks="- grep -q '<!-- x -->' src/a.py", Design="Print `<!-- made by bm -->` first.\n<!-- a --> kept\n<!-- b -->")
+    got = read(repo, "T1")
+    assert got["checks"] == ["grep -q '<!-- x -->' src/a.py"]
+    assert got["design"] == "Print `<!-- made by bm -->` first.\n<!-- a --> kept"
+
+
+@pytest.mark.parametrize("second", ["- {0}: yes \"add a\"\n- {0}: no", "- {0}: no, but yes for old files"])
+def test_two_answers_to_one_question_are_refused(repo, second):
+    name = risk_answers.QUESTIONS[0].name
+    others = "\n".join(line for line in FILLED["Risk answers"].splitlines() if not line.startswith(f"- {name}:"))
+    ready(repo, **{"Risk answers": f"{others}\n{second.format(name)}"})
+    assert any("one answer" in p for p in refused(repo, read(repo, "T1")))
+
+
+def test_a_heading_that_stands_there_twice_is_refused(repo):
+    ready(repo, more="\n## Checks\n\n- false\n")
+    assert any("twice" in p for p in refused(repo, read(repo, "T1")))
+
+
+def test_a_refactor_without_its_measure_is_refused(repo):
+    ready(repo, "refactor")
+    assert any("## Refactor is empty" in p for p in refused(repo, read(repo, "T1")))
+
+
+@pytest.mark.parametrize("own, real", [
+    ("Protected files", "Must not change"), ("Do not touch", "Must not change"), ("Risk", "Route"),
+    ("Test commands", "Checks"), ("Tests to change", "Tests that may change"),
+])
+def test_a_heading_bm_might_act_on_is_no_note(repo, own, real):
+    ready(repo, more=f"\n## {own}\n\n- src/a.py\n")
+    assert any(f"`## {real}`" in p for p in refused(repo, read(repo, "T1")))
+
+
+@pytest.mark.parametrize("key", ["  Fails today: ", "  - fails today: ", "- fails today: ", "- `fails today: "])
+def test_a_key_line_is_known_in_any_dress(repo, key):
+    end = "`" if "`" in key else ""
+    ready(repo, **{"What must be true": f"- a works\n  - Shown by: make test\n{key}exit 1{end}"})
+    assert read(repo, "T1")["contract"] == [{"claim": "a works", "evidence": "make test", "regression_test": "exit 1"}]
+
+
+def test_what_is_clear_is_not_refused(repo):
+    answers = FILLED["Risk answers"].replace(": no", ": No")
+    ready(repo, more="\n## Route\n\n- high-risk\n", **{
+        "Risk answers": answers, "What must be true": "1. a works\n   shown by: x\n2. b too\n   shown by: y",
+        "Specs": "None: a typo", "Checks": "```sh\ntrue\n```\nnone"})
+    got = read(repo, "T1")
+    assert ([row["claim"] for row in got["contract"]], got["specs_none"]) == (["a works", "b too"], "a typo")
+    assert (got["checks"], got["route"], got["from_plan"]) == (["true"], "high-risk", [])
+
+
+def test_a_path_that_is_not_there_protects_nothing(repo):
+    ready(repo, more="\n## Must not change\n\n- src/a.py:12\n- docs/*.md\n")
+    problems = refused(repo, read(repo, "T1"))
+    assert any("`src/a.py:12`" in p for p in problems) and not any("docs/" in p for p in problems)
+
+
+def test_a_correction_can_take_out_what_the_old_plan_had(repo):
+    full_package(repo, skills=["code-factory"], route="high-risk")
+    fill(repo, new(repo, "correction", "T1"), Refactor="", Route="", Skills="")
+    opened(repo, read(repo, "T2"))
+    pkg = package_file.load(package_file.find(repo, "T2"))
+    assert not {"refactor", "route", "skills"} & set(pkg)
+
+
+def test_a_correction_leaves_the_words_of_the_other_entries_alone(repo):
+    rows = [{"claim": "prints  two\nlines", "evidence": "x"}, {"claim": "b", "evidence": "y"}]
+    full_package(repo, contract=rows, design="see\n\n```\n## Files\n```\n\n## Order\n\na")
+    plan = new(repo, "correction", "T1")
+    assert read(repo, "T2") == {"id": "T2", "replaces": "T1", "from_plan": [], "told": []}
+    path = os.path.join(repo, plan["path"])
+    write(path, plan_file.load(path).replace("shown by: y", "shown by: z"))
+    assert [(r["claim"], r["evidence"]) for r in read(repo, "T2")["contract"]] == [("prints  two\nlines", "x"), ("b", "z")]

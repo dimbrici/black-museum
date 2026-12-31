@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
@@ -459,6 +459,9 @@ test("a refused plan names everything at once, and is not tried again until it c
     return true;
   });
   await assert.rejects(run(), /the same as when it was refused[^]*## Goal is empty/);
+  const checks = join(repo, ".planning", "orch", "roles", "checks.yaml");
+  appendFileSync(checks, "# changed by the human\n");
+  await assert.rejects(run(), /How to write what was refused/);
   assert.equal(existsSync(join(repo, ".planning", "ledger", `${id}.package.yaml`)), false);
   fillPlan(path, { ...ADD_B, Goal: "add c", Files: "- src/c.py", "Risk answers": ADD_B["Risk answers"].replaceAll("add b", "add c") });
   assert.equal((await run()).details.outcome, "own_work");

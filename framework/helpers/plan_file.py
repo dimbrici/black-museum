@@ -18,7 +18,9 @@ refusal and a model that lost the form's notes all take it from there.
 
 The text is read by what it can only mean: words after a quote, `high` for high-risk, a check
 without its dash and a changed first line are no reason to refuse. A line that could be lost is.
-What was asked of `new` is kept beside the form (<ID>.plan-type.json), so the title says nothing.
+A heading bm might act on, two answers to one question and an open code block are refused, since a
+guess there could lower the risk or skip a check. What was asked of `new` is kept beside the form
+(<ID>.plan-type.json), so the title says nothing.
 
 Text in <!-- --> explains and is not read. "..." is a gap that nobody filled.
 Any problem: "plan_file: <problem>" on stderr, exit 2, and nothing is written.
@@ -45,14 +47,22 @@ EXAMPLE = "\n## A filled plan\n"
 TYPES = ("task", "refactor", "correction")
 GAP = "..."
 NO_SPECS = "the repository has no specs"
-COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-ANSWER = re.compile(r"([^:]+):\s*(yes|no)\b[\s,:;.–—-]*(.*)", re.DOTALL)
+FENCE = re.compile(r"\s*(```|~~~)[^`]*$")
+ANSWER = re.compile(r"([^:]+):\s*(yes|no)\b[\s,:;.–—-]*(.*)", re.DOTALL | re.IGNORECASE)
 QUOTED = re.compile(r'["“](.+)["”]', re.DOTALL)
 # `The tests pass: `make test``: the claim names the command that shows it.
 SHOWS_ITSELF = re.compile(r".+:\s*`([^`]+\s[^`]+)`\.?")
 ROUTE = re.compile(r"(low|medium|high)(?:[ -]risk)?\.?", re.IGNORECASE)
 ROW_ID = re.compile(r"([A-Z]+[0-9]+):\s+(.*)", re.DOTALL)
-KEYED = re.compile(r"([a-z][a-z ]*):\s*(.*)")
+KEYED = re.compile(r"([a-z][a-z ]*):\s*(.*)", re.IGNORECASE)
+BULLET = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(.*)")
+# Headings of the writer's own that may mean one bm acts on. Reading those as a note would skip a check.
+MEANS = (
+    ("Tests that may change", re.compile(r"\btests?\b.*\bchange|\bchange.*\btests?\b")),
+    ("Must not change", re.compile(r"\bprotected\b|\boff.limits\b|\bleave alone\b|\buntouched\b|(?:\bnot|n[o']t)\b.*\b(?:change|touch|edit|modify)\b")),
+    ("Route", re.compile(r"(?:the )?(?:risk )?(?:route|risk|level|tier)")),
+    ("Checks", re.compile(r"(?:checks?|commands?)\b.*|.*\b(?:checks?|commands?)")),
+)
 ROW_KEYS = {"shown by": "evidence", "fails today": "regression_test"}
 REFACTOR_KEYS = {"gets better": "metric", "measured by": "measure", "better is": "direction", "same output": "golden"}
 # The field of the package behind each heading, in the order of the form.
@@ -158,6 +168,11 @@ def checks_note(repo, commands):
     return note("The repository names no commands of its own, so give at least one, such as the test command.")
 
 
+def under_heading(text):
+    """Free text that stays under its own heading in the form: a `## ` line of its own goes one level down."""
+    return "\n".join(f"#{line}" if line.startswith("## ") and not fenced else line for line, fenced in told_lines(text or "", []))
+
+
 def sections(repo, kind, fields):
     """[(heading, text)] of the form, without the guide's words. `fields` are those of the package a correction starts from."""
     questions = open_package.from_list(change_checks.load_questions, repo)
@@ -168,7 +183,7 @@ def sections(repo, kind, fields):
         ("Risk answers", answers_body(fields.get("risk_answers") or {}, questions)),
         ("Files", bullets(fields.get("owned_paths") or [GAP])),
         ("What must be true", rows_body(fields.get("contract"))),
-        ("Design", fields.get("design") or ""),
+        ("Design", under_heading(fields.get("design"))),
     ]
     if has_specs(repo) or "specs" in fields:
         found.append(("Specs", specs_body(fields)))
@@ -179,7 +194,7 @@ def sections(repo, kind, fields):
         value = fields.get(HEADINGS[heading])
         if value:
             found.append((heading, bullets(value) if isinstance(value, list) else one_line(value)))
-    found.append(("Notes", fields.get("notes") or ""))
+    found.append(("Notes", under_heading(fields.get("notes"))))
     return found
 
 
@@ -223,7 +238,7 @@ def unquoted(text):
 
 
 def bullet(line):
-    found = re.match(r"\s*[-*]\s+(.*)", line)
+    found = BULLET.match(line)
     return found.group(1).strip() if found else None
 
 
@@ -242,7 +257,7 @@ class Reader:
 
     def route(self, lines):
         said = self.text(lines)
-        known = ROUTE.fullmatch(said.strip("`*") if said else "")
+        known = ROUTE.fullmatch((bullet(said) or said).strip("`*") if said else "")
         return f"{known.group(1).lower()}-risk" if known else said
 
     def free_text(self, lines):
@@ -259,7 +274,7 @@ class Reader:
             item = bullet(line)
             if item is None:
                 self.wrong(line, wanted)
-            elif item != GAP:
+            elif item != GAP and item.lower().rstrip(".") != "none":
                 found.append(unquoted(item))
         return found
 
@@ -277,10 +292,13 @@ class Reader:
         for item in self.items(lines):
             said = ANSWER.fullmatch(item)
             if said:
-                name, answer, quote = said.groups()
+                name, answer, quote = said.group(1).strip(" `*"), said.group(2).lower(), said.group(3)
+                if name in found or (answer == "no" and re.search(r"\byes\b", quote, re.IGNORECASE)):
+                    self.wrong(item, f"give one answer to {name}, yes or no")
+                    continue
                 marked = QUOTED.search(quote)
                 quote = (marked.group(1) if marked else quote).strip().strip("\"'“”`").strip()
-                found[name.strip(" `*")] = {"answer": answer, **({"quote": quote} if answer == "yes" and quote else {})}
+                found[name] = {"answer": answer, **({"quote": quote} if answer == "yes" and quote else {})}
             elif not item.endswith(f": {GAP}"):
                 self.wrong(item, 'write `<name>: no` or `<name>: yes "the words"`')
         return found
@@ -288,13 +306,17 @@ class Reader:
     def rows(self, lines):
         found, last = [], None
         for line in lines:
-            item, keyed = bullet(line), KEYED.fullmatch(line.strip())
-            if item is not None and not line[0].isspace():
+            item = bullet(line)
+            keyed = KEYED.fullmatch(unquoted(item or line))
+            key = keyed.group(1).lower() if keyed else ""
+            if key not in ROW_KEYS and key != (keyed and keyed.group(1)):
+                keyed = None  # `Note: ...` goes on with the text above it
+            if item is not None and not line[0].isspace() and not (found and key in ROW_KEYS):
                 named = ROW_ID.fullmatch(item)
                 found.append({"id": named.group(1), "claim": named.group(2)} if named else {"claim": item})
                 last = "claim"
-            elif found and keyed and keyed.group(1) in ROW_KEYS:
-                last = ROW_KEYS[keyed.group(1)]
+            elif found and key in ROW_KEYS:
+                last = ROW_KEYS[key]
                 found[-1][last] = unquoted(keyed.group(2)) if last == "regression_test" else keyed.group(2)
             elif found and line[0].isspace() and not keyed and last != "regression_test":
                 found[-1][last] += " " + line.strip()
@@ -314,7 +336,7 @@ class Reader:
         found = {}
         for line in lines:
             keyed = KEYED.fullmatch(bullet(line) or line.strip())
-            field = REFACTOR_KEYS.get(keyed.group(1)) if keyed else None
+            field = REFACTOR_KEYS.get(keyed.group(1).lower()) if keyed else None
             value = unquoted(keyed.group(2)) if keyed else ""
             if not field:
                 self.wrong(line, "the lines start with " + ", ".join(f"`{key}:`" for key in REFACTOR_KEYS))
@@ -325,7 +347,7 @@ class Reader:
         return found
 
     def specs(self, lines):
-        said = re.fullmatch(r"(?:[-*]\s+)?none:\s*(.*)", self.text(lines) or "", re.DOTALL)
+        said = re.fullmatch(r"(?:[-*]\s+)?none:\s*(.*)", self.text(lines) or "", re.DOTALL | re.IGNORECASE)
         return {"specs_none": said.group(1)} if said else {"specs": self.items(lines)}
 
     def field(self, lines):
@@ -333,7 +355,7 @@ class Reader:
         field = HEADINGS[self.heading]
         if self.heading in FREE_TEXT:
             return {field: self.free_text(lines)}
-        lines = [line for line in lines if line.strip()]
+        lines = [line for line in lines if line.strip() and not FENCE.match(line)]
         if field == "specs":
             return self.specs(lines)
         read = {"risk_answers": self.answers, "contract": self.rows, "refactor": self.refactor, "owned_paths": self.paths,
@@ -349,18 +371,50 @@ def heading_of(line):
     return next((heading for heading in HEADINGS if heading.lower() == plain), said)
 
 
-def split(text):
-    """{heading: its lines}. A heading of the writer's own goes with its text to the notes, which are
-    free, so nothing that was thought of gets lost or refused. Text above the first heading is under None, without the title."""
+def told_lines(text, problems):
+    """(line, whether it is in a code block) of the text without its comments. In a code block nothing
+    is a heading or a comment. A comment starts a line and ends one; anything else is the writer's text."""
+    lines, at, fence = text.splitlines(), 0, None
+    while at < len(lines):
+        line = lines[at]
+        mark = FENCE.match(line)
+        if mark and fence in (None, mark.group(1)):
+            fence = None if fence else mark.group(1)
+            yield line, True
+        elif fence is None and line.lstrip().startswith("<!--"):
+            section = next((n for n in range(at, len(lines)) if lines[n].startswith("## ")), len(lines))
+            end = next((n for n in range(at, section) if "-->" in lines[n]), None)
+            if end is None or lines[end].partition("-->")[2].strip():
+                yield line, False
+            else:
+                at = end
+        else:
+            yield line, fence is not None
+        at += 1
+    if fence:
+        problems.append(f"a code block that starts with {fence} is never closed")
+
+
+def split(text, problems):
+    """{heading: its lines}, and the headings of the writer's own. Such a heading stays in the free text
+    it stands in, or goes to the notes, so nothing that was thought of gets lost. Text above the first
+    heading is under None, without the title."""
     found, heading, own = {None: []}, None, []
-    for line in COMMENT.sub("", text).splitlines():
-        if line.startswith("## "):
-            heading = heading_of(line)
-            if heading not in HEADINGS:
-                own.append(heading)
-                heading = "Notes"
-                found.setdefault(heading, []).extend(["", f"### {own[-1]}"])
-            found.setdefault(heading, [])
+    for line, fenced in told_lines(text, problems):
+        if line.startswith("## ") and not fenced:
+            named = heading_of(line)
+            if named in HEADINGS:
+                heading = named
+                if heading in found and heading not in FREE_TEXT:
+                    problems.append(f"the heading `## {heading}` stands there twice; keep one")
+                found.setdefault(heading, [])
+                continue
+            meant = next((real for real, words in MEANS if words.search(named.lower())), None)
+            if meant:
+                problems.append(f"`## {named}` may mean `## {meant}`, which bm acts on: call it that, or put the text under Notes")
+            own.append(named)
+            heading = heading if heading in FREE_TEXT else "Notes"
+            found.setdefault(heading, []).extend(["", f"### {named}"])
         elif heading is not None:
             found[heading].append(line.rstrip())
         elif line.strip() and not line.startswith("# "):
@@ -370,9 +424,10 @@ def split(text):
 
 def fields_of(repo, text, expected):
     """(fields, problems, own headings) of a form that should have the `expected` headings."""
-    found, own = split(text)
-    problems = [f"`{line.strip()}` stands under no heading" for line in found.pop(None)]
-    problems += [f"the heading `## {heading}` is missing; put it back" for heading in expected if heading not in found]
+    problems = []
+    found, own = split(text, problems)
+    problems += [f"`{line.strip()}` stands under no heading" for line in found.pop(None)]
+    problems += [f"the heading `## {heading}` is missing; put it back, empty when it has nothing to say" for heading in expected if heading not in found]
     fields = {}
     for heading, lines in found.items():
         fields.update(Reader(repo, heading, problems).field(lines))
@@ -387,6 +442,33 @@ def load(path):
         raise Refuse(f"cannot read {path}: {exc.strerror}") from exc
 
 
+def as_before(value, old):
+    """`value` with every text of the old package as it was there: the form shows each on one line."""
+    kept = {}
+
+    def note_texts(part):
+        if isinstance(part, str):
+            kept[unquoted(one_line(part))] = part
+        for each in part.values() if isinstance(part, dict) else part if isinstance(part, list) else []:
+            note_texts(each)
+
+    def put_back(part):
+        if isinstance(part, dict):
+            return {k: put_back(v) for k, v in part.items()}
+        if isinstance(part, list):
+            return [put_back(v) for v in part]
+        return kept.get(part, part) if isinstance(part, str) else part
+
+    note_texts(old)
+    return put_back(value)
+
+
+def protects_nothing(repo, paths):
+    """A path that is not there protects nothing, so a slip in it is told."""
+    return [f"## Must not change: there is no `{path}` to leave alone"
+            for path in paths if not re.search(r"[*?]", path) and not os.path.lexists(os.path.join(repo, path))]
+
+
 def read(repo, pkg_id):
     text = load(path_of(repo, pkg_id))
     started = json.loads(load(started_path(repo, pkg_id)))
@@ -394,7 +476,11 @@ def read(repo, pkg_id):
     old = open_package.replaced_package(repo, replaces) if replaces else None
     before = sections(repo, started["type"], old or {})
     fields, problems, own = fields_of(repo, text, [heading for heading, _ in before if heading not in FREE_TEXT])
-    said = {"from_plan": problems, "told": [f"bm does not act on `## {heading}`; it went to the notes, which the worker and the reviewer read" for heading in own]}
+    said = {"from_plan": problems, "told": [f"bm does not act on `## {heading}`; it is a note, which the worker and the reviewer read" for heading in own]}
+    if started["type"] == "refactor" and "refactor" in fields and not fields["refactor"]:
+        problems.append("## Refactor is empty: say what gets better and the command that measures it")
+    known = (old or {}).get("protected_paths") or []
+    problems += protects_nothing(repo, [path for path in fields.get("protected_paths") or [] if path not in known])
     if not old:
         # A gap stays out, so that opening names it. An empty list of checks is an answer.
         fields = {k: v for k, v in fields.items() if v or k == "checks"}
@@ -402,7 +488,7 @@ def read(repo, pkg_id):
             fields.setdefault("specs_none", NO_SPECS)
         return {"id": pkg_id, **fields, **said}
     unchanged, *_ = fields_of(repo, form(repo, pkg_id, "correction", old), [])
-    changed = {k: [] if v is None else v for k, v in fields.items() if v != unchanged.get(k)}
+    changed = {k: v if v or k == "checks" else "" for k, v in as_before(fields, old).items() if v != as_before(unchanged, old).get(k)}
     return {"id": pkg_id, "replaces": replaces, **changed, **said}
 
 

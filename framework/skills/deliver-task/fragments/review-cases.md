@@ -2,7 +2,7 @@
 
 You judge the change with small tests of your own, not by rerunning the executor's. A case is one test and the sentence it comes from. Work in this order:
 
-1. **Before you read the changed code or the executor's report,** read what the human asked for, the contract and the spec sections, and write at least one case for every contract row. You may look up names and signatures so that your tests can call the code. Take every expected value from the sentence you test, never from what the code does.
+1. **Before you read the changed code or the executor's report,** read what the human asked for, the contract and the spec sections, and write at least one case for every contract row and for each thing the human asked for in this package. The contract settles what their words leave open and does not repeat them. You may look up names and signatures so that your tests can call the code. Take every expected value from the sentence you test, never from what the code does.
 2. **Then read the diff,** and add a case wherever the code looks weak.
 3. **Follow the calls out of the diff,** when the brief lists rules that must keep holding. For each function the diff adds, changes or calls differently, read the unchanged code it calls and the unchanged code that calls it, as far as a rule can depend on it. Then ask of each rule: does it still hold, with the new code and the old code together? Add a case for a rule you think is broken.
 4. **Read the executor's report last.** "This is handled" in it is a claim to test, not evidence.
@@ -36,9 +36,9 @@ A case for a broken rule has the rule's id, such as `R3`, as its `claim`, quotes
 
 **For each case that fails, say what the contract did about it, in `plan`.** The contract rows are the plan the developer worked from. Decide this only after the test fails:
 
-- `missing`: no row mentions this case, so the developer had to think of it alone.
+- `missing`: neither the human's words nor a row mention this case, so the developer had to think of it alone.
 - `wrong`: a row does, and code that follows it has this bug.
-- `right`: a row says what should happen, and the code does not do it.
+- `right`: the human's words or a row say what should happen, and the code does not do it.
 
 This changes nothing about your verdict or this package. It is kept, so that the next plans get better.
 

@@ -1,10 +1,10 @@
 # How to fill in a plan
 
-`bm_open` writes `.planning/ledger/<ID>.plan.md`, you fill it in, and `bm_next` reads it. The form shows each part of this page above the section it is about. Whether you edit the file or write it again, keep the headings and these line shapes. Text in `<!-- -->` is not read. A whole filled plan is at the end.
+`bm_open` writes `.planning/ledger/<ID>.plan.md`, you fill it in, and `bm_next` reads it. The form shows each part of this page above the section it is about. Whether you edit the file or write it again, keep the headings and these line shapes. Text in `<!-- -->` is not read. A whole filled plan is at the end, for a human who wrote: "count crashes on empty files. an empty file prints 0. only the count command".
 
 ## Goal
 
-What the work is for, in one sentence.
+What the work is for, in one sentence. When it is only a part of what the human asked for, say which part.
 Example: `Make count work on empty files.`
 
 ## Risk answers
@@ -20,18 +20,21 @@ Example: `- src/count.py`
 
 ## What must be true
 
-One entry for each thing that will be true when the work is done. Below it goes what will show it: a test, a command or an output. Every entry needs that second line. How the code should be built goes under Design.
+What you chose where the human's words leave it open, and what will show it. The worker and the reviewer read those words and the cited spec sections beside this plan, so do not repeat them here.
+Read the code first. Then write one entry for each open case that changes the code: what will be true, and why you chose it. What happens when a step fails or the work stops halfway is such a case. So is anything you proposed and the human only agreed to, because it is not in their words. When nothing is open, write one entry that says the request works.
+When you do not know how something behaves, and the answer would change your choice, do not guess. Try it first, in one bash command that makes a new temporary folder, copies the code you need there and runs a few lines; your write tool is only for the plan. Never use a real service or real data. The reason is then what it printed.
+Below each entry goes what will show it: a test, a command or an output. Every entry needs that second line.
 Example:
 
-- An empty file prints 0.
-  shown by: tests/test_count.py::test_empty
+- A last line without a newline counts too, because count does that today: a file made with `printf a` gave 1 in a try.
+  shown by: tests/test_count.py::test_no_last_newline
 For a bug fix, add a third line `fails today: <command>`, with a command that fails now and passes once it is fixed.
 
 ## Design
 
-What you decided about how to build it, for the worker who writes the code: names, formats, the order of steps, what happens when a step fails. Give the reason for each decision. Free text of any length.
+How to build it, for the worker who writes the code: which functions and modules, the order of steps, what is kept where. Give the reason for each decision. Free text of any length. What a user or a test can see goes under What must be true.
 Fill it in when the change crosses several modules, touches data, security or an outside service, or needs a choice made before the code. Else leave it empty. A design that must outlive this work belongs in `.planning/specs/`, named under Specs.
-Example: `Write the result to a new file and rename it at the end, because a crash halfway must leave the old file whole.`
+Example: `Write the result to a new file and rename it at the end, so that a crash halfway leaves the old file whole.`
 
 ## Specs
 
@@ -100,10 +103,10 @@ Make `count` work on empty files.
 
 ## What must be true
 
-- An empty file prints 0 and exits with 0.
+- An empty file also exits with 0, because scripts that call count take any other code for a failure.
   shown by: tests/test_count.py::test_empty
-- A file that is not there still exits with 2.
-  shown by: tests/test_count.py::test_missing
+- A last line without a newline counts too, because count does that today: a file made with `printf a` gave 1 in a try.
+  shown by: tests/test_count.py::test_no_last_newline
 
 ## Design
 

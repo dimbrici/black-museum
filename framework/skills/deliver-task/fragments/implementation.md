@@ -6,7 +6,7 @@ Your Git is limited to staging and committing your own owned paths. The worker g
 
 You may fix in-scope code, tests, and safe command or portability mistakes needed for acceptance, using safe offline commands. Do not replan, expand scope, change design, delegate, review your own work, or touch protected paths. Do not restructure beyond this brief: refactor only when the brief names the refactor.
 
-When the brief quotes what the human asked for, those words win over the contract, and a later message wins over an earlier one. A contract row that says something else, such as another format, limit or name, is a mistake in the contract: do what the human wrote. Do not add work that no contract row covers.
+When the brief quotes what the human asked for, those words win over the contract, and a later message wins over an earlier one. A contract row that says something else, such as another format, limit or name, is a mistake in the contract: do what the human wrote. A contract row settles what those words leave open, so it does not repeat them: build both. The objective says which part of the request this package is. Do not add work that neither that part of the human's words nor a contract row asks for.
 
 When the brief lists rules that must keep holding, they hold for your change too, also in the code it calls. If the contract asks for something that breaks a rule, build what the contract asks and say in your report which rule it breaks and where. Change `docs/SPEC.md` only when a contract row asks for it.
 

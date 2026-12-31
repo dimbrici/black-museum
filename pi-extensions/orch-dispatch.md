@@ -451,10 +451,12 @@ leaving labelled human layout panes untouched:
 It takes the next free `T<n>`, writes `.planning/ledger/<id>.plan.md` and returns its text. The Orchestrator fills it in
 with its edit or write tool; the guard allows that until the package is open. Then `bm_next` reads it. A plan with a gap,
 a missing heading or a line it cannot read is refused with all its problems at once and what the guide says about those
-sections, and the same text is not tried again (`<id>.plan-refused.json`). The guide,
+sections, and the same text is not tried again while `checks.yaml` is the same too (`<id>.plan-refused.json`). The guide,
 `.planning/orch/skills/deliver-task/templates/plan-guide.md`, is where the notes in the form come from too.
 What can only mean one thing is not refused: words after a quote, `high` for `high-risk`, a check without its dash,
-a changed first line (`<id>.plan-type.json` keeps what was asked). A heading of the writer's own becomes a note. A refusal the repository caused, such as a base on no branch, may be tried again.
+a changed first line (`<id>.plan-type.json` keeps what was asked). What could lower the risk or skip a check is refused: two answers to one question, a heading
+that stands there twice or that may mean one bm acts on (`## Protected files`), a code block that is never closed.
+Any other heading of the writer's own becomes a note. A refusal the repository caused, such as a base on no branch, may be tried again.
 `<id>.package.yaml` is the fixed copy the work starts from. `bm open` takes the same judgments as JSON.
 
 | Who | Fields |

@@ -19,6 +19,7 @@ const SUFFIX = ".plan.md";
 const GUIDE = ".planning/orch/skills/deliver-task/templates/plan-guide.md";
 const ledger = (cwd: string) => join(cwd, ".planning", "ledger");
 const planPath = (cwd: string, id: string) => join(ledger(cwd), `${id}${SUFFIX}`);
+const checksPath = (cwd: string) => join(cwd, ".planning", "orch", "roles", "checks.yaml");
 /** The last refusal, and a hash of the text it was about. */
 const refusalPath = (cwd: string, id: string) => join(ledger(cwd), `${id}.plan-refused.json`);
 
@@ -43,8 +44,9 @@ async function explained(headings: string[], { helper }: Hands): Promise<string>
 /** Open the package its plan describes. Returns what to tell the Orchestrator about it. */
 export async function openFromPlan(cwd: string, id: string, words: string[], hands: Hands): Promise<string> {
   const text = readFileSync(planPath(cwd, id), "utf8");
-  // The human's words count too: a quote that was missing may have been typed since.
-  const seen = createHash("sha256").update(JSON.stringify([text, words])).digest("hex");
+  // The human's words and the repository's checks count too: either may have changed since.
+  const checks = existsSync(checksPath(cwd)) ? readFileSync(checksPath(cwd), "utf8") : "";
+  const seen = createHash("sha256").update(JSON.stringify([text, words, checks])).digest("hex");
   const path = join(".planning", "ledger", `${id}${SUFFIX}`);
   const before = existsSync(refusalPath(cwd, id)) ? JSON.parse(readFileSync(refusalPath(cwd, id), "utf8")) : null;
   if (before?.seen === seen) {

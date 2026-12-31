@@ -360,6 +360,11 @@ describe("decide: the orchestrator", () => {
   const orch = (toolName, input, mayEdit) => decide({ role: "orchestrator", toolName, input, mayEdit });
   const bash = (command) => ({ command });
 
+  test("may try something out in a temporary folder, as the plan guide says", () => {
+    const command = `cd "$(mktemp -d)" && cp -r /repo/src . && python3 - <<'E'\nfrom src.count import count\nprint(count("a"))\nE`;
+    assert.equal(orch("bash", bash(command)), null);
+  });
+
   test("edits and writes only in the folder of its own package", () => {
     for (const toolName of ["edit", "write"]) {
       assert.equal(orch(toolName, { path: "src/a.py" }, true), null);

@@ -20,7 +20,7 @@ Save the human's own words in a file, unchanged, and describe the work in anothe
     "one_place": {"answer": "no"}
   },
   "owned_paths": ["calc.py", "test_calc.py"],
-  "contract": [{"claim": "add takes three numbers", "evidence": "test_calc.py"}],
+  "contract": [{"claim": "add still takes two numbers too, because cart.py calls it that way", "evidence": "test_calc.py"}],
   "checks": ["python3 test_calc.py"],
   "specs_none": "no spec covers it"
 }
@@ -34,7 +34,7 @@ Save the human's own words in a file, unchanged, and describe the work in anothe
   - `exact_result`: does the task state the exact result it wants?
   - `one_place`: does it change what the program does in only one function or one command?
 - `owned_paths`: the only files that may change, tests included.
-- `contract`: what will be true when it is done, and what shows it. For a bug fix, add `regression_test`: a command that fails before the fix and passes after it.
+- `contract`: what you chose where the human's words leave it open, why, and what shows it. Their words go along by themselves, so do not repeat them. For a bug fix, add `regression_test`: a command that fails before the fix and passes after it.
 - `checks`: commands that must pass, besides those the repository lists itself.
 - `specs`: the spec sections it implements, as `<file>#<heading>`; or `specs_none` with the reason.
 
