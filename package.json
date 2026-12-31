@@ -57,6 +57,7 @@
     "framework/helpers/checks_record.py",
     "framework/helpers/record_review.py",
     "framework/helpers/review_cases.py",
+    "framework/helpers/plan_findings.py",
     "framework/helpers/spec_rules.py",
     "framework/helpers/open_package.py",
     "framework/helpers/plan_file.py",

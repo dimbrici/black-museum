@@ -1,4 +1,4 @@
-// `bm open`, `bm next` and `bm verdict`: the gates for an agent that works without the
+// `bm findings` lists what every review said about the plan. `bm open`, `bm next` and `bm verdict`: the gates for an agent that works without the
 // orchestrator. The client plans, writes the code and starts its own reviewer; the engine that
 // bm_open and bm_next use sets the risk, runs the checks and merges.
 //
@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { briefPlan } from '../../pi-extensions/lib/built-brief.mjs';
-import { briefOf, CLIENT, clientOpened } from '../../pi-extensions/lib/caller.ts';
+import { CLIENT, clientOpened } from '../../pi-extensions/lib/caller.ts';
 import { readDispatches, type Assignment, type Dispatch } from '../../pi-extensions/lib/lanes.ts';
 import { repoRoot } from '../../pi-extensions/lib/orch-home.mjs';
 import { checkReport, freshResult, isVerdict, resultPathFor, writeResult } from '../../pi-extensions/lib/orch-report.mjs';
@@ -20,9 +20,10 @@ export const GATE_USAGE = [
   '  bm open    <work.json> --request <file>',
   '  bm next    <id> [--done <shown.json>] [--approved <words>]',
   '  bm verdict <id> <result.json>',
+  '  bm findings',
 ];
 
-const GATE_VERBS = ['open', 'next', 'verdict'] as const;
+const GATE_VERBS = ['open', 'next', 'verdict', 'findings'] as const;
 export type GateVerb = (typeof GATE_VERBS)[number];
 type Print = (line: string) => void;
 
@@ -49,7 +50,7 @@ export async function runGate(verb: GateVerb, args: string[], print: Print): Pro
 }
 
 function parse(verb: GateVerb, args: string[]): (cwd: string) => Promise<string> {
-  const flags = { open: ['--request'], next: ['--done', '--approved'], verdict: [] }[verb] as string[];
+  const flags = { open: ['--request'], next: ['--done', '--approved'], verdict: [], findings: [] }[verb] as string[];
   const given: Record<string, string> = {};
   const words: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
@@ -58,9 +59,10 @@ function parse(verb: GateVerb, args: string[]): (cwd: string) => Promise<string>
     else if (args[i + 1] === undefined) throw new BmError('usage', `${args[i]} needs a value`);
     else given[args[i]] = args[(i += 1)];
   }
-  const wanted = { open: ['the work file'], next: ['the package id'], verdict: ['the package id', 'the result file'] }[verb];
-  if (words.length !== wanted.length) throw new BmError('usage', `${verb} needs ${wanted.join(' and ')}`);
+  const wanted = { open: ['the work file'], next: ['the package id'], verdict: ['the package id', 'the result file'], findings: [] }[verb];
+  if (words.length !== wanted.length) throw new BmError('usage', `${verb} needs ${wanted.join(' and ') || 'nothing after it'}`);
   const [first, second] = words;
+  if (verb === 'findings') return findings;
   if (verb === 'verdict') return (cwd) => verdict(cwd, first, readJson(second));
   if (verb === 'next') {
     const { '--done': done, '--approved': mergeApproval } = given;
@@ -101,6 +103,13 @@ async function next(cwd: string, id: string, mergeApproval?: string, shown?: Rec
   return `${outcome}: ${text}`;
 }
 
+/** What the reviews of every package said about its plan. */
+async function findings(cwd: string): Promise<string> {
+  const res = await helperIn(cwd)('plan_findings.py', []);
+  if (res.code !== 0) throw new Error(res.stderr.trim());
+  return (res.stderr + res.stdout).trim();
+}
+
 /** What orch_report does for a reviewer in Pi: run its cases, and take the verdict they bear out. */
 async function verdict(cwd: string, id: string, given: Record<string, unknown>): Promise<string> {
   const review = readDispatches(cwd, id).review;
@@ -130,14 +139,21 @@ const helperIn = (cwd: string): Helper => async (script, args, timeout = HELPER_
   return { code: res.status ?? 2, stdout: res.stdout, stderr: res.stderr };
 };
 
+/** Whether any brief was written for this report: `.brief.md`, or `.fix1.brief.md` and `.merge.brief.md` (built-brief.mjs). */
+function hasBrief(report: string): boolean {
+  const stem = `${path.basename(report, '.md')}.`;
+  const dir = path.dirname(report);
+  return fs.existsSync(dir) && fs.readdirSync(dir).some((name) => name.startsWith(stem) && name.endsWith('.brief.md'));
+}
+
 function hands(cwd: string): Hands {
   const helper = helperIn(cwd);
   return {
     caller: CLIENT,
     helper,
-    // A reviewer is not ours to see, only its result file. Without a brief, starting it was cut off.
+    // A worker is not ours to see, only its result file. Without a brief, starting it was cut off.
     see: async (worker: Dispatch) => ({
-      agent: worker.own ? 'own' : fs.existsSync(briefOf(path.resolve(cwd, worker.report))) ? 'unknown' : 'gone',
+      agent: worker.own ? 'own' : hasBrief(path.resolve(cwd, worker.report)) ? 'unknown' : 'gone',
       result: freshResult(resultPathFor(path.resolve(cwd, worker.report)), worker.armedAt)?.result ?? null,
     }),
     start: (id, assignment) => briefReviewer(cwd, id, assignment, helper),

@@ -34,7 +34,7 @@ export type HerdrAgent = {
 
 export async function sh(pi: Exec, cmd: string, args: string[], timeout?: number): Promise<RunResult> {
   // A command pi kills at the timeout comes back non-zero (128 + signal), never as success.
-  const raw: any = await pi.exec(cmd, args, { timeout: timeout ?? DEFAULT_EXEC_MS });
+  const raw = await pi.exec(cmd, args, { timeout: timeout ?? DEFAULT_EXEC_MS });
   return {
     stdout: String(raw?.stdout ?? ""),
     stderr: String(raw?.stderr ?? ""),

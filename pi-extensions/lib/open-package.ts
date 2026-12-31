@@ -110,7 +110,7 @@ async function refuseLiveWorkers(cwd: string, id: string, deps: OpenDeps): Promi
     // It started this reviewer itself, and a reviewer writes no code.
     if (deps.caller.writesCode && work === "review") continue;
     if ((await deps.see(worker)).agent !== "gone") {
-      throw new Error(`${worker.agent} is still there for ${id}. Stop it with orch_stop first, then open the package that replaces ${id}.`);
+      throw new Error(`${worker.agent} is still there for ${id}. ${deps.caller.stopFirst(id, worker.agent)}.`);
     }
   }
 }

@@ -738,7 +738,9 @@ describe("it stops for a decision", () => {
   test("on a package marked blocked or escalated", async () => {
     for (const state of ["BLOCKED", "ESCALATED"]) {
       seed(`## ${state}\n\nwhy\n`);
-      assert.equal((await call(APPROVED)).outcome, "blocked");
+      const { outcome, text } = await call(APPROVED);
+      assert.equal(outcome, "blocked");
+      assert.match(text, new RegExp(`the ledger says ${state}; settle that, then append .* with ledger_add`));
       assert.deepEqual(headings(), [state]);
     }
   });

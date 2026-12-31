@@ -6,7 +6,7 @@ Look for one thing: a way the change fails what the human asked for, its contrac
 
 ## Your findings file
 
-Write {{report}} with the reviewed commit (from your own `git rev-parse <branch>`), then either `OK` or each finding: the sentence it breaks, the failing case with its output, and the smallest fix. The `Spec rules` section comes next, when the brief lists rules. Notes that do not block go last, under `Notes`. Nothing else.
+Write {{report}} with the reviewed commit (from your own `git rev-parse <branch>`), then either `OK` or each finding: the sentence it breaks, the failing case with its output, and the smallest fix, and for `missing` or `wrong` the sentence the contract needed. The `Spec rules` section comes next, when the brief lists rules. Notes that do not block go last, under `Notes`. Nothing else.
 
 ## Finishing
 
