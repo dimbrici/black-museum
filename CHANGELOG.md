@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.5.0](https://github.com/dimbrici/black-museum/compare/v0.4.0...v0.5.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **tools:** rename the package tools and split orch-dispatch.ts ([#164](https://github.com/dimbrici/black-museum/issues/164))
+
+### Features
+
+* **bm:** use the checks from a terminal, without the orchestrator ([#151](https://github.com/dimbrici/black-museum/issues/151)) ([826f976](https://github.com/dimbrici/black-museum/commit/826f9767a7fc3de6f1e8daa21541c210c4708890))
+* **evals:** keep the design judge questions in the project ([#150](https://github.com/dimbrici/black-museum/issues/150)) ([7eea9be](https://github.com/dimbrici/black-museum/commit/7eea9bee9701b053e27575099d5a8a4c43037296))
+* **orch-wait:** let code check the workers during a long wait ([#144](https://github.com/dimbrici/black-museum/issues/144)) ([f9167a1](https://github.com/dimbrici/black-museum/commit/f9167a148a297022353d7f40f88b6a844e25e96d))
+* **orchestrator:** register the Orchestrator's tools only in its own session ([#159](https://github.com/dimbrici/black-museum/issues/159)) ([8d5521b](https://github.com/dimbrici/black-museum/commit/8d5521bf1f12cab757a341ae3fa378caa50c026b))
+* **orchestrator:** use a backup model when the reviewer's is refused ([#152](https://github.com/dimbrici/black-museum/issues/152)) ([9c4642d](https://github.com/dimbrici/black-museum/commit/9c4642d52a0c6a9cbc0c8a595a00d4344fa69b43))
+* **review:** check every change against the project's rules ([#161](https://github.com/dimbrici/black-museum/issues/161)) ([c201199](https://github.com/dimbrici/black-museum/commit/c201199c1b6ef0ed7a9163bcd2aee76226d13df8))
+* **review:** keep what the contract did about each proven bug ([#171](https://github.com/dimbrici/black-museum/issues/171)) ([0c1e84b](https://github.com/dimbrici/black-museum/commit/0c1e84bea10b3a69bbe6c285c334502a80ad8f57))
+
+
+### Bug Fixes
+
+* **bm:** give a terminal client next steps it can follow ([#173](https://github.com/dimbrici/black-museum/issues/173)) ([494445a](https://github.com/dimbrici/black-museum/commit/494445adbd564d8288249f259d442d27bcdf6366))
+* **bm:** pin pi-meter v0.5.1 ([#155](https://github.com/dimbrici/black-museum/issues/155)) ([598a53c](https://github.com/dimbrici/black-museum/commit/598a53c189eb3aecda1e536ccd70d3811e569714))
+* **bm:** pin pi-meter v0.5.2 ([#156](https://github.com/dimbrici/black-museum/issues/156)) ([0f9f8dc](https://github.com/dimbrici/black-museum/commit/0f9f8dcc77bc0b3dcbffc6221eddfb497d56fdd8))
+* **bm:** say what is really in the folder after a failed merge ([#174](https://github.com/dimbrici/black-museum/issues/174)) ([a6b2562](https://github.com/dimbrici/black-museum/commit/a6b2562b2aa46ce1a44ae8bb13dc00591220be7e))
+* **checks:** count support files of a test folder as tests ([#140](https://github.com/dimbrici/black-museum/issues/140)) ([e46e80b](https://github.com/dimbrici/black-museum/commit/e46e80bba806469ccb2ab5bf90e0bf585866131a))
+* **evals:** keep the workers' session transcripts with the trial ([#158](https://github.com/dimbrici/black-museum/issues/158)) ([79ac814](https://github.com/dimbrici/black-museum/commit/79ac814e760539dd590fdfd2e6498d921c6a4272))
+* **orch-open:** accept slash-less folders and try regression tests early ([#160](https://github.com/dimbrici/black-museum/issues/160)) ([ac09bfb](https://github.com/dimbrici/black-museum/commit/ac09bfb0440f9eb233761735bfef5595b1d0c646))
+* **orch-open:** treat test commands named as golden as checks ([#139](https://github.com/dimbrici/black-museum/issues/139)) ([ac434d3](https://github.com/dimbrici/black-museum/commit/ac434d318cf36c85a8d55555d77a6044be8f067b))
+* **orch-run:** ask again when code changes after the approval ([#147](https://github.com/dimbrici/black-museum/issues/147)) ([b23a511](https://github.com/dimbrici/black-museum/commit/b23a51123fdac89a71b4b813d771dc066c92585b))
+* **orch-run:** finish a failed merge when the worker is gone ([#145](https://github.com/dimbrici/black-museum/issues/145)) ([d033beb](https://github.com/dimbrici/black-museum/commit/d033bebc2d12e8c4a638b7742019c3b05d1a2064))
+* **orch:** count the fix cycles of replaced packages ([#163](https://github.com/dimbrici/black-museum/issues/163)) ([6a50fae](https://github.com/dimbrici/black-museum/commit/6a50fae32c5226a157130243bfca0dea7d8d3386))
+* **record-review:** a replacement still has to pass the tests that failed before ([#146](https://github.com/dimbrici/black-museum/issues/146)) ([51b4bbd](https://github.com/dimbrici/black-museum/commit/51b4bbd54fcb85d45b0e205404d0d89922241b6b))
+* **relay:** file events in the inbox the Orchestrator reads ([#143](https://github.com/dimbrici/black-museum/issues/143)) ([63c8402](https://github.com/dimbrici/black-museum/commit/63c840267c9e34fbb338316f2ea27e52d06fecae))
+* **review:** stop a review case from running itself without end ([#165](https://github.com/dimbrici/black-museum/issues/165)) ([3a330a7](https://github.com/dimbrici/black-museum/commit/3a330a783a6a113a711e56227c2a1a207e9e8224))
+* **run-command:** hand in only after the worker's own command ended ([#142](https://github.com/dimbrici/black-museum/issues/142)) ([18dc49a](https://github.com/dimbrici/black-museum/commit/18dc49a8c9f32064f5dcdf87d331f65d6445e9e1))
+* **run-package:** a "yes" sent after the code changed no longer merges it ([#166](https://github.com/dimbrici/black-museum/issues/166)) ([a7c6396](https://github.com/dimbrici/black-museum/commit/a7c63964cdbe91d2344e626c95716633b046474f))
+
+
+### Code Refactoring
+
+* **tools:** rename the package tools and split orch-dispatch.ts ([#164](https://github.com/dimbrici/black-museum/issues/164)) ([e734fb7](https://github.com/dimbrici/black-museum/commit/e734fb7c42495e5ce5b965f48415c09544f23a18))
+
 ## [0.4.0](https://github.com/dimbrici/black-museum/compare/v0.3.0...v0.4.0) (2026-12-25)
 
 
