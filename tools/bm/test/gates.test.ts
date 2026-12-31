@@ -295,8 +295,8 @@ describe('a client agent without an orchestrator', { skip }, () => {
     });
 
     /** Accepted work of the orchestrator's worker, waiting for the approval. */
-    function accepted({ gone }: { gone: boolean }) {
-      open();
+    function accepted({ gone }: { gone: boolean }, extra: object = {}) {
+      open({ ...WORK, ...extra });
       next();
       code(GOOD);
       handIn();
@@ -338,8 +338,79 @@ describe('a client agent without an orchestrator', { skip }, () => {
       git('add', '-A');
       git('commit', '-qm', 'meanwhile');
       const answer = next('--approved', 'merge it');
-      assert.match(answer, /The other side is now in your folder[^]*NEXT: run `bm next T1 --done/);
+      assert.match(answer, /The other side is merged into your folder[^]*NEXT: run `bm next T1 --done/);
       assert.ok(fs.existsSync(path.join(folder(), 'other.py')));
+    });
+
+    test('made a branch that fails its checks for a reason outside it, and is gone: the client gets no work', () => {
+      const here = `python3 -c 'import os; from calc import add; assert not (os.path.exists("local.cfg") and add.__code__.co_argcount == 3)'`;
+      accepted({ gone: true }, { checks: ['python3 test_calc.py', here] });
+      put('app/.git/info/exclude', 'local.cfg\n__pycache__/\n');
+      put('app/local.cfg', 'only here\n');
+      const answer = next('--approved', 'merge it');
+      assert.match(answer, /regression after merge[^]*NEXT: put that right, then run `bm next T1` again/);
+      assert.doesNotMatch(answer, /in your folder/);
+      assert.match(answer, /when the branch has to change, run `bm open` for a package with "replaces": "T1"/);
+      fs.rmSync(path.join(repo, 'local.cfg'));
+      assert.match(next(), /is merged/);
+    });
+
+    test('is gone and left a file in the way of the base: the answer names it', () => {
+      accepted({ gone: true });
+      put('app/calc.py', 'def add(a, b):\n    return b + a\n');
+      put('app/notes.txt', 'of the base\n');
+      git('add', '-A');
+      git('commit', '-qm', 'meanwhile');
+      fs.writeFileSync(path.join(folder(), 'notes.txt'), 'of the worker\n');
+      const answer = next('--approved', 'merge it');
+      assert.match(answer, /notes\.txt[^]*NEXT: put that right, then run `bm next T1` again/);
+      assert.equal(fs.readFileSync(path.join(folder(), 'notes.txt'), 'utf8'), 'of the worker\n');
+      fs.rmSync(path.join(folder(), 'notes.txt'));
+      assert.match(next(), /The other side is merged into your folder/);
+    });
+
+    test('is gone, on a high-risk package: the client gets no work', () => {
+      accepted({ gone: true });
+      meanwhile();
+      const file = path.join(repo, '.planning/ledger/T1.package.yaml');
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^risk: .*$/m, 'risk: HIGH'));
+      const answer = next('--approved', 'merge it');
+      assert.match(answer, /calc\.py[^]*high-risk[^]*needs the orchestrator/);
+      assert.equal(readDispatches(repo, 'T1').implementation!.own, undefined);
+    });
+
+    for (const open of [true, false]) test(`left a merge ${open ? 'half done' : 'that it had undone'}: it is open for the client, who hears so`, () => {
+      accepted({ gone: true });
+      meanwhile();
+      if (open) spawnSync('git', ['-C', folder(), 'merge', '--no-ff', '--no-commit', 'main']);
+      const { implementation } = readDispatches(repo, 'T1');
+      saveWorker({ ...implementation, takesBase: true, head: git('rev-parse', 'pkg/T1'), armedAt: Date.now() });
+      assert.match(next(), /The other side is merged into your folder[^]*conflict markers[^]*--done/);
+      assert.match(fs.readFileSync(path.join(folder(), 'calc.py'), 'utf8'), /<<<<<<</);
+    });
+
+    test('is gone, and only a package with a longer id has a brief: the client goes on itself', () => {
+      open();
+      orchestratorsWorker(null, {}, { gone: true });
+      put('worker.2.brief.md', 'brief\n');
+      put('worker.2-review1.brief.md', 'brief\n');
+      assert.match(next(), /The work is yours/);
+    });
+
+    test('reported a fix round ready without a commit, and is gone: the client goes on itself', () => {
+      open();
+      next();
+      code(WRONG);
+      handIn();
+      writeReview('wrong\n');
+      verdict({ outcome: 'fail', cases: [CASE] });
+      next();
+      const { own, ...worker } = readDispatches(repo, 'T1').implementation!;
+      saveWorker(worker);
+      fs.writeFileSync(`${path.resolve(repo, worker.report)}.result.json`, JSON.stringify({ kind: 'implementation', outcome: 'ready' }));
+      const answer = next();
+      assert.match(answer, /no new commit[^]*is gone\. NEXT: run `bm next T1` again/);
+      assert.match(next(), /The work is yours[^]*fix cycle 1/);
     });
 
     for (const kind of ['fix1', 'merge']) {
@@ -379,6 +450,86 @@ describe('a client agent without an orchestrator', { skip }, () => {
     verdict({ outcome: 'pass', cases: [CASE] });
     assert.match(next(), /The code changed after they approved it/);
     assert.match(next('--approved', 'still fine'), /is merged/);
+  });
+
+  test('code that fails its checks beside the new base comes back with that base in the folder', () => {
+    open();
+    next();
+    code(GOOD);
+    handIn();
+    writeReview();
+    verdict({ outcome: 'pass', cases: [CASE] });
+    next();
+    put('app/test_calc.py', 'from calc import add\nassert add(1, 2) == 3\nimport other\n');
+    put('app/other.py', 'from calc import add\nassert add.__code__.co_argcount == 2\n');
+    git('add', '-A');
+    git('commit', '-qm', 'meanwhile');
+    const answer = next('--approved', 'merge it');
+    assert.match(answer, /regression after merge[^]*The other side is merged into your folder[^]*--done/);
+    assert.ok(fs.existsSync(path.join(folder(), 'other.py')));
+    assert.match(next(), /The other side is merged into your folder/, 'asked again, it still says so');
+    assert.match(handIn(), /exits 1/, 'unchanged, it is refused');
+    assert.match(next(), /The other side is merged into your branch\./, 'the merge is committed now');
+    code('def add(a, b, *c):\n    return a + b + sum(c)\n');
+    assert.match(handIn(), /start a fresh agent/i);
+  });
+
+  test('a conflict after a fix round asks for the merge, and only mentions the findings', () => {
+    open();
+    next();
+    code(WRONG);
+    handIn();
+    writeReview('wrong\n');
+    verdict({ outcome: 'fail', cases: [CASE] });
+    next();
+    code(GOOD);
+    const fixed = { ...SHOWN, fixed: 'adds all three' };
+    handIn(fixed);
+    writeReview();
+    verdict({ outcome: 'pass', cases: [CASE] });
+    next();
+    put('app/calc.py', 'def add(a, b):\n    return b + a\n');
+    git('commit', '-qam', 'meanwhile');
+    const answer = next('--approved', 'merge it');
+    assert.match(answer, /conflict markers[^]*"fixed"/);
+    assert.doesNotMatch(answer, /fix only the findings/);
+    code('def add(a, b):\n    return 0\n');
+    const refused = handIn(fixed);
+    assert.match(refused, /exits 1[^]*merged into your branch\./);
+    assert.doesNotMatch(refused, /fix only the findings/);
+    code(GOOD);
+    assert.match(handIn(fixed), /start a fresh agent/i);
+  });
+
+  test('a merge resolved to nothing but the other side is refused, and no longer called open', () => {
+    open();
+    next();
+    code(GOOD);
+    handIn();
+    writeReview();
+    verdict({ outcome: 'pass', cases: [CASE] });
+    next();
+    const theirs = 'def add(a, b):\n    return b + a\n';
+    put('app/calc.py', theirs);
+    git('commit', '-qam', 'meanwhile');
+    next('--approved', 'merge it');
+    code(theirs);
+    assert.match(handIn(), /nothing has changed[^]*merged into your branch\./);
+  });
+
+  test('a package of the client that became high risk is not handed back to it after a conflict', () => {
+    open();
+    next();
+    code(GOOD);
+    handIn();
+    writeReview();
+    verdict({ outcome: 'pass', cases: [CASE] });
+    next();
+    put('app/calc.py', 'def add(a, b):\n    return b + a\n');
+    git('commit', '-qam', 'meanwhile');
+    const file = path.join(repo, '.planning/ledger/T1.package.yaml');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^risk: .*$/m, 'risk: HIGH'));
+    assert.match(next('--approved', 'merge it'), /calc\.py[^]*needs the orchestrator/);
   });
 
   test('high risk is left to the orchestrator', () => {
