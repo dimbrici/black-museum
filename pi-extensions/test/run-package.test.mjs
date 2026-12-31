@@ -61,7 +61,7 @@ const helpers = {
     return ok(`record_review: ${verdict} T1 at 0123456`);
   },
   prepareFolder: () => ok(JSON.stringify({ worktree: "/w/T1" })),
-  ownWork: () => ok(JSON.stringify({ conflicts: ["a.py"] })),
+  ownWork: () => ok(JSON.stringify({ merging: true, refused: null, ...w.answers.takeBase })),
   merge: () => w.answers.merge ?? ok("MERGED: T1 COMMIT=abc123"),
 };
 
@@ -694,6 +694,36 @@ describe("a branch that does not go together with its base", () => {
     assert.equal(w.told.length, 2);
   });
 
+  for (const [name, answer, words] of [
+    ["the base has nothing new", { merging: false }, /holds all of the base/],
+    ["Git refuses to bring the base in", { merging: false, refused: "notes.txt would be overwritten" }, /notes\.txt would be overwritten/],
+  ]) {
+    test(`${name}: nobody is told that it is in the folder`, async () => {
+      w.answers.takeBase = answer;
+      const result = await clash(problems["a check that fails after the merge"]);
+      assert.equal(result.outcome, "merge_failed");
+      assert.match(result.text, words);
+      assert.match(result.text, /NEXT: put that right, then call bm_next for T1 again; when the branch has to change, call bm_next with message/);
+      assert.deepEqual([w.told, w.started.length], [[], 1]);
+      assert.equal((await call()).outcome, "integrated");
+    });
+  }
+
+  test("nobody is there and the base has nothing new: a package that replaces it can change the branch", async () => {
+    w.answers.takeBase = { merging: false };
+    const result = await clash(problems["a check that fails after the merge"], () => goes("t1_executor"));
+    assert.match(result.text, /may be outside it\.\nNEXT: put that right, then call bm_next for T1 again; when the branch has to change, call bm_open with replaces set to T1\./);
+    assert.equal(w.started.length, 1);
+  });
+
+  test("the Orchestrator that takes over a half-done merge itself hears about it", async () => {
+    await clash(problems["a conflict"]);
+    goes("t1_executor");
+    const result = await call({ self: true });
+    assert.equal(result.outcome, "own_work");
+    assert.match(result.text, /The other side is merged into your folder/);
+  });
+
   test("a refusal that is not about the branch starts and tells nobody", async () => {
     const result = await clash(no(3, "merge_package: main tree is not clean"));
     assert.equal(result.outcome, "merge_failed");
@@ -702,6 +732,19 @@ describe("a branch that does not go together with its base", () => {
 });
 
 describe("it stops for a decision", () => {
+  test("when a worker reported a fix ready without a commit and left, and the next call starts a new one", async () => {
+    await reviewed("fail");
+    await call();
+    await call();
+    reports("ready", { commit: false });
+    w.workers.t1_executor2.agent = "gone";
+    const stopped = await call();
+    assert.equal(stopped.outcome, "blocked");
+    assert.match(stopped.text, /no new commit[^]*t1_executor2 is gone\. NEXT: call bm_next again/);
+    assert.equal((await call()).outcome, "started");
+    assert.equal(w.started.at(-1).fixCycle, 1);
+  });
+
   test("after the last fix cycle of the route", async () => {
     await reviewed("fail");
     await call();
