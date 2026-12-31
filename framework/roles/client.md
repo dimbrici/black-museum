@@ -73,3 +73,36 @@ bm next T1 --approved "yes, merge it"
 ```
 
 It merges into the branch that is checked out in the repository. It never pushes. On a conflict it brings the other side into your folder: keep what both sides meant, and hand in again.
+
+## 5. Learn from a bug
+
+When a real bug got through, keep it as a lesson. First look for one that fits:
+
+```bash
+bm lessons
+```
+
+Then describe the bug. `test` names a file with the test that failed on it; its whole content is copied in.
+
+```json
+{
+  "lesson": "outside-calls-can-fail",
+  "rule": "Any outside call can fail, also a lookup.",
+  "should_have": "a failed payment lookup is retried",
+  "did": "one failed lookup stopped the whole run",
+  "test": "test_lookup.py",
+  "fix": "commit a1b2c3",
+  "in_plan": "no",
+  "planner_had": "none"
+}
+```
+
+```bash
+bm lessons learn lesson.json
+```
+
+- To add the bug to a lesson that exists, give its name and leave `rule` out.
+- The same test is the same bug, and is saved once. When a bug comes back although the plan had the lesson, learn it again with `planner_had` and the new `fix`: it is saved as a new entry and counted.
+- `fix`, `in_plan` (`yes`, `no` or `unknown`) and `planner_had` (lesson names the plan was given) may be left out.
+- It writes under `.planning/lessons/` and does not commit. Commit that folder once the package has merged.
+- A bug file is evidence: never edit or remove one. To reword a lesson or switch it off (`status: off` and a `reason:`), tell the human, or edit the file when they ask.
