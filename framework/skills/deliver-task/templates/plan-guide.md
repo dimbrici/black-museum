@@ -75,7 +75,7 @@ Example: `- code-factory`
 Anything the worker or the reviewer should know that fits under no other heading. Free text. They read it, but bm acts on none of it: a file goes under Files, a command under Checks. A heading of your own is fine too, and is read as a note.
 Example: `The human uses this on Windows too, so look at line endings.`
 
-# A filled plan
+## A filled plan
 
 ```markdown
 # T1: task
