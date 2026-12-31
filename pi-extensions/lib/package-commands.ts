@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 import type { Caller } from "./caller.ts";
 import type { Assignment, Dispatch, Sighting } from "./lanes.ts";
+import { collect } from "./lesson-judge.ts";
 import { openPackage } from "./open-package.ts";
 import { orchHome, relayDir } from "./orch-home.mjs";
 import { runPackage } from "./run-package.ts";
@@ -37,11 +38,17 @@ const MERGE_MS = 30 * 60_000;
 
 const snapshotPath = (cwd: string, task: string) => join(relayDir(cwd), `${task}.snapshot.json`);
 
-export function openWork(cwd: string, words: string[], judgments: Record<string, unknown>, hands: Hands): Promise<{ id: string; text: string }> {
-  return openPackage(
+/** The bugs that reviews proved are saved and judged here; `bm lessons` has what they became. */
+const noted = (text: string, notes: string[]) => [text, ...notes].join("\n");
+
+export async function openWork(cwd: string, words: string[], judgments: Record<string, unknown>, hands: Hands): Promise<{ id: string; text: string }> {
+  // What could not be judged after its merge is tried again here, before the next package.
+  const notes = await collect(cwd);
+  const opened = await openPackage(
     { ...judgments, cwd, words, reportDir: join(orchHome(cwd), "reports") },
     { caller: hands.caller, see: hands.see, run: (request) => hands.helper("open_package.py", [request], CHECKS_MS) },
   );
+  return { ...opened, text: noted(opened.text, notes) };
 }
 
 function helperSteps(cwd: string, id: string, helper: Helper): Record<HelperStep, (args: string[]) => Promise<HelperResult>> {
@@ -56,10 +63,12 @@ function helperSteps(cwd: string, id: string, helper: Helper): Record<HelperStep
   };
 }
 
-export function continuePackage(request: RunRequest, { caller, helper, see, start, tell }: Hands): Promise<RunResult> {
+export async function continuePackage(request: RunRequest, { caller, helper, see, start, tell }: Hands): Promise<RunResult> {
   const { cwd, id } = request;
   const steps = helperSteps(cwd, id, helper);
-  return runPackage(request, { caller, see, tell, run: (step, args = []) => steps[step](args), start: (assignment) => start(id, assignment) });
+  const result = await runPackage(request, { caller, see, tell, run: (step, args = []) => steps[step](args), start: (assignment) => start(id, assignment) });
+  // Only after the merge is made and recorded: nothing about lessons can stop it.
+  return result.outcome === "integrated" ? { ...result, text: noted(result.text, await collect(cwd)) } : result;
 }
 
 /**

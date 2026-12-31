@@ -20,6 +20,14 @@ reviewer:
   model: deepseek-v4.1-flash
   thinking: high
   family: deepseek
+# After a merge, asks of each bug the review proved: is this a real problem, and could a better
+# plan have prevented it? Without this role
+# the bugs are saved and wait unjudged.
+judge:
+  provider: github-copilot
+  model: claude-sonnet-5.6
+  thinking: high
+  family: claude
 # Optional backup for the reviewer only (commented-out example; uncomment and set real
 # values to use it). If the reviewer model is not ready and this role is assigned and
 # ready, bm_next starts the reviewer on it and says so in its reply.

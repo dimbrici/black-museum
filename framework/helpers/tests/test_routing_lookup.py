@@ -68,7 +68,7 @@ def test_fails_closed_on_unknown_role_or_invalid_thinking(yaml_path):
     assert "turbo" in bad.stderr
 
 
-def test_real_models_yaml_lists_all_seven_routed_roles(yaml_path):
+def test_real_models_yaml_lists_all_eight_routed_roles(yaml_path):
     res = run_cli(REAL_MODELS, "--roles")
     assert res.returncode == 0, res.stderr
-    assert res.stdout.splitlines() == ["architect", "deliberation", "implementation", "interlocutor", "planning", "research", "reviewer"]
+    assert res.stdout.splitlines() == ["architect", "deliberation", "implementation", "interlocutor", "judge", "planning", "research", "reviewer"]
