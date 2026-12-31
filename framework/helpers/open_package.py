@@ -4,7 +4,7 @@
     open_package.py <repo> <request>    <request> is one JSON object
 
 The request holds judgments: objective, risk_answers, owned_paths, contract, specs or specs_none,
-and when needed checks, protected_paths, tests_may_change, refactor, route, plan, skills. An `id` is
+and when needed design, checks, protected_paths, tests_may_change, refactor, route, plan, skills, notes. An `id` is
 taken when the task has one already. `report_dir` says where reports go; the caller sets it.
 Code fills in the rest:
 
@@ -36,7 +36,7 @@ the new code could not be compared. A check that merely fails today is told in `
 Prints {"id", "branch", "base", "commit", "report", "route", "reason", "checks", "checks_from",
 "replaces", "changed", "notes"} (exit 0). Any problem: "open_package: <problem>" lines on stderr,
 exit 2, and nothing is written. A request read from a plan has `from_plan`, the lines
-there that make no sense. Then the problems name the plan's headings, and exit 3 says that only
+there that make no sense, and `told`, what to repeat in `notes`. Then the problems name the plan's headings, and exit 3 says that only
 another text in the plan can help.
 """
 
@@ -64,8 +64,8 @@ from change_checks import git
 USAGE = "usage: open_package.py <repo> <request json>"
 # In the order they are written.
 JUDGMENTS = ("objective", "risk_answers", "route", "owned_paths", "protected_paths", "tests_may_change", "contract",
-             "checks", "specs", "specs_none", "refactor", "plan", "skills")
-CALL_FIELDS = ("id", "replaces", "report_dir", "from_plan")
+             "design", "checks", "specs", "specs_none", "refactor", "plan", "skills", "notes")
+CALL_FIELDS = ("id", "replaces", "report_dir", "from_plan", "told")
 # Where the plan holds a field, for the refusal of a missing one.
 PLAN_HEADINGS = {
     "objective": "Goal", "owned_paths": "Files", "contract": "What must be true", "checks": "Checks",
@@ -225,7 +225,7 @@ def compose(repo, request, questions):
         "id": pkg_id, "base": old["base"] if old else current_branch(repo), "branch": f"pkg/{pkg_id}",
         "risk": risk_of(fields.get("risk_answers"), questions, old),
     }
-    pkg.update((k, fields[k]) for k in JUDGMENTS if fields.get(k) is not None)
+    pkg.update((k, fields[k]) for k in JUDGMENTS if fields.get(k) not in (None, ""))
     pkg["report"] = os.path.join(request.get("report_dir") or "", f"{pkg_id}.md")
     if old:
         pkg["replaces"] = old["id"]
@@ -374,6 +374,10 @@ def in_plan(problem):
     """The problem in the plan's words: its headings instead of the package's fields."""
     if problem.startswith("name the spec sections in specs"):
         return "## Specs is empty: name the sections this work implements, or write `none: <why no section covers it>`"
+    if problem.startswith("risk_answers: "):
+        return f"## Risk answers: {problem.removeprefix('risk_answers: ')}"
+    if problem.startswith("route "):
+        return f"## Route: {problem}"
     for field, heading in PLAN_HEADINGS.items():
         if problem.startswith(f"missing required field: {field}"):
             return f"## {heading} is empty{problem.removeprefix(f'missing required field: {field}')}"
@@ -408,7 +412,7 @@ def open_package(repo, request):
     if problem:
         raise Refuse(problem)
     choose_route.choose(pkg)  # refuses a `route` below the risk before anything is written
-    notes = try_on_base(repo, pkg)
+    notes = [*(request.get("told") or []), *try_on_base(repo, pkg)]
     if old:
         continue_branch(repo, pkg, old)
         answers = pkg.get("risk_answers")

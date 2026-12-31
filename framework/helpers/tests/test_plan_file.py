@@ -116,15 +116,14 @@ def test_a_line_that_cannot_be_read_is_refused_and_quoted(repo, heading, body, w
     assert any(f"## {heading}" in p and words in p for p in refused(repo, read(repo, pkg_id)))
 
 
-def test_a_heading_that_is_gone_or_unknown_is_refused(repo):
+def test_a_heading_that_is_gone_is_refused(repo):
     plan = new(repo)
     fill(repo, plan, **FILLED, Specs="none: x")
     path = os.path.join(repo, plan["path"])
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
     write(path, text.replace("## Files", "## File list"))
-    problems = "\n".join(refused(repo, read(repo, "T1")))
-    assert "## Files" in problems and "## File list" in problems
+    assert any("## Files" in p for p in refused(repo, read(repo, "T1")))
 
 
 def test_optional_headings_reach_the_package(repo):
@@ -143,9 +142,108 @@ def test_a_path_alone_on_its_line_needs_no_dash(repo):
     assert (got["owned_paths"], got["from_plan"]) == (["src/a.py", "tests/t.py"], [])
 
 
-def test_the_form_says_which_added_headings_hold_only_paths(repo):
-    intro = new(repo)["text"].split("\n## Goal\n")[0]
-    assert "`## Must not change`, `## Tests that may change`: one path per line, nothing else" in intro
+def test_the_form_shows_the_guide_and_names_its_page(repo):
+    text = new(repo)["text"]
+    assert ".planning/orch/skills/deliver-task/templates/plan-guide.md" in text.split("\n## Goal\n")[0]
+    told = plan_file.guide()
+    assert set(told) == set(plan_file.HEADINGS)
+    for heading in ("Goal", "Files", "What must be true", "Design", "Checks"):
+        assert told[heading].splitlines()[0] in text.split(f"\n## {heading}\n")[1].split("\n## ")[0]
+
+
+def test_the_filled_plan_of_the_guide_opens_a_package(repo):
+    os.remove(os.path.join(repo, ".planning", "specs", "s.md"))
+    plan = new(repo)
+    page = plan_file.load(os.path.join(HELPERS_DIR, "..", plan_file.GUIDE))
+    filled = page.split("```markdown\n")[1].split("```")[0]
+    write(os.path.join(repo, plan["path"]), filled.replace("- python -m pytest -q", "- true"))
+    got = read(repo, "T1")
+    assert got["from_plan"] == []
+    opened(repo, got)
+    pkg = package_file.load(package_file.find(repo, "T1"))
+    assert pkg["design"].startswith("`count_lines` returns 0") and len(pkg["contract"]) == 2
+
+
+def test_explain_repeats_what_the_guide_says_of_a_section(repo):
+    res = run_script("plan_file.py", "explain", repo, "Checks", "Not a heading", "Route")
+    assert res.stdout.startswith("## Checks\n") and "\n## Route\n" in res.stdout and "Not a heading" not in res.stdout
+
+
+@pytest.mark.parametrize(
+    "said, quote",
+    [
+        ('yes "add a" and the rules per status.', "add a"),
+        ('yes. "add a", with an exact rule for each case', "add a"),
+        ('yes \u2014 \u201cadd a\u201d (from the task)', "add a"),
+        ('yes "If it had changed, it is "after"."', 'If it had changed, it is "after".'),
+        ("yes add a", "add a"),
+    ],
+)
+def test_only_the_words_inside_the_quotes_are_the_quote(repo, said, quote):
+    body = FILLED["Risk answers"].replace('exact_result: yes "add a"', f"exact_result: {said}")
+    assert read(repo, fill(repo, new(repo), **{**FILLED, "Risk answers": body}))["risk_answers"]["exact_result"]["quote"] == quote
+
+
+@pytest.mark.parametrize("said", ["high", "High risk", "`high-risk`", "high-risk."])
+def test_a_route_in_other_words_is_the_same_route(repo, said):
+    plan = new(repo)
+    fill(repo, plan, **FILLED)
+    with open(os.path.join(repo, plan["path"]), "a", encoding="utf-8") as fh:
+        fh.write(f"\n## Route\n\n{said}\n")
+    assert read(repo, "T1")["route"] == "high-risk"
+
+
+def test_a_route_that_is_none_is_refused_under_its_heading(repo):
+    plan = new(repo)
+    fill(repo, plan, **FILLED, Specs="none: x")
+    with open(os.path.join(repo, plan["path"]), "a", encoding="utf-8") as fh:
+        fh.write("\n## Route\n\nas usual\n")
+    assert any(p.startswith("## Route: ") and "as usual" in p for p in refused(repo, read(repo, "T1")))
+
+
+def test_a_check_needs_no_dash_and_a_claim_can_name_its_own_command(repo):
+    body = {**FILLED, "Checks": "make test\n- true", "What must be true": "- The suite passes: `make test`"}
+    got = read(repo, fill(repo, new(repo), **body))
+    assert (got["checks"], got["from_plan"]) == (["make test", "true"], [])
+    assert got["contract"] == [{"claim": "The suite passes: `make test`", "evidence": "make test"}]
+
+
+def test_a_changed_first_line_does_not_change_what_was_asked(repo):
+    full_package(repo)
+    plan = new(repo, "correction", "T1")
+    write(os.path.join(repo, plan["path"]), plan["text"].replace("# T2: correction of T1", "# Make a work"))
+    assert read(repo, "T2") == {"id": "T2", "replaces": "T1", "from_plan": [], "told": []}
+
+
+def test_design_notes_reach_the_package_as_they_were_written(repo):
+    notes = "Order:\n\n1. pay\n   - then write it down\n2. send\n\n| a | b |"
+    plan = new(repo)
+    fill(repo, plan, **FILLED, Specs="none: x", Design=notes)
+    path = os.path.join(repo, plan["path"])
+    text = plan_file.load(path)
+    write(path, text.replace("## Design\n", "## Design (settled; the worker follows it)\n"))
+    opened(repo, read(repo, "T1"))
+    assert package_file.load(package_file.find(repo, "T1"))["design"] == notes
+
+
+def test_notes_and_a_heading_of_ones_own_are_kept_and_never_refused(repo):
+    plan = new(repo)
+    fill(repo, plan, **FILLED, Specs="none: x", Notes="- shown by whom?\n\nroute: high")
+    path = os.path.join(repo, plan["path"])
+    write(path, plan_file.load(path) + "\n## Order of work\n\nfirst a, then b\n")
+    got = opened(repo, read(repo, "T1"))
+    assert any("## Order of work" in note for note in got["notes"])
+    pkg = package_file.load(package_file.find(repo, "T1"))
+    assert pkg["notes"] == "- shown by whom?\n\nroute: high\n\n### Order of work\n\nfirst a, then b"
+    assert (got["route"], "plan" in pkg) == ("low-risk", False)
+
+
+def test_a_plan_without_a_design_heading_is_fine(repo):
+    plan = new(repo)
+    fill(repo, plan, **FILLED, Specs="none: x")
+    path = os.path.join(repo, plan["path"])
+    write(path, plan_file.load(path).replace("## Design\n", ""))
+    assert "design" not in read(repo, "T1")
 
 
 def test_a_bug_fix_and_a_wrapped_claim(repo):
@@ -163,13 +261,14 @@ def test_a_refactor_has_its_own_heading(repo):
     assert read(repo, "T1")["refactor"] == {"metric": "lines", "measure": "echo 3", "golden": ["echo x", "echo y"]}
 
 
-def full_package(repo):
+def full_package(repo, **more):
     request = {
         "objective": "do: the 'thing'\nin two lines", "risk_answers": {q.name: {"answer": "no"} for q in risk_answers.QUESTIONS}
         | {name: {"answer": "yes", "quote": "add a"} for name in risk_answers.SIMPLE},
         "owned_paths": ["src/a.py"], "checks": ["test -d ."], "specs_none": "none", "protected_paths": ["src/b.py"],
         "contract": [{"claim": "a works", "evidence": "make test"}, {"claim": "b too", "evidence": "x", "regression_test": "exit 1"}],
         "refactor": {"metric": "lines", "measure": "echo 3", "golden": ["echo x"]},
+        **more,
     }
     opened(repo, request)
     return package_file.load(package_file.find(repo, "T1"))
@@ -179,13 +278,25 @@ def test_a_correction_shows_the_old_plan_and_passes_on_only_what_changed(repo):
     old = full_package(repo)
     plan = new(repo, "correction", "T1")
     assert "- C2: b too" in plan["text"]
-    assert read(repo, "T2") == {"id": "T2", "replaces": "T1", "from_plan": []}
+    assert read(repo, "T2") == {"id": "T2", "replaces": "T1", "from_plan": [], "told": []}
     fill(repo, plan, Files="- src/a.py\n- src/c.py")
     got = opened(repo, read(repo, "T2"))
     assert (got["replaces"], got["changed"]) == ("T1", ["owned_paths"])
     pkg = package_file.load(package_file.find(repo, "T2"))
     same = ("objective", "contract", "checks", "protected_paths", "refactor", "specs_none", "risk")
     assert [pkg[k] for k in same] == [old[k] for k in same]
+
+
+def test_a_correction_shows_the_old_design_and_can_drop_it(repo):
+    old = full_package(repo, design="one\n\ntwo")
+    plan = new(repo, "correction", "T1")
+    assert "one\n\ntwo" in plan["text"] and old["design"] == "one\n\ntwo"
+    assert "design" not in read(repo, "T2")
+    fill(repo, plan, Design="one")
+    assert read(repo, "T2")["design"] == "one"
+    fill(repo, plan, Design="")
+    opened(repo, read(repo, "T2"))
+    assert "design" not in package_file.load(package_file.find(repo, "T2"))
 
 
 @pytest.mark.parametrize("kind, replaces", [("correction", None), ("correction", "T9"), ("task", "T1"), ("fix", None)])

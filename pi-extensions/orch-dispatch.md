@@ -450,21 +450,24 @@ leaving labelled human layout panes untouched:
 
 It takes the next free `T<n>`, writes `.planning/ledger/<id>.plan.md` and returns its text. The Orchestrator fills it in
 with its edit or write tool; the guard allows that until the package is open. Then `bm_next` reads it. A plan with a gap,
-a missing heading or a line it cannot read is refused with all its problems at once, and the same text is not tried
-again (`<id>.plan-refused.json`). A refusal the repository caused, such as a base on no branch, may be tried again.
+a missing heading or a line it cannot read is refused with all its problems at once and what the guide says about those
+sections, and the same text is not tried again (`<id>.plan-refused.json`). The guide,
+`.planning/orch/skills/deliver-task/templates/plan-guide.md`, is where the notes in the form come from too.
+What can only mean one thing is not refused: words after a quote, `high` for `high-risk`, a check without its dash,
+a changed first line (`<id>.plan-type.json` keeps what was asked). A heading of the writer's own becomes a note. A refusal the repository caused, such as a base on no branch, may be tried again.
 `<id>.package.yaml` is the fixed copy the work starts from. `bm open` takes the same judgments as JSON.
 
 | Who | Fields |
 | --- | --- |
 | The plan gives | `objective`, `risk_answers`, `owned_paths`, `contract` (`claim`, `evidence`, `regression_test` for a bug fix), `specs` or `specs_none` |
-| when needed | `checks` (beyond the repository's own), `refactor`, `tests_may_change`, `protected_paths`, `route`, `plan`, `skills` |
+| when needed | `checks` (beyond the repository's own), `refactor`, `tests_may_change`, `protected_paths`, `route`, `design`, `notes`, `skills` |
 | Code fills in | `risk` (from the answers), `specs_none` where the repository has no specs, claim ids, `base` (the branch checked out in the main tree), `branch` (`pkg/<id>`), `report`, `checks` (the `commands` of `checks.yaml` that concern `owned_paths`, before those the Orchestrator adds; when neither names any, those of the package merged last), and the `READY` ledger section with route, commit and time |
 
 **The risk** comes from yes/no questions (`risk_answers.py`). The repository's own are the `questions` in `checks.yaml`, each with
 the risk a yes gives; a file without `questions` gets the four shipped ones (`clock`, `same_moment`, `cannot_undo`, `access`).
 The highest yes counts. Without one the risk is low when `exact_result` and `one_place` are both a yes, and medium otherwise.
 A yes needs a quote from the task, which appears beside the route in the answer, the ledger and the briefs. For the two
-simple questions the quote has to be in the human's messages or a cited spec, else nothing is opened. A missing answer is
+simple questions the quote has to be in the human's messages or a cited spec, else the answer counts as a no in a plan, and the result says so; `bm open` refuses it. A missing answer is
 refused with the full question. When `owned_paths` can reach a path that `checks.yaml`
 marks with `use: touches` and `then: raise ...`, the package starts on that route. `route` asks for a stricter one; a
 correction keeps at least the risk of the package it replaces.

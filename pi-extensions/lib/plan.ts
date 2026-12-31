@@ -16,6 +16,7 @@ import { openWork } from "./package-commands.ts";
 import type { Hands, HelperResult } from "./package-commands.ts";
 
 const SUFFIX = ".plan.md";
+const GUIDE = ".planning/orch/skills/deliver-task/templates/plan-guide.md";
 const ledger = (cwd: string) => join(cwd, ".planning", "ledger");
 const planPath = (cwd: string, id: string) => join(ledger(cwd), `${id}${SUFFIX}`);
 /** The last refusal, and a hash of the text it was about. */
@@ -24,13 +25,19 @@ const refusalPath = (cwd: string, id: string) => join(ledger(cwd), `${id}.plan-r
 /** There is a plan for `id` and no package was opened from it yet. */
 export const planWaits = (cwd: string, id: string) => existsSync(planPath(cwd, id)) && !existsSync(join(ledger(cwd), `${id}.package.yaml`));
 
-function answerOf({ code, stdout, stderr }: HelperResult): any {
+function answerOf<T>({ code, stdout, stderr }: HelperResult): T {
   if (code !== 0) throw new Error((stderr || stdout).trim().replace(/^plan_file: /gm, ""));
   return JSON.parse(stdout);
 }
 
 export async function startPlan(request: { type: string; replaces?: string }, { helper }: Hands): Promise<{ id: string; path: string; text: string }> {
   return answerOf(await helper("plan_file.py", [JSON.stringify(request)], undefined, ["new"]));
+}
+
+/** What the guide says about these sections. The form's own notes are gone once the file was written again. */
+async function explained(headings: string[], { helper }: Hands): Promise<string> {
+  const { stdout } = await helper("plan_file.py", headings, undefined, ["explain"]);
+  return stdout.trim();
 }
 
 /** Open the package its plan describes. Returns what to tell the Orchestrator about it. */
@@ -43,7 +50,7 @@ export async function openFromPlan(cwd: string, id: string, words: string[], han
   if (before?.seen === seen) {
     throw new Error(`${path} is the same as when it was refused, so calling again changes nothing. Edit the file first, or tell the human what you cannot answer. It was refused because ${before.said}`);
   }
-  const request = answerOf(await hands.helper("plan_file.py", [id], undefined, ["read"]));
+  const request = answerOf<Record<string, unknown>>(await hands.helper("plan_file.py", [id], undefined, ["read"]));
   try {
     const opened = await openWork(cwd, words, request, hands);
     rmSync(refusalPath(cwd, id), { force: true });
@@ -51,7 +58,9 @@ export async function openFromPlan(cwd: string, id: string, words: string[], han
   } catch (error) {
     if (!(error instanceof PlanRefused)) throw error;
     writeFileSync(refusalPath(cwd, id), `${JSON.stringify({ seen, said: error.message })}\n`, "utf8");
-    throw new Error(`${error.message}\nCorrect all of this in ${path}, then call bm_next for ${id} again.`);
+    const headings = [...new Set([...error.message.matchAll(/## (.+?)(?=[:`]| is empty)/g)].map((found) => found[1]))];
+    const guide = headings.length ? `\n\nHow to write what was refused:\n\n${await explained(headings, hands)}\n\nThe whole page, with a filled plan: ${GUIDE}` : "";
+    throw new Error(`${error.message}${guide}\n\nCorrect all of this in ${path}, then call bm_next for ${id} again.`);
   }
 }
 

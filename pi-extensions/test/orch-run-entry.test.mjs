@@ -455,13 +455,23 @@ test("a refused plan names everything at once, and is not tried again until it c
   const run = () => tool.execute("id", { id, self: true }, ...ctx);
   fillPlan(path, { ...ADD_B, Goal: "...", Files: "src/c.py and its test" });
   await assert.rejects(run(), (error) => {
-    for (const words of [/## Goal is empty/, /src\/c\.py and its test/, /the quote for exact_result is not in the human's messages/, new RegExp(`call bm_next for ${id} again`)]) assert.match(error.message, words);
+    for (const words of [/## Goal is empty/, /src\/c\.py and its test/, /How to write what was refused:[^]*## Files\nEvery file or folder/, /plan-guide\.md/, new RegExp(`call bm_next for ${id} again`)]) assert.match(error.message, words);
     return true;
   });
   await assert.rejects(run(), /the same as when it was refused[^]*## Goal is empty/);
   assert.equal(existsSync(join(repo, ".planning", "ledger", `${id}.package.yaml`)), false);
   fillPlan(path, { ...ADD_B, Goal: "add c", Files: "- src/c.py", "Risk answers": ADD_B["Risk answers"].replaceAll("add b", "add c") });
   assert.equal((await run()).details.outcome, "own_work");
+});
+
+test("a quote nobody finds counts as no instead of closing the door", async (t) => {
+  if (missing) return t.skip(`UNVERIFIED: ${missing}`);
+  const ctx = [undefined, undefined, { cwd: repo, sessionManager: typed("add b") }];
+  const { id, path } = (await openTool.execute("id", { type: "task" }, ...ctx)).details;
+  fillPlan(path, { ...ADD_B, "Risk answers": ADD_B["Risk answers"].replace('exact_result: yes "add b"', 'exact_result: yes "a rule from the code"') });
+  const got = await tool.execute("id", { id }, ...ctx);
+  assert.match(got.content[0].text, new RegExp(`${id} is open: .*medium-risk`));
+  assert.match(got.content[0].text, /note: exact_result counts as no: its quote is not in the human's messages/);
 });
 
 test("a refusal that the repository caused is tried again with the same plan", async (t) => {

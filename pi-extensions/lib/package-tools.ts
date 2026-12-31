@@ -69,7 +69,7 @@ export function registerPackageTools(pi: ExtensionAPI) {
     label: "Open plan",
     description:
       "Start a piece of work: writes its plan, .planning/ledger/<id>.plan.md, as a form with a heading for everything that needs your judgment, and returns it. " +
-      "Fill in the file with your edit or write tool, then call bm_next with the id: it checks the plan, names everything that is missing, " +
+      "Fill in the file with your edit or write tool; .planning/orch/skills/deliver-task/templates/plan-guide.md says how to write each section and shows a filled plan. Then call bm_next with the id: it checks the plan, names everything that is missing, " +
       "fills in the facts code can know, and starts the work. To correct an open package, use type correction: the form holds its plan already, " +
       "so change only what was wrong; the work done so far goes along and the old package is closed.",
     promptSnippet: "Start a piece of work: writes its plan as a form for you to fill in",

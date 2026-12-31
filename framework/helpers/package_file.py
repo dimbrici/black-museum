@@ -14,7 +14,8 @@ specs: non-empty list of "<path>.md" or "<path>.md#<heading>" (repo-relative).
 specs_none: a reason string, when the package implements no spec section.
 Optional: risk_answers (what set the risk, see risk_answers.py),
 route (low-risk|medium-risk|high-risk, ROUTES lowest first; choose_route
-may only be raised by it), plan (path of the Planner's plan report, when the package
+may only be raised by it), design (text for the worker: what was decided about how to build
+it), notes (more text for the worker and the reviewer), plan (path of the Planner's plan report, when the package
 is one of several from that plan), replaces (id of the package this one corrects, which is then
 closed), worktree, protected_paths, executor, skills (narrows the executor
 card's skill list; build_brief refuses others), tests_may_change
@@ -57,7 +58,7 @@ CONTRACT_ID_RE = re.compile(r"^[A-Z]+[0-9]+$")
 ROUTES = ("low-risk", "medium-risk", "high-risk")
 REQUIRED = ("id", "objective", "risk", "base", "branch", "owned_paths", "contract", "checks", "report")
 SPEC_KEYS = ("specs", "specs_none")
-OPTIONAL = ("risk_answers", "route", "plan", "replaces", "worktree", "protected_paths", "executor", "skills", "tests_may_change", "refactor")
+OPTIONAL = ("risk_answers", "route", "plan", "replaces", "worktree", "protected_paths", "executor", "skills", "tests_may_change", "refactor", "design", "notes")
 REFACTOR_KEYS = ("metric", "measure", "direction", "golden")
 DIRECTIONS = ("lower", "higher")
 SUFFIX = ".package.yaml"
@@ -179,7 +180,7 @@ def _text_problems(data):
         probs.append("branch must differ from base")
     probs += [
         f"{key} must be a non-empty string"
-        for key in ("plan", "replaces", "worktree", "executor")
+        for key in ("plan", "replaces", "worktree", "executor", "design", "notes")
         if key in data and not _str(data[key])
     ]
     if "route" in data and data["route"] not in ROUTES:

@@ -65,9 +65,10 @@ export class PlanRefused extends Error {}
 export async function openPackage({ cwd, reportDir, words, ...judgments }: OpenRequest, deps: OpenDeps): Promise<{ id: string; route: Route; text: string }> {
   const { replaces } = judgments;
   if (replaces) await refuseLiveWorkers(cwd, replaces, deps);
-  const invented = inventedQuotes(cwd, [...words, ...((replaces && readRequest(cwd, replaces)) || [])], judgments);
-  if (judgments.from_plan) judgments.from_plan = [...judgments.from_plan, ...invented];
-  else if (invented.length > 0) throw refused(invented);
+  const unproven = unprovenAnswers(cwd, [...words, ...((replaces && readRequest(cwd, replaces)) || [])], judgments);
+  // In a plan the quote is typed by hand. A "no" is the safe reading, since it can only raise the risk.
+  if (judgments.from_plan) for (const name of unproven) judgments.risk_answers = { ...judgments.risk_answers, [name]: { answer: "no" } };
+  else if (unproven.length > 0) throw refused(unproven.map((name) => `risk_answers: the quote for ${name} ${NOT_THERE}. Copy one short piece word for word, or answer no`));
   const res = await deps.run(JSON.stringify({ ...judgments, report_dir: reportDir }));
   if (res.code !== 0) {
     const problems = (res.stderr || res.stdout).trim().split("\n").map((l) => l.replace(/^open_package: /, ""));
@@ -79,6 +80,7 @@ export async function openPackage({ cwd, reportDir, words, ...judgments }: OpenR
   if (pkg.replaces) facts.push(`replaces: ${pkg.replaces}`, `changed: ${pkg.changed.join(", ") || "nothing"}`);
   packageLedger(cwd, pkg.id).append("READY", facts.join("\n"));
   saveRequest(cwd, pkg.id, words, replaces);
+  if (judgments.from_plan) pkg.notes.push(...unproven.map((name) => `${name} counts as no: its quote ${NOT_THERE}`));
   return { id: pkg.id, route: pkg.route, text: describe(pkg) };
 }
 
@@ -88,18 +90,21 @@ function refused(problems: string[], Kind: typeof Error = Error): Error {
 
 /** The answers that together give low risk, so nobody else looks at the work (SIMPLE in risk_answers.py). */
 const SIMPLE = ["exact_result", "one_place"];
+const NOT_THERE = "is not in the human's messages or a cited spec";
 
 const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** A task counts as simple only on words that are really there: in a message of the human or in a cited spec. */
-function inventedQuotes(cwd: string, words: string[], { risk_answers = {}, specs = [] }: Pick<OpenRequest, "risk_answers" | "specs">): string[] {
+function unprovenAnswers(cwd: string, words: string[], { risk_answers = {}, specs = [], from_plan }: Pick<OpenRequest, "risk_answers" | "specs" | "from_plan">): string[] {
   const files = specs.map((ref) => join(cwd, ref.split("#")[0])).filter((path) => existsSync(path));
   const sources = [...words, ...files.map((path) => readFileSync(path, "utf8"))].map((text) => ` ${plain(text)} `);
-  const invented = SIMPLE.filter((name) => {
+  return SIMPLE.filter((name) => {
     const { answer, quote = "" } = risk_answers[name] ?? { answer: "no" };
-    return answer === "yes" && quote.trim() && !sources.some((text) => text.includes(` ${plain(quote)} `));
+    if (answer !== "yes") return false;
+    // Outside a plan, open_package.py refuses a yes without a quote.
+    if (!quote.trim()) return Boolean(from_plan);
+    return !sources.some((text) => text.includes(` ${plain(quote)} `));
   });
-  return invented.map((name) => `risk_answers: the quote for ${name} is not in the human's messages or a cited spec. Copy one short piece word for word, or answer no`);
 }
 
 /** Two packages must not write the same work. */

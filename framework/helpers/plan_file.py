@@ -3,12 +3,22 @@
 
     plan_file.py new  <repo> '{"type": "task"|"refactor"|"correction", "replaces": <ID>|null}'
     plan_file.py read <repo> <ID>
+    plan_file.py explain <repo> <heading>...
 
 `new` takes the next free id and writes the form, with a heading for everything only a mind can
 decide. A correction is filled in from the package it replaces. Prints {"id", "path", "text"}.
 `read` prints the request that open_package.py takes. What it cannot read goes along as
 `from_plan`, so that one refusal names those lines beside everything that is missing. Of a
 correction it passes on only what was changed.
+
+`explain` prints how to write those sections, for a plan that was refused.
+
+What each section wants is said once, in skills/deliver-task/templates/plan-guide.md: the form, a
+refusal and a model that lost the form's notes all take it from there.
+
+The text is read by what it can only mean: words after a quote, `high` for high-risk, a check
+without its dash and a changed first line are no reason to refuse. A line that could be lost is.
+What was asked of `new` is kept beside the form (<ID>.plan-type.json), so the title says nothing.
 
 Text in <!-- --> explains and is not read. "..." is a gap that nobody filled.
 Any problem: "plan_file: <problem>" on stderr, exit 2, and nothing is written.
@@ -27,14 +37,20 @@ import package_file
 import risk_answers
 from open_package import Refuse
 
-USAGE = "usage: plan_file.py new <repo> <request json> | plan_file.py read <repo> <id>"
+USAGE = "usage: plan_file.py new <repo> <request json> | plan_file.py read <repo> <id> | plan_file.py explain <repo> <heading>..."
 SUFFIX = ".plan.md"
+STARTED = ".plan-type.json"
+GUIDE = os.path.join("skills", "deliver-task", "templates", "plan-guide.md")
+EXAMPLE = "\n# A filled plan\n"
 TYPES = ("task", "refactor", "correction")
 GAP = "..."
 NO_SPECS = "the repository has no specs"
-TITLE = re.compile(r"# (\S+): (task|refactor|correction of (\S+))")
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 ANSWER = re.compile(r"([^:]+):\s*(yes|no)\b[\s,:;.–—-]*(.*)", re.DOTALL)
+QUOTED = re.compile(r'["“](.+)["”]', re.DOTALL)
+# `The tests pass: `make test``: the claim names the command that shows it.
+SHOWS_ITSELF = re.compile(r".+:\s*`([^`]+\s[^`]+)`\.?")
+ROUTE = re.compile(r"(low|medium|high)(?:[ -]risk)?\.?", re.IGNORECASE)
 ROW_ID = re.compile(r"([A-Z]+[0-9]+):\s+(.*)", re.DOTALL)
 KEYED = re.compile(r"([a-z][a-z ]*):\s*(.*)")
 ROW_KEYS = {"shown by": "evidence", "fails today": "regression_test"}
@@ -45,20 +61,41 @@ HEADINGS = {
     "Risk answers": "risk_answers",
     "Files": "owned_paths",
     "What must be true": "contract",
+    "Design": "design",
     "Specs": "specs",
     "Checks": "checks",
     "Refactor": "refactor",
     "Must not change": "protected_paths",
     "Tests that may change": "tests_may_change",
     "Route": "route",
-    "Plan report": "plan",
     "Skills": "skills",
+    "Notes": "notes",
 }
-OPTIONAL = ("Must not change", "Tests that may change", "Route", "Plan report", "Skills")
+OPTIONAL = ("Must not change", "Tests that may change", "Route", "Skills")
+FREE_TEXT = ("Design", "Notes")
 
 
 def path_of(repo, pkg_id):
     return os.path.join(open_package.ledger_dir(repo), pkg_id + SUFFIX)
+
+
+def started_path(repo, pkg_id):
+    return os.path.join(open_package.ledger_dir(repo), pkg_id + STARTED)
+
+
+# --- the guide ----------------------------------------------------------------------------------
+
+
+def guide():
+    """{heading: what the guide says about it}."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", GUIDE)
+    parts = load(path).split(EXAMPLE)[0].split("\n## ")[1:]
+    return {heading: body.strip() for heading, _, body in (part.partition("\n") for part in parts)}
+
+
+def explain(headings):
+    told = guide()
+    return "\n\n".join(f"## {heading}\n{told[heading]}" for heading in headings if heading in told)
 
 
 # --- writing the form ---------------------------------------------------------------------------
@@ -77,8 +114,7 @@ def bullets(values):
 
 
 def answers_body(answers, questions):
-    lines = [note("After each name: yes or no. Answer about the work this task describes. After a yes, copy one short",
-                  'piece of the task that makes it one, word for word: yes "the words"')]
+    lines = []
     for name, ask in ({q.name: q.ask for q in questions} | risk_answers.SIMPLE).items():
         given = answers.get(name) or {}
         quote = f' "{one_line(given["quote"])}"' if given.get("quote") else ""
@@ -116,48 +152,44 @@ def has_specs(repo):
 def checks_note(repo, commands):
     if commands:
         return note("These commands of the repository run anyway, when they concern the files: " + "; ".join(commands),
-                    "Add others that must pass, one per line, or leave this empty.")
+                    "Add others that must pass, or leave this empty.")
     if open_package.last_merged(repo):
-        return note("Leave this empty to run the commands of the package merged last. Else one command per line.")
-    return note("The commands that must pass on the result, such as the test command, one per line.")
+        return note("Leave this empty to run the commands of the package merged last.")
+    return note("The repository names no commands of its own, so give at least one, such as the test command.")
 
 
 def sections(repo, kind, fields):
-    """[(heading, text)] of the form. `fields` are those of the package a correction starts from."""
+    """[(heading, text)] of the form, without the guide's words. `fields` are those of the package a correction starts from."""
     questions = open_package.from_list(change_checks.load_questions, repo)
     commands = [c.run for c in open_package.from_list(change_checks.load_commands, repo)]
     extra = [c for c in fields.get("checks") or [] if c not in commands]
     found = [
-        ("Goal", f"{note('What the work is for, in one sentence.')}\n{one_line(fields.get('objective') or GAP)}"),
+        ("Goal", one_line(fields.get("objective") or GAP)),
         ("Risk answers", answers_body(fields.get("risk_answers") or {}, questions)),
-        ("Files", f"{note('Every file or folder this work may change, tests included: one path per line, nothing else.')}\n"
-                  + bullets(fields.get("owned_paths") or [GAP])),
-        ("What must be true", note("One entry for each thing that will be true when the work is done, and what will show it: a test, a command",
-                                   "or an output. For a bug fix add a line `  fails today: <command>` that fails now and passes once it is fixed.")
-         + "\n" + rows_body(fields.get("contract"))),
+        ("Files", bullets(fields.get("owned_paths") or [GAP])),
+        ("What must be true", rows_body(fields.get("contract"))),
+        ("Design", fields.get("design") or ""),
     ]
     if has_specs(repo) or "specs" in fields:
-        found.append(("Specs", f"{note('The sections this work implements, one <file>#<heading> per line, or `none: <why no section covers it>`.')}\n"
-                               + specs_body(fields)))
+        found.append(("Specs", specs_body(fields)))
     found.append(("Checks", f"{checks_note(repo, commands)}\n{bullets(extra)}".rstrip()))
     if kind == "refactor" or fields.get("refactor"):
-        found.append(("Refactor", note("What gets better, and the command that prints that number. When a higher number is better, add `better is: higher`.",
-                                       "For each command whose output must stay the same, add `same output: <command>`. Tests go under Checks.")
-                      + "\n" + refactor_body(fields.get("refactor"))))
+        found.append(("Refactor", refactor_body(fields.get("refactor"))))
     for heading in OPTIONAL:
         value = fields.get(HEADINGS[heading])
         if value:
             found.append((heading, bullets(value) if isinstance(value, list) else one_line(value)))
+    found.append(("Notes", fields.get("notes") or ""))
     return found
 
 
 def form(repo, pkg_id, kind, old=None):
     title = f"correction of {old['id']}" if old else kind
+    told = guide()
     intro = note(f"Fill in every {GAP} and keep the headings. Then call bm_next with id {pkg_id}.",
-                 "Only when needed, add one of these headings.",
-                 ", ".join(f"`## {h}`" for h in OPTIONAL[:2]) + ": one path per line, nothing else, and no reason after it.",
-                 ", ".join(f"`## {h}`" for h in OPTIONAL[2:]) + ".")
-    body = "\n\n".join(f"## {heading}\n\n{text}" for heading, text in sections(repo, kind, old or {}))
+                 f"How to write each section, and a whole filled plan: .planning/orch/{GUIDE}",
+                 "Only when needed, add one of these headings; that page says how: " + ", ".join(f"`## {h}`" for h in OPTIONAL) + ".")
+    body = "\n\n".join(f"## {heading}\n\n{note(*told[heading].splitlines())}\n{text}".rstrip() for heading, text in sections(repo, kind, old or {}))
     return f"# {pkg_id}: {title}\n\n{intro}\n\n{body}\n"
 
 
@@ -176,6 +208,8 @@ def new(repo, request):
             open_package.write_new(path_of(repo, pkg_id), text)
         except FileExistsError:
             continue  # another session took the number meanwhile
+        with open(started_path(repo, pkg_id), "w", encoding="utf-8") as fh:
+            json.dump({"type": kind, "replaces": replaces}, fh)
         return {"id": pkg_id, "path": os.path.relpath(path_of(repo, pkg_id), repo), "text": text}
 
 
@@ -201,6 +235,19 @@ class Reader:
 
     def wrong(self, line, wanted):
         self.problems.append(f"## {self.heading}: cannot read `{line.strip()}`; {wanted}")
+
+    def commands(self, lines):
+        """Every line is one, so a lost dash is no reason to refuse it."""
+        return self.items([line if bullet(line) else f"- {line.strip()}" for line in lines])
+
+    def route(self, lines):
+        said = self.text(lines)
+        known = ROUTE.fullmatch(said.strip("`*") if said else "")
+        return f"{known.group(1).lower()}-risk" if known else said
+
+    def free_text(self, lines):
+        said = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+        return "" if said == GAP else said
 
     def text(self, lines):
         said = " ".join(line.strip() for line in lines)
@@ -231,7 +278,8 @@ class Reader:
             said = ANSWER.fullmatch(item)
             if said:
                 name, answer, quote = said.groups()
-                quote = quote.strip().strip("\"'“”`").strip()
+                marked = QUOTED.search(quote)
+                quote = (marked.group(1) if marked else quote).strip().strip("\"'“”`").strip()
                 found[name.strip(" `*")] = {"answer": answer, **({"quote": quote} if answer == "yes" and quote else {})}
             elif not item.endswith(f": {GAP}"):
                 self.wrong(item, 'write `<name>: no` or `<name>: yes "the words"`')
@@ -254,6 +302,9 @@ class Reader:
                 self.wrong(line, "write `- <what will be true>`, and below it `  shown by: <what shows it>`")
         rows = [row for row in found if row["claim"] != GAP]
         for row in rows:
+            shown = SHOWS_ITSELF.fullmatch(row["claim"])
+            if shown and "evidence" not in row:
+                row["evidence"] = shown.group(1)
             if row.get("evidence") in (None, "", GAP):
                 self.problems.append(f"## {self.heading}: `{row['claim']}` has no line `  shown by: <a test, a command or an output>`")
                 row["evidence"] = GAP
@@ -280,65 +331,79 @@ class Reader:
     def field(self, lines):
         """{field: value} for this heading."""
         field = HEADINGS[self.heading]
+        if self.heading in FREE_TEXT:
+            return {field: self.free_text(lines)}
+        lines = [line for line in lines if line.strip()]
         if field == "specs":
             return self.specs(lines)
         read = {"risk_answers": self.answers, "contract": self.rows, "refactor": self.refactor, "owned_paths": self.paths,
-                "protected_paths": self.paths, "tests_may_change": self.paths, "checks": self.items, "skills": self.items}
+                "protected_paths": self.paths, "tests_may_change": self.paths, "checks": self.commands, "skills": self.commands,
+                "route": self.route}
         return {field: read.get(field, self.text)(lines)}
 
 
+def heading_of(line):
+    """The heading as the form writes it, whatever its case and whatever was added in brackets."""
+    said = line[3:].strip()
+    plain = re.sub(r"\s*\(.*\)$", "", said).rstrip(":").lower()
+    return next((heading for heading in HEADINGS if heading.lower() == plain), said)
+
+
 def split(text):
-    """(title line, {heading: lines that say something}). Text above the first heading is under None."""
-    title, found, heading = "", {None: []}, None
+    """{heading: its lines}. A heading of the writer's own goes with its text to the notes, which are
+    free, so nothing that was thought of gets lost or refused. Text above the first heading is under None, without the title."""
+    found, heading, own = {None: []}, None, []
     for line in COMMENT.sub("", text).splitlines():
         if line.startswith("## "):
-            heading = line[3:].strip()
+            heading = heading_of(line)
+            if heading not in HEADINGS:
+                own.append(heading)
+                heading = "Notes"
+                found.setdefault(heading, []).extend(["", f"### {own[-1]}"])
             found.setdefault(heading, [])
-        elif line.startswith("# ") and not title and heading is None:
-            title = line.strip()
-        elif line.strip():
+        elif heading is not None:
             found[heading].append(line.rstrip())
-    return title, found
+        elif line.strip() and not line.startswith("# "):
+            found[None].append(line.rstrip())
+    return found, own
 
 
 def fields_of(repo, text, expected):
-    """(fields, problems) of a form that should have the `expected` headings."""
-    _, found = split(text)
+    """(fields, problems, own headings) of a form that should have the `expected` headings."""
+    found, own = split(text)
     problems = [f"`{line.strip()}` stands under no heading" for line in found.pop(None)]
     problems += [f"the heading `## {heading}` is missing; put it back" for heading in expected if heading not in found]
     fields = {}
     for heading, lines in found.items():
-        if heading in HEADINGS:
-            fields.update(Reader(repo, heading, problems).field(lines))
-        else:
-            problems.append(f"unknown heading `## {heading}`; the plan has these: {', '.join(HEADINGS)}")
-    return fields, problems
+        fields.update(Reader(repo, heading, problems).field(lines))
+    return fields, problems, own
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except OSError as exc:
+        raise Refuse(f"cannot read {path}: {exc.strerror}") from exc
 
 
 def read(repo, pkg_id):
-    path = path_of(repo, pkg_id)
-    try:
-        with open(path, encoding="utf-8") as fh:
-            text = fh.read()
-    except OSError as exc:
-        raise Refuse(f"cannot read {path}: {exc.strerror}") from exc
-    title = TITLE.fullmatch(split(text)[0])
-    if not title or title.group(1) != pkg_id:
-        raise Refuse(f"the first line of {os.path.relpath(path, repo)} must stay as bm wrote it: `# {pkg_id}: task`, "
-                     f"`# {pkg_id}: refactor` or `# {pkg_id}: correction of <id>`")
-    replaces = title.group(3)
+    text = load(path_of(repo, pkg_id))
+    started = json.loads(load(started_path(repo, pkg_id)))
+    replaces = started["replaces"]
     old = open_package.replaced_package(repo, replaces) if replaces else None
-    before = sections(repo, title.group(2), old or {})
-    fields, problems = fields_of(repo, text, [heading for heading, _ in before])
+    before = sections(repo, started["type"], old or {})
+    fields, problems, own = fields_of(repo, text, [heading for heading, _ in before if heading not in FREE_TEXT])
+    said = {"from_plan": problems, "told": [f"bm does not act on `## {heading}`; it went to the notes, which the worker and the reviewer read" for heading in own]}
     if not old:
         # A gap stays out, so that opening names it. An empty list of checks is an answer.
         fields = {k: v for k, v in fields.items() if v or k == "checks"}
         if not has_specs(repo) and "specs" not in fields:
             fields.setdefault("specs_none", NO_SPECS)
-        return {"id": pkg_id, **fields, "from_plan": problems}
-    unchanged, _ = fields_of(repo, form(repo, pkg_id, "correction", old), [])
+        return {"id": pkg_id, **fields, **said}
+    unchanged, *_ = fields_of(repo, form(repo, pkg_id, "correction", old), [])
     changed = {k: [] if v is None else v for k, v in fields.items() if v != unchanged.get(k)}
-    return {"id": pkg_id, "replaces": replaces, **changed, "from_plan": problems}
+    return {"id": pkg_id, "replaces": replaces, **changed, **said}
 
 
 def main(argv):
@@ -347,6 +412,8 @@ def main(argv):
             print(json.dumps(new(os.path.abspath(argv[1]), json.loads(argv[2]))))
         elif len(argv) == 3 and argv[0] == "read":
             print(json.dumps(read(os.path.abspath(argv[1]), argv[2])))
+        elif len(argv) > 2 and argv[0] == "explain":
+            print(explain(argv[2:]))
         else:
             sys.stderr.write(USAGE + "\n")
             return 2

@@ -230,6 +230,14 @@ def test_optional_header_parts(env):
     assert "## Tests that may change\n- t/**" in text
 
 
+@pytest.mark.parametrize("role, risk, flags", [("implementation", "MEDIUM", []), ("reviewer", "MEDIUM", []), ("reviewer", "HIGH", ["--readback"])])
+def test_design_and_notes_are_in_every_brief(real, role, risk, flags):
+    more = 'design: "write it down first\\n\\nthen send"\nnotes: "ask before v2"\n'
+    text = real.brief(role, *flags, risk=risk, refactor=more)
+    assert "## Design\n" in text and "write it down first\n\nthen send" in text
+    assert "## Notes\n" in text and "ask before v2" in text
+
+
 def test_header_is_not_substituted(env):
     env.pkg(env.report, **{"do the thing": "keep {{id}} raw"})
     text, _ = env.ok("implementation")
