@@ -5,6 +5,7 @@
 ## Goal
 
 What the work is for, in one sentence.
+Example: `Make count work on empty files.`
 
 ## Risk answers
 
@@ -14,21 +15,23 @@ Example: `- exact_result: yes "an empty file prints 0"`
 
 ## Files
 
-Every file or folder this work may change, tests included. One path per line after `- `, and no reason after it.
+Every file or folder this work may change, tests included. One path per line after `-`, and no reason after it.
 Example: `- src/count.py`
 
 ## What must be true
 
 One entry for each thing that will be true when the work is done. Below it goes what will show it: a test, a command or an output. Every entry needs that second line. How the code should be built goes under Design.
 Example:
+
 - An empty file prints 0.
   shown by: tests/test_count.py::test_empty
-For a bug fix, add a third line `  fails today: <command>`, with a command that fails now and passes once it is fixed.
+For a bug fix, add a third line `fails today: <command>`, with a command that fails now and passes once it is fixed.
 
 ## Design
 
 What you decided about how to build it, for the worker who writes the code: names, formats, the order of steps, what happens when a step fails. Give the reason for each decision. Free text of any length.
 Fill it in when the change crosses several modules, touches data, security or an outside service, or needs a choice made before the code. Else leave it empty. A design that must outlive this work belongs in `.planning/specs/`, named under Specs.
+Example: `Write the result to a new file and rename it at the end, because a crash halfway must leave the old file whole.`
 
 ## Specs
 
@@ -37,7 +40,7 @@ Example: `- .planning/specs/count.md#Empty files` or `none: only a typo`
 
 ## Checks
 
-The commands that must pass on the result, one per line after `- `. They are tried on the code as it is now, so do not name a test file or folder that this work has yet to create: run the whole suite instead.
+The commands that must pass on the result, one per line after `-`. They are tried on the code as it is now, so do not name a test file or folder that this work has yet to create: run the whole suite instead.
 Example: `- python -m pytest -q`
 
 ## Refactor
@@ -49,23 +52,28 @@ measured by: wc -l < src/count.py
 
 ## Must not change
 
-Files this work must leave alone. One path per line after `- `, and no reason after it.
+Files this work must leave alone. One path per line after `-`, and no reason after it.
+Example: `- src/api.py`
 
 ## Tests that may change
 
-Test files that exist already and may lose or change an assertion. One path per line after `- `, and no reason after it.
+Test files that exist already and may lose or change an assertion. One path per line after `-`, and no reason after it.
+Example: `- tests/test_count.py`
 
 ## Route
 
 Leave this heading out: the risk answers set the route. Add it only to ask for a stricter one. One of `low-risk`, `medium-risk` or `high-risk`, and nothing else.
+Example: `high-risk`
 
 ## Skills
 
-Leave this heading out, unless the worker should get only some of its skills. One name per line after `- `.
+Leave this heading out, unless the worker should get only some of its skills. One name per line after `-`.
+Example: `- code-factory`
 
 ## Notes
 
 Anything the worker or the reviewer should know that fits under no other heading. Free text. They read it, but bm acts on none of it: a file goes under Files, a command under Checks. A heading of your own is fine too, and is read as a note.
+Example: `The human uses this on Windows too, so look at line endings.`
 
 # A filled plan
 

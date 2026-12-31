@@ -147,6 +147,7 @@ def test_the_form_shows_the_guide_and_names_its_page(repo):
     assert ".planning/orch/skills/deliver-task/templates/plan-guide.md" in text.split("\n## Goal\n")[0]
     told = plan_file.guide()
     assert set(told) == set(plan_file.HEADINGS)
+    assert [heading for heading, said in told.items() if "Example:" not in said] == []
     for heading in ("Goal", "Files", "What must be true", "Design", "Checks"):
         assert told[heading].splitlines()[0] in text.split(f"\n## {heading}\n")[1].split("\n## ")[0]
 
