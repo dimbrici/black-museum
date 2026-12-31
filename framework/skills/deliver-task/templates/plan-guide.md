@@ -38,6 +38,15 @@ How to build it, for the worker who writes the code: which functions and modules
 Fill it in when the change crosses several modules, touches data, security or an outside service, or needs a choice made before the code. Else leave it empty. A design that must outlive this work belongs in `.planning/specs/`, named under Specs.
 Example: `Write the result to a new file and rename it at the end, so that a crash halfway leaves the old file whole.`
 
+## Shared parts
+
+Fill this in after the Design. Look for each thing that two parts of your solution both use or change, such as a file, a record, a value or a flag. For each one write what it is, the two parts, and what happens when one of them runs between the steps of the other, or fails there. Say what your design does about it, not only that it can happen. Keep it short, one entry per shared thing. Leave it empty when nothing is shared.
+Example:
+
+- the cache file
+  used by: `count` writes it, `clear` deletes it
+  in between or failing: `clear` runs after `count` has read the cache and before it writes it, so `count` writes to a new file and renames it, and never brings back a half-cleared cache
+
 ## Specs
 
 The spec sections this work implements, one per line, or one line that says why there are none.

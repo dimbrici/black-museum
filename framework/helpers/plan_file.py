@@ -76,6 +76,7 @@ HEADINGS = {
     "Files": "owned_paths",
     "What must be true": "contract",
     "Design": "design",
+    "Shared parts": "shared_parts",
     "Specs": "specs",
     "Checks": "checks",
     "Refactor": "refactor",
@@ -86,7 +87,7 @@ HEADINGS = {
     "Notes": "notes",
 }
 OPTIONAL = ("Must not change", "Tests that may change", "Route", "Skills")
-FREE_TEXT = ("Design", "Notes")
+FREE_TEXT = ("Design", "Shared parts", "Notes")
 
 
 def path_of(repo, pkg_id):
@@ -188,6 +189,7 @@ def sections(repo, kind, fields):
         ("Files", bullets(fields.get("owned_paths") or [GAP])),
         ("What must be true", rows_body(fields.get("contract"))),
         ("Design", under_heading(fields.get("design"))),
+        ("Shared parts", ""),
     ]
     if has_specs(repo) or "specs" in fields:
         found.append(("Specs", specs_body(fields)))
@@ -482,6 +484,14 @@ def protects_nothing(repo, paths):
             for path in paths if not re.search(r"[*?]", path) and not os.path.lexists(os.path.join(repo, path))]
 
 
+def with_shared(fields):
+    """The shared parts are a piece of the design, for whoever reads it."""
+    shared = fields.pop("shared_parts", "")
+    if shared:
+        fields["design"] = "\n\n".join(filter(None, [fields.get("design"), f"### Shared parts\n\n{shared}"]))
+    return fields
+
+
 def read(repo, pkg_id):
     text = load(path_of(repo, pkg_id))
     started = json.loads(load(started_path(repo, pkg_id)))
@@ -499,8 +509,9 @@ def read(repo, pkg_id):
         fields = {k: v for k, v in fields.items() if v or k == "checks"}
         if not has_specs(repo) and "specs" not in fields:
             fields.setdefault("specs_none", NO_SPECS)
-        return {"id": pkg_id, **fields, **said}
+        return {"id": pkg_id, **with_shared(fields), **said}
     unchanged, *_ = fields_of(repo, form(repo, pkg_id, "correction", old), [])
+    fields, unchanged = with_shared(fields), with_shared(unchanged)
     changed = {k: v if v or k == "checks" else "" for k, v in as_before(fields, old).items() if v != as_before(unchanged, old).get(k)}
     return {"id": pkg_id, "replaces": replaces, **changed, **said}
 

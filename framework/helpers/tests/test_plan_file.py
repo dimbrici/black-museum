@@ -228,6 +228,24 @@ def test_design_notes_reach_the_package_as_they_were_written(repo):
     assert package_file.load(package_file.find(repo, "T1"))["design"] == notes
 
 
+def test_the_form_asks_for_shared_parts_right_after_the_design(repo):
+    text = new(repo)["text"]
+    headings = [line for line in text.splitlines() if line.startswith("## ")]
+    assert headings[headings.index("## Design") + 1] == "## Shared parts"
+
+
+def test_shared_parts_reach_the_worker_with_the_design(repo):
+    pkg_id = fill(repo, new(repo), **{**FILLED, "Specs": "none: t", "Design": "Write, then rename.", "Shared parts": "- the file\n  used by: a, b"})
+    request = read(repo, pkg_id)
+    assert request["design"] == "Write, then rename.\n\n### Shared parts\n\n- the file\n  used by: a, b"
+    assert "shared_parts" not in request
+
+
+def test_an_empty_shared_parts_section_adds_nothing(repo):
+    pkg_id = fill(repo, new(repo), **{**FILLED, "Specs": "none: t", "Design": "Write, then rename."})
+    assert read(repo, pkg_id)["design"] == "Write, then rename."
+
+
 def test_notes_and_a_heading_of_ones_own_are_kept_and_never_refused(repo):
     plan = new(repo)
     fill(repo, plan, **FILLED, Specs="none: x", Notes="- shown by whom?\n\nroute: high")
