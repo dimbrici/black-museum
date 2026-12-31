@@ -107,6 +107,8 @@ const MAX_RETURNS = 2;
 /** merge_package.py's exit codes for a branch that has to change: files conflict, or a check fails on both sides together. */
 const MERGE_CONFLICT = 4;
 const MERGE_REGRESSION = 5;
+/** What is left to do on a branch that did not merge. */
+const MERGE_WORK: Extract<Step, { do: "start" }> = { do: "start", work: "implementation" };
 const CLOSED_STATES = ["INTEGRATED", "BLOCKED", "ESCALATED"];
 const ACCEPTED_STATES = ["ACCEPTED", "AWAITING_INTEGRATION"];
 
@@ -198,9 +200,9 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const { status, loop, workers } = world;
     switch (step.do) {
       case "start":
-        if (!caller.writesCode) return mergeLeftOpen(step) ? start({ do: "start", work: "implementation" }, true) : start(step);
-        if (status.route === "high-risk") return { outcome: "blocked", text: `${id} is on the high-risk route (${status.reason}). ${caller.noHighRisk}` };
-        return step.work === "implementation" || step.work === "fix" ? startOwn(step) : start(step);
+        if (caller.writesCode && status.route === "high-risk") return notForClient();
+        if (mergeLeftOpen(step)) return startMerge(caller.writesCode);
+        return caller.writesCode && (step.work === "implementation" || step.work === "fix") ? startOwn(step) : start(step);
       case "wait":
         return waiting(step.work);
       case "answer":
@@ -211,6 +213,9 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       case "decide":
         if (isHalted(world.facts)) return { outcome: "blocked", text: `${id} needs a decision: ${step.why}; ${caller.reopen}.` };
         if (step.work === "implementation" && ownWork(workers)) return workOn(ownWork(workers)!, `${step.why}.`);
+        if (step.work === "implementation" && world.seen.implementation!.agent === "gone") {
+          return { outcome: "blocked", text: `${id} needs a decision: ${step.why}.\n${replaceGone()}` };
+        }
         return { outcome: "blocked", text: `${id} needs a decision: ${step.why}.${step.work ? `\n${howToGoOn(step.work)}` : caller.writesCode ? `\nNEXT: ${caller.giveUp}.` : ""}` };
       case "record_plan_check":
         ledger.append("Plan checked", `result: match\nread-back: ${workers.readback!.report}`);
@@ -235,13 +240,11 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       case "merge": {
         const merged = await deps.run("merge");
         if (merged.code === 0) return integrated(/COMMIT=(\S+)/.exec(merged.stdout)?.[1]);
+        const why = output(merged);
+        if (merged.code !== MERGE_CONFLICT && merged.code !== MERGE_REGRESSION) return mergeFailed(why);
+        if (caller.writesCode && status.route === "high-risk") return notForClient(why);
         const own = ownWork(workers);
-        if (own) return ownMergeFailed(own, merged.code, output(merged));
-        if (merged.code === MERGE_CONFLICT || merged.code === MERGE_REGRESSION) return handBack(output(merged));
-        return {
-          outcome: "merge_failed",
-          text: `${output(merged)}\nNEXT: ${caller.writesCode ? `put that right, then ${caller.goOn(id)} again` : "when the branch has to change, call bm_next with message telling the executor what to do"}.`,
-        };
+        return own ? ownTakesBase(own, why) : handBack(why);
       }
       case "record_merge":
         return integrated(status.merged ?? undefined);
@@ -310,18 +313,18 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       const busy = workers.implementation?.agent;
       throw new Error(`${id} has no work to start${busy ? `: ${busy} has it` : ""}. Call bm_next without self to see what is open.`);
     }
-    return startOwn(step);
+    return mergeLeftOpen(step) ? startMerge(true) : startOwn(step);
   }
 
   /** The caller does the work, in the folder and on the branch a worker would get. */
-  async function startOwn(step: Extract<Step, { do: "start" }>): Promise<RunResult> {
+  async function startOwn(step: Extract<Step, { do: "start" }>, takesBase = false): Promise<RunResult> {
     const { status, loop, workers } = world;
     const cycle = step.work === "fix" ? step.cycle : loop.cycles;
     if (step.work === "fix" && !openCycle(cycle)) return noFindings(cycle);
     const folder: string = JSON.parse(await must("prepareFolder")).worktree;
     const n = (workers.implementation?.n ?? 0) + 1;
     const { agent, task, report } = assign(id, status.report, "implementation", n);
-    const own: Dispatch = { n, agent, task, report, cycle, head: status.head, armedAt: Date.now(), returned: 0, own: folder };
+    const own: Dispatch = { n, agent, task, report, cycle, head: status.head, armedAt: Date.now(), returned: 0, own: folder, ...(takesBase ? { takesBase } : {}) };
     writeDispatch(cwd, id, "implementation", own);
     if (status.state !== "IMPLEMENTING") ledger.append("IMPLEMENTING", `route: ${status.route} (${status.reason})\nworker: ${caller.name} itself\nfolder: ${folder}`);
     return workOn(own);
@@ -329,7 +332,10 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
 
   function workOn(own: Dispatch, problem?: string): RunResult {
     const findings = own.cycle > 0 ? fixLoop(ledger.read()).findings : null;
-    const fix = findings ? ` This is fix cycle ${own.cycle}: fix only the findings in ${findings}, each of which has a failing case, and say in shown under "fixed" what you did about each.` : "";
+    const open = own.head === world.status.head;
+    const merge = ` The other side is merged into your ${open ? "folder and not committed yet, with conflict markers where files clash" : "branch"}. Keep what both sides meant.`;
+    const fixed = findings ? ` The findings in ${findings} were fixed before; say again in shown under "fixed" what was done about each.` : "";
+    const fix = own.takesBase ? merge + fixed : findings ? ` This is fix cycle ${own.cycle}: fix only the findings in ${findings}, each of which has a failing case, and say in shown under "fixed" what you did about each.` : "";
     return {
       outcome: "own_work",
       text: `${problem ? `${problem}\n` : ""}The work is yours, in ${own.own}. Edit and test only there; do not commit.${fix}\nNEXT: ${caller.handIn(id)}. It commits, runs the checks and goes on to the next step.`,
@@ -341,7 +347,9 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     const own = ownWork(world.workers);
     if (!own) throw new Error(`you are not doing ${id} yourself, so there is nothing to hand in. Its worker reports for itself.`);
     const handed = await check("ownWork", [JSON.stringify(shown)]);
-    return handed.code === 0 ? null : workOn(own, output(handed));
+    if (handed.code === 0) return null;
+    world = await look(); // It may have committed before it said no.
+    return workOn(own, output(handed));
   }
 
   /** What was handed in does not count any more; the next hand-in does. */
@@ -349,17 +357,33 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     writeDispatch(cwd, id, "implementation", { ...own, armedAt: Date.now() });
   }
 
-  async function ownMergeFailed(own: Dispatch, code: number, why: string): Promise<RunResult> {
-    if (code !== MERGE_CONFLICT) {
-      return { outcome: "merge_failed", text: `${why}\nNEXT: put that right, then ${caller.goOn(id)} again; after a change in ${own.own}, ${caller.handIn(id)}.` };
-    }
-    reopen(own);
-    return withBase(own, `${why}\nThe other side is now in your folder, with conflict markers. Keep what both sides meant.`);
+  /** The merge failed, and the package's folder holds nothing new to work on. */
+  function mergeFailed(why: string): RunResult {
+    const own = ownWork(world.workers);
+    const change = own
+      ? `after a change in ${own.own}, ${caller.handIn(id)}`
+      : `when the branch has to change, ${!liveExecutor() ? caller.replace(id) : caller.writesCode ? "tell the human" : "call bm_next with message telling the executor what to do"}`;
+    return { outcome: "merge_failed", text: `${why}\nNEXT: put that right, then ${caller.goOn(id)} again; ${change}.` };
   }
 
-  async function withBase(own: Dispatch, why: string): Promise<RunResult> {
-    await must("ownWork", ["--take-base"]);
-    return { outcome: "merge_failed", text: workOn(own, why).text };
+  /** Bring the base into the package's folder. Returns why it is not there, or null. */
+  async function takeBase(): Promise<string | null> {
+    const { merging, refused } = JSON.parse(await must("ownWork", ["--take-base"]));
+    if (merging) return null;
+    return refused ? `Git could not bring the base into the folder of ${id}: ${refused}` : "The branch holds all of the base already, so the cause may be outside it.";
+  }
+
+  /** The caller's own branch has to change before it can merge. */
+  async function ownTakesBase(own: Dispatch, why: string): Promise<RunResult> {
+    const missing = await takeBase();
+    if (missing) return mergeFailed(`${why}\n${missing}`);
+    const reopened = { ...own, armedAt: Date.now(), head: world.status.head, takesBase: true };
+    writeDispatch(cwd, id, "implementation", reopened);
+    return { outcome: "merge_failed", text: workOn(reopened, why).text };
+  }
+
+  function notForClient(why?: string): RunResult {
+    return { outcome: "blocked", text: `${why ? `${why}\n` : ""}${id} is on the high-risk route (${world.status.reason}). ${caller.noHighRisk}` };
   }
 
   /**
@@ -367,28 +391,37 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
    * code brings the base into its folder; it sorts that out, or a new one does when it is gone.
    */
   async function handBack(why: string): Promise<RunResult> {
-    const worker = world.workers.implementation;
-    const here = worker && !worker.void && world.seen.implementation!.agent !== "gone" ? worker : null;
-    if (caller.writesCode) {
-      if (here) return { outcome: "merge_failed", text: `${why}\n${howToGoOn("implementation")}` };
-      await startOwn({ do: "start", work: "implementation" });
-      return withBase(ownWork(readDispatches(cwd, id))!, `${why}\nThe other side is now in your folder. Where files clash there are conflict markers. Keep what both sides meant.`);
-    }
-    if (here && here.returned >= MAX_RETURNS) {
+    const here = liveExecutor();
+    if (!here) return startMerge(caller.writesCode, why);
+    if (caller.writesCode) return { outcome: "merge_failed", text: `${why}\n${howToGoOn("implementation")}` };
+    if (here.returned >= MAX_RETURNS) {
       return { outcome: "merge_failed", text: `${why}\nIt went back to ${here.agent} ${here.returned} times already. ${howToGoOn("implementation")}` };
     }
     await must("prepareFolder");
-    await must("ownWork", ["--take-base"]);
-    if (!here) {
-      const started = await start({ do: "start", work: "implementation" }, true);
-      return { ...started, text: `${why}\n${started.text}` };
-    }
+    const missing = await takeBase();
+    if (missing) return mergeFailed(`${why}\n${missing}`);
     await tell(
       "implementation",
       { ...here, returned: here.returned + 1, takesBase: true, head: world.status.head },
       `The merge of package ${id} failed:\n\n${why}\n\nThe base is now merged into your worktree and not committed yet, with conflict markers where files clash. Keep what both sides meant, run the package's checks, finish with git add and git commit, add what you changed to the end of your report and stop.`,
     );
     return { outcome: "merge_failed", text: `${why}\nSent back to ${here.agent}, with the base merged into its folder. NEXT: call orch_wait.` };
+  }
+
+  /** Nobody is there to sort out the merge: the caller does it itself, or a new executor. */
+  async function startMerge(self: boolean, why?: string): Promise<RunResult> {
+    const said = why ? `${why}\n` : "";
+    await must("prepareFolder");
+    const missing = await takeBase();
+    if (missing) return mergeFailed(`${said}${missing}`);
+    const started = await (self ? startOwn(MERGE_WORK, true) : start(MERGE_WORK, true));
+    return { ...started, text: `${said}${started.text}` };
+  }
+
+  /** An executor that may still be there. */
+  function liveExecutor(): Dispatch | null {
+    const worker = world.workers.implementation;
+    return worker && !worker.void && world.seen.implementation!.agent !== "gone" ? worker : null;
   }
 
   /** The last executor left before it committed the merge it was given, so the next one gets that same work. */
@@ -446,6 +479,13 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
     }
   }
 
+  /** The executor left and its result is of no use, so the next call starts the work again. */
+  function replaceGone(): string {
+    const worker = world.workers.implementation!;
+    writeDispatch(cwd, id, "implementation", { ...worker, void: true });
+    return `${worker.agent} is gone. NEXT: ${caller.takeOver(id)}.`;
+  }
+
   async function checkHandoff(): Promise<RunResult | null> {
     const own = ownWork(world.workers);
     const { cycles } = world.loop;
@@ -458,10 +498,7 @@ export async function runPackage(request: RunRequest, deps: RunDeps): Promise<Ru
       return { outcome: "handoff_failed", text: workOn(own, failed).text };
     }
     const worker = world.workers.implementation!;
-    if (world.seen.implementation!.agent === "gone") {
-      writeDispatch(cwd, id, "implementation", { ...worker, void: true });
-      return { outcome: "handoff_failed", text: `${failed}\n${worker.agent} is gone. NEXT: ${caller.takeOver(id)}.` };
-    }
+    if (world.seen.implementation!.agent === "gone") return { outcome: "handoff_failed", text: `${failed}\n${replaceGone()}` };
     if (worker.returned >= MAX_RETURNS) {
       return { outcome: "handoff_failed", text: `${failed}\nIt went back to ${worker.agent} ${worker.returned} times already. ${howToGoOn("implementation")}` };
     }

@@ -29,6 +29,8 @@ export interface Caller {
   stopFirst(id: string, agent: string): string;
   /** A worker that left before its work passed the checks. */
   takeOver(id: string): string;
+  /** A finished branch that has to change, with nobody there to change it. The new package takes the work along. */
+  replace(id: string): string;
   giveUp: string;
   /** For a package that the ledger calls BLOCKED or ESCALATED, which only the Orchestrator writes. */
   reopen: string;
@@ -49,6 +51,7 @@ export const ORCHESTRATOR: Caller = {
   steer: (agent) => `call bm_next with message to tell ${agent} how to go on, or stop it with orch_stop and call bm_next for a new worker. When neither helps, record BLOCKED or ESCALATED with ledger_add`,
   stopFirst: (id) => `Stop it with orch_stop first, then open the package that replaces ${id}`,
   takeOver: () => "call bm_next again to start a new executor on the same branch",
+  replace: (id) => `call bm_open with replaces set to ${id}`,
   giveUp: "record ESCALATED with ledger_add",
   reopen: "settle that, then append the state it is in now with ledger_add",
   noHighRisk: "",
@@ -74,6 +77,7 @@ export const CLIENT: Caller = {
   steer: THEIRS,
   stopFirst: (_id, agent) => `NEXT: ${THEIRS(agent)}`,
   takeOver: (id) => `run \`bm next ${id}\` again to do the work yourself, on the same branch`,
+  replace: (id) => `run \`bm open\` for a package with "replaces": "${id}"`,
   giveUp: "tell the human what is in the way",
   reopen: "only the orchestrator can take that back. NEXT: tell the human what is in the way",
   noHighRisk: HIGH_RISK,
