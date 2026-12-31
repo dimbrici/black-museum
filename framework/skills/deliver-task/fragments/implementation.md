@@ -20,7 +20,7 @@ Prefer the simplest maintainable solution that meets the contract and stays safe
 
 Write the report at {{report}}. It records assumptions, changes, commands and results, evidence, risks and unresolved issues, justifies any complexity you could not avoid, and names the head commit of your branch.
 
-It has a claim for every contract row, by its id. Where the human's words and a contract row differ, that claim quotes both and says what you built.
+It has a claim for every contract row, by its id. The claim about the request itself says how each thing the human asked for in this package was shown. Where the human's words and a contract row differ, that claim quotes both and says what you built.
 
 It has a `Spec coverage` section. For each spec section listed above, name it and list the requirements your change touches with the evidence for each (test, command, `path:line`). If the package names no spec section, say so in one line.
 

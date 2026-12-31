@@ -163,7 +163,7 @@ def test_the_filled_plan_of_the_guide_opens_a_package(repo):
     assert got["from_plan"] == []
     opened(repo, got)
     pkg = package_file.load(package_file.find(repo, "T1"))
-    assert pkg["design"].startswith("`count_lines` returns 0") and len(pkg["contract"]) == 2
+    assert pkg["design"].startswith("`count_lines` returns 0") and len(pkg["contract"]) == 3
 
 
 def test_explain_repeats_what_the_guide_says_of_a_section(repo):
@@ -344,6 +344,32 @@ def test_a_heading_in_a_code_block_is_an_example(repo):
     assert (got["design"], got["checks"], got["from_plan"], got["told"]) == (design, ["true"], [], [])
 
 
+def test_a_code_block_in_a_code_block_is_an_example(repo):
+    design = "````markdown\n## Must not change\n```sh\nls\n```\n- src/a.py\n````"
+    ready(repo, Design=design)
+    got = read(repo, "T1")
+    assert (got["design"], "protected_paths" in got, got["from_plan"]) == (design, False, [])
+
+
+def test_a_forgotten_end_of_a_code_block_hides_no_heading(repo):
+    ready(repo, Design="```sh\nls", more="\n## Route\n\nhigh\n\n```sh\nls\n```\n")
+    assert any("inside another" in p for p in refused(repo, read(repo, "T1")))
+
+
+@pytest.mark.parametrize("own", ["Routes", "Error levels", "Health check endpoint", "Command line parsing", "Why the schema does not change"])
+def test_an_ordinary_heading_in_the_design_is_fine(repo, own):
+    ready(repo, Design=f"one\n\n## {own}\n\ntwo")
+    got = read(repo, "T1")
+    assert (got["design"], got["from_plan"]) == (f"one\n\n### {own}\n\ntwo", [])
+
+
+def test_a_second_line_of_a_kind_is_kept_or_refused(repo):
+    ready(repo, **{"What must be true": "- a works\n  shown by: x\n  shown by: y"})
+    assert read(repo, "T1")["contract"] == [{"claim": "a works", "evidence": "x; y"}]
+    fill(repo, {"id": "T1", "path": ".planning/ledger/T1.plan.md"}, **{"What must be true": "- a\n  shown by: x\n  fails today: a\n  fails today: b"})
+    assert any("one `fails today`" in p for p in read(repo, "T1")["from_plan"])
+
+
 def test_a_code_block_that_is_never_closed_is_refused(repo):
     ready(repo, Design="```sh\nmake")
     assert any("never closed" in p for p in refused(repo, read(repo, "T1")))
@@ -382,7 +408,9 @@ def test_a_refactor_without_its_measure_is_refused(repo):
 
 @pytest.mark.parametrize("own, real", [
     ("Protected files", "Must not change"), ("Do not touch", "Must not change"), ("Risk", "Route"),
-    ("Test commands", "Checks"), ("Tests to change", "Tests that may change"),
+    ("Test commands", "Checks"), ("Tests to change", "Tests that may change"), ("Must not be changed", "Must not change"),
+    ("Files not to be modified", "Must not change"), ("Do not alter", "Must not change"), ("Frozen files", "Must not change"),
+    ("Off limit", "Must not change"),
 ])
 def test_a_heading_bm_might_act_on_is_no_note(repo, own, real):
     ready(repo, more=f"\n## {own}\n\n- src/a.py\n")

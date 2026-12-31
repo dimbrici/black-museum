@@ -75,8 +75,8 @@ export function registerPackageTools(pi: ExtensionAPI) {
     promptSnippet: "Start a piece of work: writes its plan as a form for you to fill in",
     promptGuidelines: [
       "Open every piece of work with bm_open, also work you will do yourself. Fill in the plan file it names, then call bm_next with its id.",
-      "Under What must be true, settle what the human's words leave open: what you chose, why, and what will show it. Do not repeat their words. Try out a doubt that would change the choice, as the guide says, instead of guessing.",
-      "Add `fails today` to an entry of a plan only for a bug fix: a command that fails on the code as it is now and passes once it is fixed. Inline python or node code that passes on base is refused; other passing commands are noted.",
+      "Under What must be true, say first that the request itself works. Then settle what the human's words leave open: what you chose, why, and what will show it. Do not repeat their words. Try out a doubt that would change the choice, as the guide says, instead of guessing.",
+      "Add `fails today` to the first entry of a plan only for a bug fix: a command that fails on the code as it is now and passes once it is fixed. Inline python or node code that passes on base is refused; other passing commands are noted.",
     ],
     parameters: Type.Object({
       type: StringEnum(["task", "refactor", "correction"], { description: "refactor: behaviour must stay the same. correction: of an open package. Everything else is a task" }),

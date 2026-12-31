@@ -47,7 +47,7 @@ EXAMPLE = "\n## A filled plan\n"
 TYPES = ("task", "refactor", "correction")
 GAP = "..."
 NO_SPECS = "the repository has no specs"
-FENCE = re.compile(r"\s*(```|~~~)[^`]*$")
+FENCE = re.compile(r"\s*(`{3,}|~{3,})([^`]*)$")
 ANSWER = re.compile(r"([^:]+):\s*(yes|no)\b[\s,:;.–—-]*(.*)", re.DOTALL | re.IGNORECASE)
 QUOTED = re.compile(r'["“](.+)["”]', re.DOTALL)
 # `The tests pass: `make test``: the claim names the command that shows it.
@@ -58,10 +58,13 @@ KEYED = re.compile(r"([a-z][a-z ]*):\s*(.*)", re.IGNORECASE)
 BULLET = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(.*)")
 # Headings of the writer's own that may mean one bm acts on. Reading those as a note would skip a check.
 MEANS = (
-    ("Tests that may change", re.compile(r"\btests?\b.*\bchange|\bchange.*\btests?\b")),
-    ("Must not change", re.compile(r"\bprotected\b|\boff.limits\b|\bleave alone\b|\buntouched\b|(?:\bnot|n[o']t)\b.*\b(?:change|touch|edit|modify)\b")),
+    ("Tests that may change", re.compile(r"(?:existing )?tests?\b.* (?:change[ds]?|update[ds]?)|change[ds]? tests?")),
+    ("Must not change", re.compile(
+        r"(?:protected|frozen|untouched|off.limits?)\b.*|(?:files?|paths?|folders?|things?|code)\b.* (?:off.limits?|untouched|frozen)|(?:.* )?leave alone"
+        r"|(?:files?|paths?|folders?|things?|code|what|do|must|should|may|not|never|don[’']t)\b(?=.*(?:\bnot\b|\bnever\b|n[’']t\b)).*"
+        r"\b(?:change[ds]?|touch(?:ed)?|edit(?:ed)?|modify|modified|alter(?:ed)?)\b.*")),
     ("Route", re.compile(r"(?:the )?(?:risk )?(?:route|risk|level|tier)")),
-    ("Checks", re.compile(r"(?:checks?|commands?)\b.*|.*\b(?:checks?|commands?)")),
+    ("Checks", re.compile(r"(?:the |test |other |final )*(?:checks?|commands?)(?: to (?:run|pass)| that must pass)?")),
 )
 ROW_KEYS = {"shown by": "evidence", "fails today": "regression_test"}
 REFACTOR_KEYS = {"gets better": "metric", "measured by": "measure", "better is": "direction", "same output": "golden"}
@@ -317,7 +320,12 @@ class Reader:
                 last = "claim"
             elif found and key in ROW_KEYS:
                 last = ROW_KEYS[key]
-                found[-1][last] = unquoted(keyed.group(2)) if last == "regression_test" else keyed.group(2)
+                said = unquoted(keyed.group(2)) if last == "regression_test" else keyed.group(2)
+                if last == "evidence" and last in found[-1]:
+                    said = f"{found[-1][last]}; {said}"
+                elif last in found[-1]:
+                    self.wrong(line, f"an entry has one `{key}`")
+                found[-1][last] = said
             elif found and line[0].isspace() and not keyed and last != "regression_test":
                 found[-1][last] += " " + line.strip()
             else:
@@ -342,6 +350,8 @@ class Reader:
                 self.wrong(line, "the lines start with " + ", ".join(f"`{key}:`" for key in REFACTOR_KEYS))
             elif field == "golden":
                 found.setdefault("golden", []).append(value)
+            elif field in found:
+                self.wrong(line, f"write `{keyed.group(1)}:` once")
             elif value != GAP:
                 found[field] = value
         return found
@@ -378,7 +388,9 @@ def told_lines(text, problems):
     while at < len(lines):
         line = lines[at]
         mark = FENCE.match(line)
-        if mark and fence in (None, mark.group(1)):
+        if mark and (fence is None or mark.group(1).startswith(fence)):
+            if fence and mark.group(2).strip():
+                problems.append(f"`{line.strip()}` opens a code block inside another; close the first, or give the outer one more backticks")
             fence = None if fence else mark.group(1)
             yield line, True
         elif fence is None and line.lstrip().startswith("<!--"):
@@ -406,10 +418,10 @@ def split(text, problems):
             if named in HEADINGS:
                 heading = named
                 if heading in found and heading not in FREE_TEXT:
-                    problems.append(f"the heading `## {heading}` stands there twice; keep one")
+                    problems.append(f"the heading `## {heading}` stands there twice; keep one, and write a heading inside your own text as `###`")
                 found.setdefault(heading, [])
                 continue
-            meant = next((real for real, words in MEANS if words.search(named.lower())), None)
+            meant = next((real for real, words in MEANS if words.fullmatch(named.lower())), None)
             if meant:
                 problems.append(f"`## {named}` may mean `## {meant}`, which bm acts on: call it that, or put the text under Notes")
             own.append(named)

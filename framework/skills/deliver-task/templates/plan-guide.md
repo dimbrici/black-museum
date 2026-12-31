@@ -21,14 +21,16 @@ Example: `- src/count.py`
 ## What must be true
 
 What you chose where the human's words leave it open, and what will show it. The worker and the reviewer read those words and the cited spec sections beside this plan, so do not repeat them here.
-Read the code first. Then write one entry for each open case that changes the code: what will be true, and why you chose it. What happens when a step fails or the work stops halfway is such a case. So is anything you proposed and the human only agreed to, because it is not in their words. When nothing is open, write one entry that says the request works.
+The first entry says that the request itself works, in a few words and without its details. Then read the code, and write one entry for each open case that changes it: what will be true, and why you chose it. What happens when a step fails or the work stops halfway is such a case. So is anything you proposed and the human only agreed to, because it is not in their words.
 When you do not know how something behaves, and the answer would change your choice, do not guess. Try it first, in one bash command that makes a new temporary folder, copies the code you need there and runs a few lines; your write tool is only for the plan. Never use a real service or real data. The reason is then what it printed.
 Below each entry goes what will show it: a test, a command or an output. Every entry needs that second line.
 Example:
 
+- count works on empty files as asked.
+  shown by: tests/test_count.py::test_empty
 - A last line without a newline counts too, because count does that today: a file made with `printf a` gave 1 in a try.
   shown by: tests/test_count.py::test_no_last_newline
-For a bug fix, add a third line `fails today: <command>`, with a command that fails now and passes once it is fixed.
+For a bug fix, the first entry gets a third line `fails today: <command>`, with a command that fails now and passes once it is fixed.
 
 ## Design
 
@@ -103,8 +105,11 @@ Make `count` work on empty files.
 
 ## What must be true
 
-- An empty file also exits with 0, because scripts that call count take any other code for a failure.
+- count works on empty files as asked.
   shown by: tests/test_count.py::test_empty
+  fails today: python -m src.count /dev/null
+- An empty file also exits with 0, because scripts that call count take any other code for a failure.
+  shown by: tests/test_count.py::test_empty_exit
 - A last line without a newline counts too, because count does that today: a file made with `printf a` gave 1 in a try.
   shown by: tests/test_count.py::test_no_last_newline
 

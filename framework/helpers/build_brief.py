@@ -62,7 +62,7 @@ FENCE_RE = re.compile(r"^\s*```")
 HEADING_RE = re.compile(r"^(#+)\s+(.*?)\s*$")
 REQUEST_LIMIT = 12000
 REQUEST_INTRO = ("Every message they wrote before this package was opened, oldest first. The package may cover only "
-                 "part of it; the objective and the contract say which part.")
+                 "part of it; the objective says which part.")
 FREE_TEXT_INTRO = "Written before the work started. Where it differs from the human's words or the contract, those win, and the report says so."
 PLACEHOLDER_RE = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
 
