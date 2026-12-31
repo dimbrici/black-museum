@@ -356,7 +356,7 @@ def test_a_forgotten_end_of_a_code_block_hides_no_heading(repo):
     assert any("inside another" in p for p in refused(repo, read(repo, "T1")))
 
 
-@pytest.mark.parametrize("own", ["Routes", "Error levels", "Health check endpoint", "Command line parsing", "Why the schema does not change"])
+@pytest.mark.parametrize("own", ["Routes", "Error levels", "Health check endpoint", "Command line parsing", "Protected routes", "Frozen dataclasses", "What does not change", "Why the schema does not change"])
 def test_an_ordinary_heading_in_the_design_is_fine(repo, own):
     ready(repo, Design=f"one\n\n## {own}\n\ntwo")
     got = read(repo, "T1")
@@ -410,7 +410,8 @@ def test_a_refactor_without_its_measure_is_refused(repo):
     ("Protected files", "Must not change"), ("Do not touch", "Must not change"), ("Risk", "Route"),
     ("Test commands", "Checks"), ("Tests to change", "Tests that may change"), ("Must not be changed", "Must not change"),
     ("Files not to be modified", "Must not change"), ("Do not alter", "Must not change"), ("Frozen files", "Must not change"),
-    ("Off limit", "Must not change"),
+    ("Off limit", "Must not change"), ("What must not change", "Must not change"), ("Files to keep unchanged", "Must not change"),
+    ("Leave unchanged", "Must not change"), ("Extra checks", "Checks"),
 ])
 def test_a_heading_bm_might_act_on_is_no_note(repo, own, real):
     ready(repo, more=f"\n## {own}\n\n- src/a.py\n")

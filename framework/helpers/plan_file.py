@@ -60,11 +60,12 @@ BULLET = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(.*)")
 MEANS = (
     ("Tests that may change", re.compile(r"(?:existing )?tests?\b.* (?:change[ds]?|update[ds]?)|change[ds]? tests?")),
     ("Must not change", re.compile(
-        r"(?:protected|frozen|untouched|off.limits?)\b.*|(?:files?|paths?|folders?|things?|code)\b.* (?:off.limits?|untouched|frozen)|(?:.* )?leave alone"
-        r"|(?:files?|paths?|folders?|things?|code|what|do|must|should|may|not|never|don[’']t)\b(?=.*(?:\bnot\b|\bnever\b|n[’']t\b)).*"
+        r"(?:protected|frozen|untouched|unchanged|off.limits?)(?: (?:files?|paths?|folders?|code|things?))?"
+        r"|(?:files?|paths?|folders?|things?|code)\b.* (?:off.limits?|untouched|unchanged|frozen)|(?:.* )?leave (?:alone|unchanged|untouched)"
+        r"|(?:files?|paths?|folders?|things?|code|what (?=not|must)|do|must|should|may|not|never|don[’']t)\b(?=.*(?:\bnot\b|\bnever\b|n[’']t\b)).*"
         r"\b(?:change[ds]?|touch(?:ed)?|edit(?:ed)?|modify|modified|alter(?:ed)?)\b.*")),
     ("Route", re.compile(r"(?:the )?(?:risk )?(?:route|risk|level|tier)")),
-    ("Checks", re.compile(r"(?:the |test |other |final )*(?:checks?|commands?)(?: to (?:run|pass)| that must pass)?")),
+    ("Checks", re.compile(r"(?:the |test |other |final |additional |extra |more |new )*(?:checks?|commands?)(?: to (?:run|pass)| that must pass)?")),
 )
 ROW_KEYS = {"shown by": "evidence", "fails today": "regression_test"}
 REFACTOR_KEYS = {"gets better": "metric", "measured by": "measure", "better is": "direction", "same output": "golden"}
